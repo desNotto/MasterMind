@@ -1,12 +1,11 @@
 #pragma once
 
-#include "reference/MatchEq.h"
 #include "ui/Context.h"
-#include "ui/EqControls.h"
+#include "ui/Widgets.h"
 
 namespace mm::ui
 {
-/** Spectrum analyzer with EQ overlay (spec 5.1, 4.2, 7.2, 7.3). */
+/** Spectrum analyzer of the real signal (spec 5.1, 7.2, 7.3); the EQ curve is in the Pultec editor (D-051). */
 class SpectrumPanel final : public juce::Component
 {
 public:
@@ -18,9 +17,7 @@ public:
 
 private:
     class Plot;
-    class MatchEqPopup;
     void applySettings();
-    void placeBandPanel();
 
     Context& ctx;
     bool compact;
@@ -29,8 +26,6 @@ private:
     Dropdown fft, smoothing, tilt, channel;
     Segmented view { { "Curve", "Delta" } };
     std::unique_ptr<Plot> plot;
-    std::unique_ptr<MatchEqPopup> popup;
-    std::unique_ptr<BandFields> bandPanel;
     juce::Rectangle<int> legendArea;
 };
 } // namespace mm::ui

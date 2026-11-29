@@ -12,138 +12,138 @@ Generated from `Source/state/Parameters.cpp`. The IDs are frozen since M1 (spec 
 | `hpf_on` | Subsonic On | Off / On | Off | yes |
 | `hpf_freq` | Subsonic Freq | 15 Hz to 60 Hz | 25 Hz | yes |
 | `hpf_slope` | Subsonic Slope | 12 dB/oct, 24 dB/oct, 48 dB/oct | 24 dB/oct | yes |
-| `eq_on` | EQ On | Off / On | Off | yes |
-| `eq_phase` | EQ Phase Mode | Minimum phase, Linear phase | Minimum phase | no |
-| `eq_b1_on` | EQ 1 On | Off / On | Off | yes |
-| `eq_b1_type` | EQ 1 Type | Low shelf, Low cut | Low shelf | yes |
-| `eq_b1_slope` | EQ 1 Slope | 6 dB/oct, 12 dB/oct, 18 dB/oct, 24 dB/oct, 36 dB/oct, 48 dB/oct | 24 dB/oct | yes |
-| `eq_b1_freq` | EQ 1 Freq | 20 Hz to 20.0 kHz | 30 Hz | yes |
-| `eq_b1_gain` | EQ 1 Gain | −18.0 dB to 18.0 dB | 0.0 dB | yes |
-| `eq_b1_q` | EQ 1 Q | 0.10 to 18.0 | 0.71 | yes |
-| `eq_b1_place` | EQ 1 Placement | Stereo, Mid, Side, Left, Right | Stereo | yes |
-| `eq_b1_dyn` | EQ 1 Dynamic | Off / On | Off | yes |
-| `eq_b1_thr` | EQ 1 Threshold | −60.0 dB to 0.0 dB | −24.0 dB | yes |
-| `eq_b1_range` | EQ 1 Range | 0.0 dB to 18.0 dB | 6.0 dB | yes |
-| `eq_b1_mode` | EQ 1 Dyn Mode | Compress, Expand | Compress | yes |
-| `eq_b1_att` | EQ 1 Attack | 0.1 ms to 100 ms | 10 ms | yes |
-| `eq_b1_rel` | EQ 1 Release | 5.0 ms to 1.00 s | 100 ms | yes |
-| `eq_b2_on` | EQ 2 On | Off / On | Off | yes |
-| `eq_b2_type` | EQ 2 Type | Bell, Low shelf, High shelf, Notch | Bell | yes |
-| `eq_b2_freq` | EQ 2 Freq | 20 Hz to 20.0 kHz | 60 Hz | yes |
-| `eq_b2_gain` | EQ 2 Gain | −18.0 dB to 18.0 dB | 0.0 dB | yes |
-| `eq_b2_q` | EQ 2 Q | 0.10 to 18.0 | 0.71 | yes |
-| `eq_b2_place` | EQ 2 Placement | Stereo, Mid, Side, Left, Right | Stereo | yes |
-| `eq_b2_dyn` | EQ 2 Dynamic | Off / On | Off | yes |
-| `eq_b2_thr` | EQ 2 Threshold | −60.0 dB to 0.0 dB | −24.0 dB | yes |
-| `eq_b2_range` | EQ 2 Range | 0.0 dB to 18.0 dB | 6.0 dB | yes |
-| `eq_b2_mode` | EQ 2 Dyn Mode | Compress, Expand | Compress | yes |
-| `eq_b2_att` | EQ 2 Attack | 0.1 ms to 100 ms | 10 ms | yes |
-| `eq_b2_rel` | EQ 2 Release | 5.0 ms to 1.00 s | 100 ms | yes |
-| `eq_b3_on` | EQ 3 On | Off / On | Off | yes |
-| `eq_b3_type` | EQ 3 Type | Bell, Low shelf, High shelf, Notch | Bell | yes |
-| `eq_b3_freq` | EQ 3 Freq | 20 Hz to 20.0 kHz | 120 Hz | yes |
-| `eq_b3_gain` | EQ 3 Gain | −18.0 dB to 18.0 dB | 0.0 dB | yes |
-| `eq_b3_q` | EQ 3 Q | 0.10 to 18.0 | 0.71 | yes |
-| `eq_b3_place` | EQ 3 Placement | Stereo, Mid, Side, Left, Right | Stereo | yes |
-| `eq_b3_dyn` | EQ 3 Dynamic | Off / On | Off | yes |
-| `eq_b3_thr` | EQ 3 Threshold | −60.0 dB to 0.0 dB | −24.0 dB | yes |
-| `eq_b3_range` | EQ 3 Range | 0.0 dB to 18.0 dB | 6.0 dB | yes |
-| `eq_b3_mode` | EQ 3 Dyn Mode | Compress, Expand | Compress | yes |
-| `eq_b3_att` | EQ 3 Attack | 0.1 ms to 100 ms | 10 ms | yes |
-| `eq_b3_rel` | EQ 3 Release | 5.0 ms to 1.00 s | 100 ms | yes |
-| `eq_b4_on` | EQ 4 On | Off / On | Off | yes |
-| `eq_b4_type` | EQ 4 Type | Bell, Low shelf, High shelf, Notch | Bell | yes |
-| `eq_b4_freq` | EQ 4 Freq | 20 Hz to 20.0 kHz | 250 Hz | yes |
-| `eq_b4_gain` | EQ 4 Gain | −18.0 dB to 18.0 dB | 0.0 dB | yes |
-| `eq_b4_q` | EQ 4 Q | 0.10 to 18.0 | 0.71 | yes |
-| `eq_b4_place` | EQ 4 Placement | Stereo, Mid, Side, Left, Right | Stereo | yes |
-| `eq_b4_dyn` | EQ 4 Dynamic | Off / On | Off | yes |
-| `eq_b4_thr` | EQ 4 Threshold | −60.0 dB to 0.0 dB | −24.0 dB | yes |
-| `eq_b4_range` | EQ 4 Range | 0.0 dB to 18.0 dB | 6.0 dB | yes |
-| `eq_b4_mode` | EQ 4 Dyn Mode | Compress, Expand | Compress | yes |
-| `eq_b4_att` | EQ 4 Attack | 0.1 ms to 100 ms | 10 ms | yes |
-| `eq_b4_rel` | EQ 4 Release | 5.0 ms to 1.00 s | 100 ms | yes |
-| `eq_b5_on` | EQ 5 On | Off / On | Off | yes |
-| `eq_b5_type` | EQ 5 Type | Bell, Low shelf, High shelf, Notch | Bell | yes |
-| `eq_b5_freq` | EQ 5 Freq | 20 Hz to 20.0 kHz | 500 Hz | yes |
-| `eq_b5_gain` | EQ 5 Gain | −18.0 dB to 18.0 dB | 0.0 dB | yes |
-| `eq_b5_q` | EQ 5 Q | 0.10 to 18.0 | 0.71 | yes |
-| `eq_b5_place` | EQ 5 Placement | Stereo, Mid, Side, Left, Right | Stereo | yes |
-| `eq_b5_dyn` | EQ 5 Dynamic | Off / On | Off | yes |
-| `eq_b5_thr` | EQ 5 Threshold | −60.0 dB to 0.0 dB | −24.0 dB | yes |
-| `eq_b5_range` | EQ 5 Range | 0.0 dB to 18.0 dB | 6.0 dB | yes |
-| `eq_b5_mode` | EQ 5 Dyn Mode | Compress, Expand | Compress | yes |
-| `eq_b5_att` | EQ 5 Attack | 0.1 ms to 100 ms | 10 ms | yes |
-| `eq_b5_rel` | EQ 5 Release | 5.0 ms to 1.00 s | 100 ms | yes |
-| `eq_b6_on` | EQ 6 On | Off / On | Off | yes |
-| `eq_b6_type` | EQ 6 Type | Bell, Low shelf, High shelf, Notch | Bell | yes |
-| `eq_b6_freq` | EQ 6 Freq | 20 Hz to 20.0 kHz | 1.00 kHz | yes |
-| `eq_b6_gain` | EQ 6 Gain | −18.0 dB to 18.0 dB | 0.0 dB | yes |
-| `eq_b6_q` | EQ 6 Q | 0.10 to 18.0 | 0.71 | yes |
-| `eq_b6_place` | EQ 6 Placement | Stereo, Mid, Side, Left, Right | Stereo | yes |
-| `eq_b6_dyn` | EQ 6 Dynamic | Off / On | Off | yes |
-| `eq_b6_thr` | EQ 6 Threshold | −60.0 dB to 0.0 dB | −24.0 dB | yes |
-| `eq_b6_range` | EQ 6 Range | 0.0 dB to 18.0 dB | 6.0 dB | yes |
-| `eq_b6_mode` | EQ 6 Dyn Mode | Compress, Expand | Compress | yes |
-| `eq_b6_att` | EQ 6 Attack | 0.1 ms to 100 ms | 10 ms | yes |
-| `eq_b6_rel` | EQ 6 Release | 5.0 ms to 1.00 s | 100 ms | yes |
-| `eq_b7_on` | EQ 7 On | Off / On | Off | yes |
-| `eq_b7_type` | EQ 7 Type | Bell, Low shelf, High shelf, Notch | Bell | yes |
-| `eq_b7_freq` | EQ 7 Freq | 20 Hz to 20.0 kHz | 2.00 kHz | yes |
-| `eq_b7_gain` | EQ 7 Gain | −18.0 dB to 18.0 dB | 0.0 dB | yes |
-| `eq_b7_q` | EQ 7 Q | 0.10 to 18.0 | 0.71 | yes |
-| `eq_b7_place` | EQ 7 Placement | Stereo, Mid, Side, Left, Right | Stereo | yes |
-| `eq_b7_dyn` | EQ 7 Dynamic | Off / On | Off | yes |
-| `eq_b7_thr` | EQ 7 Threshold | −60.0 dB to 0.0 dB | −24.0 dB | yes |
-| `eq_b7_range` | EQ 7 Range | 0.0 dB to 18.0 dB | 6.0 dB | yes |
-| `eq_b7_mode` | EQ 7 Dyn Mode | Compress, Expand | Compress | yes |
-| `eq_b7_att` | EQ 7 Attack | 0.1 ms to 100 ms | 10 ms | yes |
-| `eq_b7_rel` | EQ 7 Release | 5.0 ms to 1.00 s | 100 ms | yes |
-| `eq_b8_on` | EQ 8 On | Off / On | Off | yes |
-| `eq_b8_type` | EQ 8 Type | Bell, Low shelf, High shelf, Notch | Bell | yes |
-| `eq_b8_freq` | EQ 8 Freq | 20 Hz to 20.0 kHz | 4.80 kHz | yes |
-| `eq_b8_gain` | EQ 8 Gain | −18.0 dB to 18.0 dB | 0.0 dB | yes |
-| `eq_b8_q` | EQ 8 Q | 0.10 to 18.0 | 0.71 | yes |
-| `eq_b8_place` | EQ 8 Placement | Stereo, Mid, Side, Left, Right | Stereo | yes |
-| `eq_b8_dyn` | EQ 8 Dynamic | Off / On | Off | yes |
-| `eq_b8_thr` | EQ 8 Threshold | −60.0 dB to 0.0 dB | −24.0 dB | yes |
-| `eq_b8_range` | EQ 8 Range | 0.0 dB to 18.0 dB | 6.0 dB | yes |
-| `eq_b8_mode` | EQ 8 Dyn Mode | Compress, Expand | Compress | yes |
-| `eq_b8_att` | EQ 8 Attack | 0.1 ms to 100 ms | 10 ms | yes |
-| `eq_b8_rel` | EQ 8 Release | 5.0 ms to 1.00 s | 100 ms | yes |
-| `eq_b9_on` | EQ 9 On | Off / On | Off | yes |
-| `eq_b9_type` | EQ 9 Type | Bell, Low shelf, High shelf, Notch | Bell | yes |
-| `eq_b9_freq` | EQ 9 Freq | 20 Hz to 20.0 kHz | 8.00 kHz | yes |
-| `eq_b9_gain` | EQ 9 Gain | −18.0 dB to 18.0 dB | 0.0 dB | yes |
-| `eq_b9_q` | EQ 9 Q | 0.10 to 18.0 | 0.71 | yes |
-| `eq_b9_place` | EQ 9 Placement | Stereo, Mid, Side, Left, Right | Stereo | yes |
-| `eq_b9_dyn` | EQ 9 Dynamic | Off / On | Off | yes |
-| `eq_b9_thr` | EQ 9 Threshold | −60.0 dB to 0.0 dB | −24.0 dB | yes |
-| `eq_b9_range` | EQ 9 Range | 0.0 dB to 18.0 dB | 6.0 dB | yes |
-| `eq_b9_mode` | EQ 9 Dyn Mode | Compress, Expand | Compress | yes |
-| `eq_b9_att` | EQ 9 Attack | 0.1 ms to 100 ms | 10 ms | yes |
-| `eq_b9_rel` | EQ 9 Release | 5.0 ms to 1.00 s | 100 ms | yes |
-| `eq_b10_on` | EQ 10 On | Off / On | Off | yes |
-| `eq_b10_type` | EQ 10 Type | High shelf, High cut | High shelf | yes |
-| `eq_b10_slope` | EQ 10 Slope | 6 dB/oct, 12 dB/oct, 18 dB/oct, 24 dB/oct, 36 dB/oct, 48 dB/oct | 24 dB/oct | yes |
-| `eq_b10_freq` | EQ 10 Freq | 20 Hz to 20.0 kHz | 16.0 kHz | yes |
-| `eq_b10_gain` | EQ 10 Gain | −18.0 dB to 18.0 dB | 0.0 dB | yes |
-| `eq_b10_q` | EQ 10 Q | 0.10 to 18.0 | 0.71 | yes |
-| `eq_b10_place` | EQ 10 Placement | Stereo, Mid, Side, Left, Right | Stereo | yes |
-| `eq_b10_dyn` | EQ 10 Dynamic | Off / On | Off | yes |
-| `eq_b10_thr` | EQ 10 Threshold | −60.0 dB to 0.0 dB | −24.0 dB | yes |
-| `eq_b10_range` | EQ 10 Range | 0.0 dB to 18.0 dB | 6.0 dB | yes |
-| `eq_b10_mode` | EQ 10 Dyn Mode | Compress, Expand | Compress | yes |
-| `eq_b10_att` | EQ 10 Attack | 0.1 ms to 100 ms | 10 ms | yes |
-| `eq_b10_rel` | EQ 10 Release | 5.0 ms to 1.00 s | 100 ms | yes |
-| `rs_on` | Resonance Suppressor On | Off / On | Off | no |
-| `rs_low` | Resonance Low | 150 Hz to 12.0 kHz | 150 Hz | yes |
-| `rs_high` | Resonance High | 150 Hz to 12.0 kHz | 12.0 kHz | yes |
-| `rs_depth` | Resonance Depth | 0.0 dB to 20.0 dB | 6.0 dB | yes |
-| `rs_sharp` | Resonance Sharpness | 0% to 100% | 50% | yes |
-| `rs_speed` | Resonance Speed | 0% to 100% | 50% | yes |
-| `rs_mix` | Resonance Mix | 0% to 100% | 100% | yes |
-| `rs_delta` | Resonance Delta Listen | Off / On | Off | yes |
+| `eq_on` | Pultec EQ On | Off / On | Off | yes |
+| `eq_phase` | EQ Phase Mode (unused) | Minimum phase, Linear phase | Minimum phase | no |
+| `eq_b1_on` | EQ 1 (unused) On | Off / On | Off | yes |
+| `eq_b1_type` | EQ 1 (unused) Type | Low shelf, Low cut | Low shelf | yes |
+| `eq_b1_slope` | EQ 1 (unused) Slope | 6 dB/oct, 12 dB/oct, 18 dB/oct, 24 dB/oct, 36 dB/oct, 48 dB/oct | 24 dB/oct | yes |
+| `eq_b1_freq` | EQ 1 (unused) Freq | 20 Hz to 20.0 kHz | 30 Hz | yes |
+| `eq_b1_gain` | EQ 1 (unused) Gain | −18.0 dB to 18.0 dB | 0.0 dB | yes |
+| `eq_b1_q` | EQ 1 (unused) Q | 0.10 to 18.0 | 0.71 | yes |
+| `eq_b1_place` | EQ 1 (unused) Placement | Stereo, Mid, Side, Left, Right | Stereo | yes |
+| `eq_b1_dyn` | EQ 1 (unused) Dynamic | Off / On | Off | yes |
+| `eq_b1_thr` | EQ 1 (unused) Threshold | −60.0 dB to 0.0 dB | −24.0 dB | yes |
+| `eq_b1_range` | EQ 1 (unused) Range | 0.0 dB to 18.0 dB | 6.0 dB | yes |
+| `eq_b1_mode` | EQ 1 (unused) Dyn Mode | Compress, Expand | Compress | yes |
+| `eq_b1_att` | EQ 1 (unused) Attack | 0.1 ms to 100 ms | 10 ms | yes |
+| `eq_b1_rel` | EQ 1 (unused) Release | 5.0 ms to 1.00 s | 100 ms | yes |
+| `eq_b2_on` | EQ 2 (unused) On | Off / On | Off | yes |
+| `eq_b2_type` | EQ 2 (unused) Type | Bell, Low shelf, High shelf, Notch | Bell | yes |
+| `eq_b2_freq` | EQ 2 (unused) Freq | 20 Hz to 20.0 kHz | 60 Hz | yes |
+| `eq_b2_gain` | EQ 2 (unused) Gain | −18.0 dB to 18.0 dB | 0.0 dB | yes |
+| `eq_b2_q` | EQ 2 (unused) Q | 0.10 to 18.0 | 0.71 | yes |
+| `eq_b2_place` | EQ 2 (unused) Placement | Stereo, Mid, Side, Left, Right | Stereo | yes |
+| `eq_b2_dyn` | EQ 2 (unused) Dynamic | Off / On | Off | yes |
+| `eq_b2_thr` | EQ 2 (unused) Threshold | −60.0 dB to 0.0 dB | −24.0 dB | yes |
+| `eq_b2_range` | EQ 2 (unused) Range | 0.0 dB to 18.0 dB | 6.0 dB | yes |
+| `eq_b2_mode` | EQ 2 (unused) Dyn Mode | Compress, Expand | Compress | yes |
+| `eq_b2_att` | EQ 2 (unused) Attack | 0.1 ms to 100 ms | 10 ms | yes |
+| `eq_b2_rel` | EQ 2 (unused) Release | 5.0 ms to 1.00 s | 100 ms | yes |
+| `eq_b3_on` | EQ 3 (unused) On | Off / On | Off | yes |
+| `eq_b3_type` | EQ 3 (unused) Type | Bell, Low shelf, High shelf, Notch | Bell | yes |
+| `eq_b3_freq` | EQ 3 (unused) Freq | 20 Hz to 20.0 kHz | 120 Hz | yes |
+| `eq_b3_gain` | EQ 3 (unused) Gain | −18.0 dB to 18.0 dB | 0.0 dB | yes |
+| `eq_b3_q` | EQ 3 (unused) Q | 0.10 to 18.0 | 0.71 | yes |
+| `eq_b3_place` | EQ 3 (unused) Placement | Stereo, Mid, Side, Left, Right | Stereo | yes |
+| `eq_b3_dyn` | EQ 3 (unused) Dynamic | Off / On | Off | yes |
+| `eq_b3_thr` | EQ 3 (unused) Threshold | −60.0 dB to 0.0 dB | −24.0 dB | yes |
+| `eq_b3_range` | EQ 3 (unused) Range | 0.0 dB to 18.0 dB | 6.0 dB | yes |
+| `eq_b3_mode` | EQ 3 (unused) Dyn Mode | Compress, Expand | Compress | yes |
+| `eq_b3_att` | EQ 3 (unused) Attack | 0.1 ms to 100 ms | 10 ms | yes |
+| `eq_b3_rel` | EQ 3 (unused) Release | 5.0 ms to 1.00 s | 100 ms | yes |
+| `eq_b4_on` | EQ 4 (unused) On | Off / On | Off | yes |
+| `eq_b4_type` | EQ 4 (unused) Type | Bell, Low shelf, High shelf, Notch | Bell | yes |
+| `eq_b4_freq` | EQ 4 (unused) Freq | 20 Hz to 20.0 kHz | 250 Hz | yes |
+| `eq_b4_gain` | EQ 4 (unused) Gain | −18.0 dB to 18.0 dB | 0.0 dB | yes |
+| `eq_b4_q` | EQ 4 (unused) Q | 0.10 to 18.0 | 0.71 | yes |
+| `eq_b4_place` | EQ 4 (unused) Placement | Stereo, Mid, Side, Left, Right | Stereo | yes |
+| `eq_b4_dyn` | EQ 4 (unused) Dynamic | Off / On | Off | yes |
+| `eq_b4_thr` | EQ 4 (unused) Threshold | −60.0 dB to 0.0 dB | −24.0 dB | yes |
+| `eq_b4_range` | EQ 4 (unused) Range | 0.0 dB to 18.0 dB | 6.0 dB | yes |
+| `eq_b4_mode` | EQ 4 (unused) Dyn Mode | Compress, Expand | Compress | yes |
+| `eq_b4_att` | EQ 4 (unused) Attack | 0.1 ms to 100 ms | 10 ms | yes |
+| `eq_b4_rel` | EQ 4 (unused) Release | 5.0 ms to 1.00 s | 100 ms | yes |
+| `eq_b5_on` | EQ 5 (unused) On | Off / On | Off | yes |
+| `eq_b5_type` | EQ 5 (unused) Type | Bell, Low shelf, High shelf, Notch | Bell | yes |
+| `eq_b5_freq` | EQ 5 (unused) Freq | 20 Hz to 20.0 kHz | 500 Hz | yes |
+| `eq_b5_gain` | EQ 5 (unused) Gain | −18.0 dB to 18.0 dB | 0.0 dB | yes |
+| `eq_b5_q` | EQ 5 (unused) Q | 0.10 to 18.0 | 0.71 | yes |
+| `eq_b5_place` | EQ 5 (unused) Placement | Stereo, Mid, Side, Left, Right | Stereo | yes |
+| `eq_b5_dyn` | EQ 5 (unused) Dynamic | Off / On | Off | yes |
+| `eq_b5_thr` | EQ 5 (unused) Threshold | −60.0 dB to 0.0 dB | −24.0 dB | yes |
+| `eq_b5_range` | EQ 5 (unused) Range | 0.0 dB to 18.0 dB | 6.0 dB | yes |
+| `eq_b5_mode` | EQ 5 (unused) Dyn Mode | Compress, Expand | Compress | yes |
+| `eq_b5_att` | EQ 5 (unused) Attack | 0.1 ms to 100 ms | 10 ms | yes |
+| `eq_b5_rel` | EQ 5 (unused) Release | 5.0 ms to 1.00 s | 100 ms | yes |
+| `eq_b6_on` | EQ 6 (unused) On | Off / On | Off | yes |
+| `eq_b6_type` | EQ 6 (unused) Type | Bell, Low shelf, High shelf, Notch | Bell | yes |
+| `eq_b6_freq` | EQ 6 (unused) Freq | 20 Hz to 20.0 kHz | 1.00 kHz | yes |
+| `eq_b6_gain` | EQ 6 (unused) Gain | −18.0 dB to 18.0 dB | 0.0 dB | yes |
+| `eq_b6_q` | EQ 6 (unused) Q | 0.10 to 18.0 | 0.71 | yes |
+| `eq_b6_place` | EQ 6 (unused) Placement | Stereo, Mid, Side, Left, Right | Stereo | yes |
+| `eq_b6_dyn` | EQ 6 (unused) Dynamic | Off / On | Off | yes |
+| `eq_b6_thr` | EQ 6 (unused) Threshold | −60.0 dB to 0.0 dB | −24.0 dB | yes |
+| `eq_b6_range` | EQ 6 (unused) Range | 0.0 dB to 18.0 dB | 6.0 dB | yes |
+| `eq_b6_mode` | EQ 6 (unused) Dyn Mode | Compress, Expand | Compress | yes |
+| `eq_b6_att` | EQ 6 (unused) Attack | 0.1 ms to 100 ms | 10 ms | yes |
+| `eq_b6_rel` | EQ 6 (unused) Release | 5.0 ms to 1.00 s | 100 ms | yes |
+| `eq_b7_on` | EQ 7 (unused) On | Off / On | Off | yes |
+| `eq_b7_type` | EQ 7 (unused) Type | Bell, Low shelf, High shelf, Notch | Bell | yes |
+| `eq_b7_freq` | EQ 7 (unused) Freq | 20 Hz to 20.0 kHz | 2.00 kHz | yes |
+| `eq_b7_gain` | EQ 7 (unused) Gain | −18.0 dB to 18.0 dB | 0.0 dB | yes |
+| `eq_b7_q` | EQ 7 (unused) Q | 0.10 to 18.0 | 0.71 | yes |
+| `eq_b7_place` | EQ 7 (unused) Placement | Stereo, Mid, Side, Left, Right | Stereo | yes |
+| `eq_b7_dyn` | EQ 7 (unused) Dynamic | Off / On | Off | yes |
+| `eq_b7_thr` | EQ 7 (unused) Threshold | −60.0 dB to 0.0 dB | −24.0 dB | yes |
+| `eq_b7_range` | EQ 7 (unused) Range | 0.0 dB to 18.0 dB | 6.0 dB | yes |
+| `eq_b7_mode` | EQ 7 (unused) Dyn Mode | Compress, Expand | Compress | yes |
+| `eq_b7_att` | EQ 7 (unused) Attack | 0.1 ms to 100 ms | 10 ms | yes |
+| `eq_b7_rel` | EQ 7 (unused) Release | 5.0 ms to 1.00 s | 100 ms | yes |
+| `eq_b8_on` | EQ 8 (unused) On | Off / On | Off | yes |
+| `eq_b8_type` | EQ 8 (unused) Type | Bell, Low shelf, High shelf, Notch | Bell | yes |
+| `eq_b8_freq` | EQ 8 (unused) Freq | 20 Hz to 20.0 kHz | 4.80 kHz | yes |
+| `eq_b8_gain` | EQ 8 (unused) Gain | −18.0 dB to 18.0 dB | 0.0 dB | yes |
+| `eq_b8_q` | EQ 8 (unused) Q | 0.10 to 18.0 | 0.71 | yes |
+| `eq_b8_place` | EQ 8 (unused) Placement | Stereo, Mid, Side, Left, Right | Stereo | yes |
+| `eq_b8_dyn` | EQ 8 (unused) Dynamic | Off / On | Off | yes |
+| `eq_b8_thr` | EQ 8 (unused) Threshold | −60.0 dB to 0.0 dB | −24.0 dB | yes |
+| `eq_b8_range` | EQ 8 (unused) Range | 0.0 dB to 18.0 dB | 6.0 dB | yes |
+| `eq_b8_mode` | EQ 8 (unused) Dyn Mode | Compress, Expand | Compress | yes |
+| `eq_b8_att` | EQ 8 (unused) Attack | 0.1 ms to 100 ms | 10 ms | yes |
+| `eq_b8_rel` | EQ 8 (unused) Release | 5.0 ms to 1.00 s | 100 ms | yes |
+| `eq_b9_on` | EQ 9 (unused) On | Off / On | Off | yes |
+| `eq_b9_type` | EQ 9 (unused) Type | Bell, Low shelf, High shelf, Notch | Bell | yes |
+| `eq_b9_freq` | EQ 9 (unused) Freq | 20 Hz to 20.0 kHz | 8.00 kHz | yes |
+| `eq_b9_gain` | EQ 9 (unused) Gain | −18.0 dB to 18.0 dB | 0.0 dB | yes |
+| `eq_b9_q` | EQ 9 (unused) Q | 0.10 to 18.0 | 0.71 | yes |
+| `eq_b9_place` | EQ 9 (unused) Placement | Stereo, Mid, Side, Left, Right | Stereo | yes |
+| `eq_b9_dyn` | EQ 9 (unused) Dynamic | Off / On | Off | yes |
+| `eq_b9_thr` | EQ 9 (unused) Threshold | −60.0 dB to 0.0 dB | −24.0 dB | yes |
+| `eq_b9_range` | EQ 9 (unused) Range | 0.0 dB to 18.0 dB | 6.0 dB | yes |
+| `eq_b9_mode` | EQ 9 (unused) Dyn Mode | Compress, Expand | Compress | yes |
+| `eq_b9_att` | EQ 9 (unused) Attack | 0.1 ms to 100 ms | 10 ms | yes |
+| `eq_b9_rel` | EQ 9 (unused) Release | 5.0 ms to 1.00 s | 100 ms | yes |
+| `eq_b10_on` | EQ 10 (unused) On | Off / On | Off | yes |
+| `eq_b10_type` | EQ 10 (unused) Type | High shelf, High cut | High shelf | yes |
+| `eq_b10_slope` | EQ 10 (unused) Slope | 6 dB/oct, 12 dB/oct, 18 dB/oct, 24 dB/oct, 36 dB/oct, 48 dB/oct | 24 dB/oct | yes |
+| `eq_b10_freq` | EQ 10 (unused) Freq | 20 Hz to 20.0 kHz | 16.0 kHz | yes |
+| `eq_b10_gain` | EQ 10 (unused) Gain | −18.0 dB to 18.0 dB | 0.0 dB | yes |
+| `eq_b10_q` | EQ 10 (unused) Q | 0.10 to 18.0 | 0.71 | yes |
+| `eq_b10_place` | EQ 10 (unused) Placement | Stereo, Mid, Side, Left, Right | Stereo | yes |
+| `eq_b10_dyn` | EQ 10 (unused) Dynamic | Off / On | Off | yes |
+| `eq_b10_thr` | EQ 10 (unused) Threshold | −60.0 dB to 0.0 dB | −24.0 dB | yes |
+| `eq_b10_range` | EQ 10 (unused) Range | 0.0 dB to 18.0 dB | 6.0 dB | yes |
+| `eq_b10_mode` | EQ 10 (unused) Dyn Mode | Compress, Expand | Compress | yes |
+| `eq_b10_att` | EQ 10 (unused) Attack | 0.1 ms to 100 ms | 10 ms | yes |
+| `eq_b10_rel` | EQ 10 (unused) Release | 5.0 ms to 1.00 s | 100 ms | yes |
+| `rs_on` | Resonance Suppressor On (unused) | Off / On | Off | no |
+| `rs_low` | Resonance Low (unused) | 150 Hz to 12.0 kHz | 150 Hz | yes |
+| `rs_high` | Resonance High (unused) | 150 Hz to 12.0 kHz | 12.0 kHz | yes |
+| `rs_depth` | Resonance Depth (unused) | 0.0 dB to 20.0 dB | 6.0 dB | yes |
+| `rs_sharp` | Resonance Sharpness (unused) | 0% to 100% | 50% | yes |
+| `rs_speed` | Resonance Speed (unused) | 0% to 100% | 50% | yes |
+| `rs_mix` | Resonance Mix (unused) | 0% to 100% | 100% | yes |
+| `rs_delta` | Resonance Delta Listen (unused) | Off / On | Off | yes |
 | `mb_on` | Multiband On | Off / On | Off | yes |
 | `mb_xover_type` | Multiband Crossover | Linkwitz-Riley, Linear phase | Linkwitz-Riley | no |
 | `mb_xo1_freq` | Crossover 1 | 30 Hz to 16.0 kHz | 120 Hz | yes |
@@ -333,3 +333,12 @@ Generated from `Source/state/Parameters.cpp`. The IDs are frozen since M1 (spec 
 | `mb_b2_auto_gain` | MB 2 Auto Gain | Off / On | Off | yes |
 | `mb_b3_auto_gain` | MB 3 Auto Gain | Off / On | Off | yes |
 | `mb_b4_auto_gain` | MB 4 Auto Gain | Off / On | Off | yes |
+| `pq_lo_freq` | Pultec Low Freq | 20 Hz, 30 Hz, 60 Hz, 100 Hz | 60 Hz | yes |
+| `pq_lo_boost` | Pultec Low Boost | 0.00 to 10.0 | 0.00 | yes |
+| `pq_lo_atten` | Pultec Low Atten | 0.00 to 10.0 | 0.00 | yes |
+| `pq_hi_freq` | Pultec High Boost Freq | 3 kHz, 4 kHz, 5 kHz, 8 kHz, 10 kHz, 12 kHz, 16 kHz | 10 kHz | yes |
+| `pq_hi_boost` | Pultec High Boost | 0.00 to 10.0 | 0.00 | yes |
+| `pq_hi_bw` | Pultec Bandwidth | 0.00 to 10.0 | 5.00 | yes |
+| `pq_hi_atten_freq` | Pultec High Atten Freq | 5 kHz, 10 kHz, 20 kHz | 20 kHz | yes |
+| `pq_hi_atten` | Pultec High Atten | 0.00 to 10.0 | 0.00 | yes |
+| `pq_out` | Pultec Output | −12.0 dB to 12.0 dB | 0.0 dB | yes |

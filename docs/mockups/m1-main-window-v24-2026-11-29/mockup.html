@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>MasterMind mockup v24: Pultec EQ</title>
+<style>
+:root{--bg:#111317;--panel:#171a20;--panel2:#1d2129;--sunk:#0d0f13;--line:#272c35;--line2:#343a46;--text:#e8eaee;--text2:#a4acb9;--text3:#6f7786;
+--blue:#4ea1ff;--orange:#ff9f43;--yellow:#ffd84d;--magenta:#e35bd8;--ok:#3ccf91;--sel:#2b4a73}
+body{background:#0a0b0e;color:var(--text);font-family:"Segoe UI",system-ui,sans-serif;margin:0;padding:24px}
+h1{font-size:20px;margin:0 0 6px} h2{font-size:15px;margin:28px 0 8px;color:var(--text2);font-weight:600}
+p.note{color:var(--text2);max-width:1280px;font-size:13.5px;line-height:1.5;margin:4px 0}
+.frame{position:relative;background-size:100% 100%;box-shadow:0 0 0 1px #2a2f38}
+.ov{position:absolute;overflow:hidden}
+.ov svg{display:block}
+.scaled{transform-origin:0 0}
+ul{color:var(--text2);font-size:13.5px;line-height:1.55;max-width:1280px}
+</style></head><body>
+<h1>Mockup v24 (2026-11-29): the Pultec EQ replaces the Dynamic EQ</h1>
+<p class="note">Based on screenshots of build 0.7.28; only the changed parts are drawn on top: the module card, the EQ curve on the spectrum and the module editor. The DSP is the EQP-WDF-1A model (Wave Digital Filters, A. Barrera, GPL-3.0) with the oversampling of the Quality setting.</p>
+<h2>100 % (1280 x 800), Pultec EQ selected</h2>
+<div id="f1280" class="frame" style="width:1280px;height:800px;background-image:url(base-1280x800-master-li.png)"></div>
+<h2>120 % (1536 x 960)</h2>
+<div id="f1536" class="frame" style="width:1536px;height:960px;background-image:url(base-1536x960-master-li.png)"></div>
+<h2>Compact (640 x 400)</h2>
+<div id="f640" class="frame" style="width:640px;height:400px;background-image:url(base-640x400-master-mb.png)"></div>
+<h2>What changes</h2>
+<ul>
+<li><b>Module card</b> "Pultec" in place of "Dyn EQ": the low and high boost of the curve.</li>
+<li><b>Spectrum</b>: the yellow curve is the response of the Pultec (measured from the model), without band points; no double-click bands and no low/high cut at the edges any more.</li>
+<li><b>Editor</b>: response graph with the four parts dashed (low boost, low atten, high boost, high atten); four sections like the hardware: Low frequency (20, 30, 60, 100 Hz, Boost, Atten), High frequency (3, 4, 5, 8, 10, 12, 16 kHz, Boost, Bandwidth Sharp to Broad), High atten (5, 10, 20 kHz, Atten), Output. Knobs 0-10 in whole steps like the marks of the hardware; the value line also shows the dB the step gives at that frequency.</li>
+<li><b>Gone</b> with the Dynamic EQ: the 10 bands, dynamic bands, linear phase, the band numbers, the resonance suppressor and its Delta listen.</li>
+<li><b>Auto match</b> moves Low Boost, Low Atten (60 Hz), High Boost (10 kHz, Bandwidth 5) and High Atten instead of six EQ bands: coarser tonal matching.</li>
+<li><b>Old projects</b>: the settings of the Dynamic EQ are not carried over (no sensible mapping); the Pultec starts flat (all 0).</li>
+</ul>
+<script>
+const C={bg:'#111317',panel:'#171a20',panel2:'#1d2129',sunk:'#0d0f13',line:'#272c35',line2:'#343a46',text:'#e8eaee',text2:'#a4acb9',text3:'#6f7786',
+blue:'#4ea1ff',orange:'#ff9f43',yellow:'#ffd84d',magenta:'#e35bd8',ok:'#3ccf91',sel:'#2b4a73'};
+const S={lf:60,lb:4,la:2,hf:10000,hb:3,bw:5,hcf:20000,ha:2,out:0};
+// approximate Pultec curves for the drawing (the plugin draws the measured response of the model)
+function shelfDb(f,fc,g,order){const r=Math.pow(f/fc,2*order);return 10*Math.log10((Math.pow(10,g/10)+r)/(1+r));}
+function hiShelfDb(f,fc,g){const r=Math.pow(fc/f,2);return 10*Math.log10((Math.pow(10,g/10)+r)/(1+r));}
+function bellDb(f,fc,g,q){const x=Math.log2(f/fc)*q*1.4;return g*Math.exp(-x*x);}
+function parts(f){
+ const lbD=13.5*S.lb/10, laD=-17.5*S.la/10, hbD=18*S.hb/10, haD=-16*S.ha/10, q=2.6-0.21*S.bw;
+ const lb=shelfDb(f,S.lf*2.0,lbD,2.5);
+ const la=shelfDb(f,S.lf*4.0,laD,0.5);
+ const hb=bellDb(f,S.hf,hbD,q);
+ const ha=hiShelfDb(f,S.hcf*0.55,haD);
+ return {lb,la,hb,ha,sum:lb+la+hb+ha+S.out};
+}
+function el(tag,attrs,parent){const e=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const k in attrs)e.setAttribute(k,attrs[k]);if(parent)parent.appendChild(e);return e;}
+function txt(p,x,y,s,size,color,anchor,weight){const t=el('text',{x,y,'font-size':size,fill:color,'text-anchor':anchor||'start','font-family':'Segoe UI','font-weight':weight||400},p);t.textContent=s;return t;}
+function svgBox(frame,x,y,w,h){const d=document.createElement('div');d.className='ov';Object.assign(d.style,{left:x+'px',top:y+'px',width:w+'px',height:h+'px'});
+ const s=el('svg',{width:w,height:h,viewBox:`0 0 ${w} ${h}`});d.appendChild(s);frame.appendChild(d);return s;}
+function path(p,pts,stroke,width,dash,fill){const d='M'+pts.map(q=>q[0].toFixed(1)+','+q[1].toFixed(1)).join('L');return el('path',{d,stroke,'stroke-width':width,fill:fill||'none','stroke-dasharray':dash||'','stroke-linejoin':'round'},p);}
+function roundRect(p,x,y,w,h,r,fill,stroke){return el('rect',{x,y,width:w,height:h,rx:r,fill,stroke:stroke||'none'},p);}
+function sectionBox(p,x,y,w,h,title,sub){roundRect(p,x+.5,y+.5,w-1,h-1,7,C.panel2,C.line);txt(p,x+10,y+19,title,13,C.text,'start',600);if(sub)txt(p,x+w-10,y+19,sub,12,C.text3,'end');}
+function chips(p,x,y,w,labels,sel,h){h=h||24;roundRect(p,x,y,w,h,6,C.sunk,C.line);const cw=w/labels.length;
+ labels.forEach((l,i)=>{if(i===sel)roundRect(p,x+i*cw+2,y+2,cw-4,h-4,5,C.sel);txt(p,x+i*cw+cw/2,y+h/2+4.5,l,12.5,i===sel?'#fff':C.text2,'middle',i===sel?600:400);});}
+function knob(p,cx,cy,r,v,vmin,vmax,label,valueText,sub,color){color=color||C.orange;
+ const a0=-135,a1=135,t=(v-vmin)/(vmax-vmin),am=a0+(a1-a0)*t;
+ const arc=(from,to,stroke,wd)=>{const pts=[];for(let i=0;i<=40;i++){const a=(from+(to-from)*i/40)*Math.PI/180;pts.push([cx+r*Math.sin(a),cy-r*Math.cos(a)]);}path(p,pts,stroke,wd);} ;
+ arc(a0,a1,'#2a2f39',3.5); if(t>0.001)arc(a0,am,color,3.5);
+ el('circle',{cx,cy,r:r-6,fill:'#2a2f39',stroke:'#3a414d'},p);
+ const a=am*Math.PI/180;el('line',{x1:cx,y1:cy,x2:cx+(r-7)*Math.sin(a),y2:cy-(r-7)*Math.cos(a),stroke:C.text,'stroke-width':2,'stroke-linecap':'round'},p);
+ txt(p,cx,cy+r+17,valueText,12.5,C.text,'middle',600);txt(p,cx,cy+r+32,label,12,C.text3,'middle');if(sub)txt(p,cx,cy+r+46,sub,11.5,C.ok,'middle');}
+function fmt(v){return (v>0.05?'+':v<-0.05?'\u2212':'')+Math.abs(v).toFixed(1);}
+function response(p,x,y,w,h,fmin,fmax,dbr,showParts,fill){
+ const xOf=f=>x+Math.log(f/fmin)/Math.log(fmax/fmin)*w, yOf=d=>y+h/2-d/dbr*(h/2);
+ const pts=k=>{const a=[];for(let i=0;i<=240;i++){const f=fmin*Math.pow(fmax/fmin,i/240);a.push([xOf(f),Math.max(y-3,Math.min(y+h+3,yOf(parts(f)[k])))]);}return a;};
+ if(showParts){path(p,pts('lb'),C.orange,1.2,'4 3');path(p,pts('la'),C.blue,1.2,'4 3');path(p,pts('hb'),C.yellow,1.2,'4 3');path(p,pts('ha'),C.magenta,1.2,'4 3');}
+ const s=pts('sum');
+ if(fill){const f=s.concat([[x+w,yOf(0)],[x,yOf(0)]]);path(p,f,'none',0,'','rgba(255,216,77,0.08)');}
+ path(p,s,C.yellow,2.2);
+ return {xOf,yOf};}
+
+function drawEditor(frame,X,Y,W,H,compact){
+ const p=svgBox(frame,X,Y,W,H);
+ roundRect(p,.5,.5,W-1,H-1,8,C.panel,C.line);
+ // header
+ el('circle',{cx:16,cy:16,r:6,fill:C.ok},p);el('circle',{cx:16,cy:16,r:6,fill:'none',stroke:'#2e8f67'},p);
+ txt(p,30,21,'Pultec EQ',14,C.text,'start',600);
+ if(!compact)txt(p,108,21,'passive program EQ, a model of the EQP-1A circuit (wave digital filters)',12.5,C.text3);
+ const pk=(()=>{let b={d:-99,f:0},c={d:99,f:0};for(let i=0;i<=400;i++){const f=20*Math.pow(1000,i/400),d=parts(f).sum;if(f<600&&f>25&&d>b.d)b={d,f};if(f<1500&&f>b.f&&d<c.d)c={d,f};}return [b,c];})();
+ const ro=`Low: ${fmt(pk[0].d)} dB @ ${Math.round(pk[0].f)} Hz \u00b7 ${fmt(pk[1].d)} dB @ ${Math.round(pk[1].f)} Hz`;
+ if(!compact)txt(p,W-12,21,ro,12.5,C.text2,'end');
+ el('line',{x1:0,y1:32.5,x2:W,y2:32.5,stroke:C.line},p);
+ const lbD=13.5*S.lb/10, laD=-17.5*S.la/10, hbD=18*S.hb/10, haD=-16*S.ha/10;
+ if(!compact){
+  // response graph
+  const gx=10,gy=42,gw=Math.round(W*0.38),gh=H-42-30;
+  sectionBox(p,gx,gy,gw,gh,'Response');
+  const lg=[[C.orange,'Lo boost'],[C.blue,'Lo atten'],[C.yellow,'Hi boost'],[C.magenta,'Hi atten']];
+  let lx=gx+80;lg.forEach(([c,t])=>{el('line',{x1:lx,y1:gy+15,x2:lx+10,y2:gy+15,stroke:c,'stroke-width':2,'stroke-dasharray':'3 2'},p);txt(p,lx+14,gy+19,t,11.5,C.text3);lx+=t.length*5.3+19;});
+  const px=gx+34,py=gy+30,pw=gw-44,ph=gh-52;
+  roundRect(p,px,py,pw,ph,0,C.sunk);
+  const fr=[20,50,100,200,500,1000,2000,5000,10000,20000];
+  const xOf=f=>px+Math.log(f/20)/Math.log(1000)*pw;
+  fr.forEach(f=>{el('line',{x1:xOf(f),y1:py,x2:xOf(f),y2:py+ph,stroke:C.line},p);txt(p,xOf(f),py+ph+14,f>=1000?(f/1000)+'k':f,11.5,C.text3,'middle');});
+  [18,12,6,0,-6,-12,-18].forEach(d=>{const yy=py+ph/2-d/18*(ph/2);el('line',{x1:px,y1:yy,x2:px+pw,y2:yy,stroke:d===0?C.line2:C.line},p);txt(p,px-5,yy+4,d===0?'0':(d>0?'+':'\u2212')+Math.abs(d),11.5,C.text3,'end');});
+  response(p,px,py,pw,ph,20,20000,18,true,true);
+  // selected frequencies
+  [[S.lf,C.orange],[S.hf,C.yellow],[S.hcf*0.999,C.magenta]].forEach(([f,c])=>{el('line',{x1:xOf(f),y1:py+ph-6,x2:xOf(f),y2:py+ph,stroke:c,'stroke-width':2},p);});
+  // sections
+  const sx=gx+gw+10, sw=W-sx-10, cw=(sw-10)/2, r1=158, r2=gh-r1-10;
+  // Low frequency
+  sectionBox(p,sx,gy,cw,r1,'LOW FREQUENCY','cps');
+  chips(p,sx+10,gy+30,cw-20,['20','30','60','100'],2);
+  knob(p,sx+cw*0.28,gy+90,17,S.lb,0,10,'Boost',''+S.lb,'\u2248 '+fmt(lbD)+' dB');
+  knob(p,sx+cw*0.72,gy+90,17,S.la,0,10,'Atten',''+S.la,'\u2248 '+fmt(laD)+' dB',C.blue);
+  // High frequency
+  const hx=sx+cw+10;
+  sectionBox(p,hx,gy,cw,r1,'HIGH FREQUENCY','kcs');
+  chips(p,hx+10,gy+30,cw-20,['3','4','5','8','10','12','16'],4);
+  knob(p,hx+cw*0.28,gy+90,17,S.hb,0,10,'Boost',''+S.hb,'\u2248 '+fmt(hbD)+' dB',C.yellow);
+  knob(p,hx+cw*0.72,gy+90,17,S.bw,0,10,'Bandwidth',''+S.bw,'sharp \u2194 broad',C.text2);
+  // High atten
+  const ry=gy+r1+10;
+  sectionBox(p,sx,ry,cw,r2,'HIGH ATTEN','kcs');
+  chips(p,sx+10,ry+30,cw*0.5,['5','10','20'],2);
+  knob(p,sx+cw*0.75,ry+52,17,S.ha,0,10,'Atten',''+S.ha,'\u2248 '+fmt(haD)+' dB',C.magenta);
+  txt(p,sx+10,ry+76,'Shelf cut above the chosen',11.5,C.text3);txt(p,sx+10,ry+91,'frequency: tames cymbals.',11.5,C.text3);
+  // Output
+  sectionBox(p,hx,ry,cw,r2,'OUTPUT','dB');
+  knob(p,hx+cw*0.25,ry+52,17,S.out,-12,12,'Output','0 dB','',C.orange);
+  txt(p,hx+cw*0.45,ry+46,'Low-end trick: Boost and',11.5,C.text3);txt(p,hx+cw*0.45,ry+61,'Atten together: a bump,',11.5,C.text3);txt(p,hx+cw*0.45,ry+76,'then a dip above it.',11.5,C.text3);
+  txt(p,10,H-10,'All parameters of the module are here. Hover any control for advice.',12,C.text3);
+ } else {
+  // compact: two rows of sections, no graph
+  const sx=8, sw=W-16, cw=(sw-8)/2, gy=40, r1=(H-gy-16)/2;
+  sectionBox(p,sx,gy,cw,r1,'LOW FREQUENCY');
+  chips(p,sx+10,gy+28,cw*0.5,['20','30','60','100'],2,22);
+  knob(p,sx+cw*0.64,gy+52,14,S.lb,0,10,'Boost',''+S.lb,'');
+  knob(p,sx+cw*0.86,gy+52,14,S.la,0,10,'Atten',''+S.la,'',C.blue);
+  const hx=sx+cw+8;
+  sectionBox(p,hx,gy,cw,r1,'HIGH FREQUENCY');
+  chips(p,hx+10,gy+28,cw*0.55,['3','4','5','8','10','12','16'],4,22);
+  knob(p,hx+cw*0.68,gy+52,14,S.hb,0,10,'Boost',''+S.hb,'',C.yellow);
+  knob(p,hx+cw*0.88,gy+52,14,S.bw,0,10,'Width',''+S.bw,'',C.text2);
+  const ry=gy+r1+8;
+  sectionBox(p,sx,ry,cw,r1,'HIGH ATTEN');
+  chips(p,sx+10,ry+28,cw*0.4,['5','10','20'],2,22);
+  knob(p,sx+cw*0.72,ry+52,14,S.ha,0,10,'Atten',''+S.ha,'',C.magenta);
+  sectionBox(p,hx,ry,cw,r1,'OUTPUT');
+  knob(p,hx+cw*0.3,ry+52,14,S.out,-12,12,'Output','0 dB','',C.orange);
+  txt(p,hx+cw*0.5,ry+56,'Low '+fmt(pk[0].d)+' dB @ '+Math.round(pk[0].f)+' Hz',11.5,C.text2);
+ }
+}
+
+function drawTile(frame,x,y,w,h,name,prefix,value,selected,accent,bar){
+ // a 2 px margin of background covers the old tile completely
+ const p0=svgBox(frame,x-2,y-2,w+4,h+4);roundRect(p0,0,0,w+4,h+4,0,C.bg);
+ const p=svgBox(frame,x,y,w,h);
+ roundRect(p,.5,.5,w-1,h-1,7,selected?'#25221d':C.panel2,selected?C.orange:C.line);
+ txt(p,8,19,name,13,C.text,'start',600);
+ el('circle',{cx:w-12,cy:12,r:value==='Off'?4:6,fill:value==='Off'?'#3a414d':C.ok},p);
+ const pw=prefix?prefix.length*6.6+4:0;
+ if(prefix)txt(p,8,37,prefix,12.5,C.text3);
+ txt(p,8+pw,37,value,12.5,accent?C.orange:C.text3,'start',accent?600:400);
+ if(h>48){roundRect(p,8,h-9,w-16,4,2,C.sunk);if(bar)roundRect(p,8,h-9,(w-16)*bar,4,2,C.orange);}
+}
+
+function drawSpectrum(frame,x0,y0,x1,y1,zeroY,pxPerDb){
+ const w=x1-x0,h=y1-y0,p=svgBox(frame,x0,y0,w,h);
+ roundRect(p,0,0,w,h,0,'#14161b');
+ const xOf=f=>Math.log(f/20)/Math.log(1000)*w;
+ [50,100,200,500,1000,2000,5000,10000].forEach(f=>el('line',{x1:xOf(f),y1:0,x2:xOf(f),y2:h,stroke:C.line},p));
+ [12,6,0,-6,-12].forEach(d=>el('line',{x1:0,y1:zeroY-y0-d*pxPerDb,x2:w,y2:zeroY-y0-d*pxPerDb,stroke:d===0?C.line2:C.line},p));
+ // analyser curves (illustration)
+ let seed=7;const rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647;};
+ const spec=(off,amp)=>{const a=[];let n=0;for(let i=0;i<=300;i++){const f=20*Math.pow(1000,i/300);n=0.8*n+0.2*(rnd()-0.5)*6;
+  let d=-38+ (f<45?-(45-f)*0.9:0)+14*Math.exp(-Math.pow(Math.log2(f/55)/0.45,2))-4.5*Math.log2(Math.max(f,60)/60)*0.25+n+off;
+  a.push([xOf(f),Math.max(2,zeroY-y0-((d+36)*pxPerDb*0.55))]);}return a;};
+ const o=spec(0),inn=spec(-3);
+ path(p,o.concat([[w,h],[0,h]]),'none',0,'','rgba(255,159,67,0.07)');
+ path(p,inn,C.blue,1.3);path(p,o,C.orange,1.8);
+ // the Pultec curve
+ const pts=[],fillp=[];for(let i=0;i<=300;i++){const f=20*Math.pow(1000,i/300);pts.push([xOf(f),zeroY-y0-parts(f).sum*pxPerDb]);}
+ path(p,pts.concat([[w,zeroY-y0],[0,zeroY-y0]]),'none',0,'','rgba(255,216,77,0.08)');
+ path(p,pts,C.yellow,2.2);
+ txt(p,w-8,h-8,'Pultec EQ curve \u00b7 set it on the module below',11.5,C.text3,'end');
+}
+
+// 1280 x 800
+(()=>{const f=document.getElementById('f1280');
+ drawSpectrum(f,45,134,834,291,212,4.35);
+ drawTile(f,105,336,89,58,'Pultec','Lo','+2.8 dB',true,true,0);
+ drawTile(f,782,336,91,58,'Limiter','GR','\u22120.7 dB',false,true,0.12);
+ // caret
+ const c=svgBox(f,8,394,866,8);roundRect(c,0,0,866,8,0,C.bg);el('path',{d:'M134,0 L148,0 L141,6 Z',fill:C.orange},c);
+ drawEditor(f,8,402,864,364,false);})();
+// 1536 x 960
+(()=>{const f=document.getElementById('f1536');
+ drawSpectrum(f,55,161,1000,347,254,5.17);
+ drawTile(f,126,403,110,70,'Pultec','Lo','+2.8 dB',true,true,0);
+ drawTile(f,939,403,108,70,'Limiter','GR','\u22120.7 dB',false,true,0.12);
+ const c=svgBox(f,10,474,1039,9);roundRect(c,0,0,1039,9,0,C.bg);el('path',{d:'M164,0 L180,0 L172,7 Z',fill:C.orange},c);
+ drawEditor(f,10,483,1037,436,false);})();
+// 640 x 400
+(()=>{const f=document.getElementById('f640');
+ drawTile(f,106,72,98,44,'Pultec','Lo','+2.8 dB',true,true,0);
+ drawTile(f,210,72,96,44,'Multiband','','Off',false,false,0);
+ drawEditor(f,6,122,628,249,true);})();
+</script></body></html>

@@ -6,6 +6,7 @@
 #include "dsp/ClipLimit.h"
 #include "dsp/Dynamics.h"
 #include "dsp/PhaseAuto.h"
+#include "dsp/PultecEq.h"
 #include "dsp/SatStereo.h"
 #include "ui/EyesView.h"
 #include "state/Parameters.h"
@@ -107,50 +108,13 @@ public:
     int pos = 0;
 };
 
-/** Ten band numbers of the Dynamic EQ (click selects, right-click switches the band on or off). */
-class BandChips final : public juce::Component
-{
-public:
-    explicit BandChips (Context& c) : ctx (c) { setMouseCursor (juce::MouseCursor::PointingHandCursor); }
-    void paint (juce::Graphics& g) override
-    {
-        const float w = (getWidth() - 36.0f) / 10.0f;
-        for (int b = 1; b <= 10; ++b)
-        {
-            const juce::Rectangle<float> r ((b - 1) * (w + 4.0f), 0.0f, w, (float) getHeight());
-            const bool used = eqedit::bandUsed (ctx, b);
-            const bool sel = ctx.selectedEqBand == b;
-            g.setColour (sel ? col::yellow : col::sunk);
-            g.fillRoundedRectangle (r, 4.0f);
-            g.setColour (sel ? col::yellow : (used ? juce::Colour (0xff6b5d2a) : col::line2));
-            g.drawRoundedRectangle (r.reduced (0.5f), 4.0f, 1.0f);
-            g.setColour (sel ? juce::Colour (0xff1b1600) : (used ? col::text : col::text3));
-            g.setFont (font (12.5f, sel));
-            g.drawText (juce::String (b), r, juce::Justification::centred);
-        }
-    }
-    int bandAt (float x) const { return juce::jlimit (1, 10, 1 + (int) (x / ((getWidth() + 4.0f) / 10.0f))); }
-    void mouseMove (const juce::MouseEvent& e) override { setTip (*this, "c:eq.band:" + juce::String (bandAt (e.position.x))); }
-    void mouseDown (const juce::MouseEvent& e) override
-    {
-        const int b = bandAt (e.position.x);
-        if (e.mods.isPopupMenu())
-        {
-            ctx.setParam ("eq_on", 1.0f);
-            ctx.setParam (params::eq (b, "on"), ctx.param (params::eq (b, "on")) >= 0.5f ? 0.0f : 1.0f);
-        }
-        ctx.selectedEqBand = b;
-        repaint();
-    }
-    Context& ctx;
-};
 } // namespace
 
 // ==================================================================================================
 const std::array<ModuleInfo, numModuleCards>& moduleList()
 {
     // D-050: no Output card (its gain is the Last Stand of the Limiter, the dither is in the options)
-    static const std::array<ModuleInfo, numModuleCards> list { { { "in", "Input", "in_on" }, { "eq", "Dynamic EQ", "eq_on" }, { "mb", "Multiband", "mb_on" },
+    static const std::array<ModuleInfo, numModuleCards> list { { { "in", "Input", "in_on" }, { "eq", "Pultec EQ", "eq_on" }, { "mb", "Multiband", "mb_on" },
                                                                  { "le", "Low-End", "lem_on" }, { "bc", "Bus Comp", "bus_on" }, { "sat", "Saturation", "sat_on" },
                                                                  { "st", "Stereo", "st_on" }, { "cl", "Inflator", "clip_on" }, { "li", "Limiter", "lim_on" } } };
     return list;
@@ -199,7 +163,7 @@ public:
         g.setColour (sel ? col::orange : col::line);
         g.drawRoundedRectangle (r, 7.0f, 1.0f);
         const float a = on ? 1.0f : 0.55f;
-        static const char* shortNames[] = { "Input", "Dyn EQ", "Multiband", "Low-End", "Bus Comp", "Saturation", "Stereo", "Inflator", "Limiter" };
+        static const char* shortNames[] = { "Input", "Pultec", "Multiband", "Low-End", "Bus Comp", "Saturation", "Stereo", "Inflator", "Limiter" };
         auto in = getLocalBounds().reduced (8, 5);
         g.setColour (col::text.withAlpha (a));
         g.setFont (semibold (13.0f));
@@ -257,28 +221,17 @@ public:
                 break;
             case 1:
             {
-                int used = 0;
-                float maxDyn = 0.0f;
-                for (int b = 1; b <= 10; ++b)
+                // D-051: the Pultec knobs in short form, "Flat" with every knob at 0
+                const float lb = ctx.param ("pq_lo_boost"), la = ctx.param ("pq_lo_atten"), hb = ctx.param ("pq_hi_boost"), ha = ctx.param ("pq_hi_atten");
+                if (lb < 0.5f && la < 0.5f && hb < 0.5f && ha < 0.5f)
+                    value = "Flat";
+                else
                 {
-                    if (! eqedit::bandUsed (ctx, b))
-                        continue;
-                    ++used;
-                    if (ctx.param (params::eq (b, "dyn")) >= 0.5f && ctx.param (params::eq (b, "on")) >= 0.5f)
-                    {
-                        const float d = chain.getEq().effectiveGainDb (b - 1) - ctx.param (params::eq (b, "gain"));
-                        if (std::abs (d) > std::abs (maxDyn))
-                            maxDyn = d;
-                    }
-                }
-                if (std::abs (maxDyn) > 0.05f)
-                {
-                    prefix = "Dyn";
-                    value = fmtSigned (maxDyn) + " dB";
+                    prefix = "L";
+                    value = juce::String (juce::roundToInt (lb)) + "/" + juce::String (juce::roundToInt (la)) + "  H " + juce::String (juce::roundToInt (hb)) + "/"
+                            + juce::String (juce::roundToInt (ha));
                     valueAccent = true;
                 }
-                else
-                    value = juce::String (used) + (used == 1 ? " band" : " bands");
                 break;
             }
             case 2:
@@ -597,240 +550,317 @@ public:
     std::function<void()> onUpdate;
 };
 
-// ---- Dynamic EQ ------------------------------------------------------------------------------------------
-class EqEditor final : public ModuleEditor
+// ---- Pultec EQ (D-051, mockup v24) ---------------------------------------------------------------------
+/** The response of the Pultec model to a flat signal: the whole curve and its four parts (dashed),
+    measured from the model when a control changes (at most every 100 ms while it moves). */
+class PqResponse final : public juce::Component
 {
 public:
-    explicit EqEditor (Context& c) : ModuleEditor (c, 1, "10 bands, dynamic per band"), fields (c, false)
+    explicit PqResponse (Context& c) : ctx (c)
     {
-        phase.attach (ctx.apvts, "eq_phase");
-        setTip (phase, "c:eq.phase");
-        addRight (phase, 196);
-        bandBox = &own (std::make_unique<Painter>());
-        resBox = &own (std::make_unique<Painter>());
-        bandBox->setInterceptsMouseClicks (false, false);
-        resBox->setInterceptsMouseClicks (false, false);
-        chips = &own (std::make_unique<BandChips> (ctx));
-        addAndMakeVisible (fields);
-
-        // resonance suppressor
-        resLed = &own (std::make_unique<Led> (ctx.apvts, "rs_on"));
-        setTip (*resLed, "t:Resonance suppressor\nCuts narrow ringing peaks between Low and High.");
-        delta = &own (std::make_unique<Btn> ("Delta", true));
-        delta->attach (ctx.apvts, "rs_delta");
-        setTip (*delta, "t:Delta\nYou hear only what the suppressor removes.");
-        resRead = &own (std::make_unique<Painter>());
-        resRead->setInterceptsMouseClicks (false, false);
-        resRead->draw = [this] (juce::Graphics& g, juce::Rectangle<int> r)
-        {
-            const auto v = fmtMinus (ctx.proc.getChain().getEq().resonance.maxReductionDb()) + " dB";
-            const int vw = juce::roundToInt (juce::GlyphArrangement::getStringWidth (font (12.5f, true), v)) + 4;
-            g.setColour (col::orange);
-            g.setFont (font (12.5f, true));
-            g.drawText (v, r.removeFromRight (vw), juce::Justification::centredRight);
-            g.setColour (col::text3);
-            g.setFont (font (12.5f));
-            g.drawText ("Res", r, juce::Justification::centredRight);
-        };
-        for (auto [id, label, tip] : { std::tuple { "rs_low", "Low", "eq.rslow" }, { "rs_high", "High", "eq.rshigh" }, { "rs_depth", "Depth", "eq.rsdepth" },
-                                       { "rs_sharp", "Sharpness", "eq.rssharp" }, { "rs_speed", "Speed", "eq.rsspeed" }, { "rs_mix", "Mix", "eq.rsmix" } })
-            resKnobs.push_back (&makeKnob (*this, id, label, tip, col::orange));
-        bandBox->draw = [this] (juce::Graphics& g, juce::Rectangle<int> r)
-        {
-            drawSectionBox (g, r);
-            auto t = r.reduced (10, 0).removeFromTop (28);
-            g.setColour (col::text);
-            g.setFont (semibold (13.0f));
-            const auto title = "Band " + juce::String (shownBand);
-            const int tw = juce::roundToInt (juce::GlyphArrangement::getStringWidth (semibold (13.0f), title)) + 10;
-            g.drawText (title, t.removeFromLeft (tw), juce::Justification::centredLeft);
-            g.setColour (col::text3);
-            g.setFont (font (12.5f));
-            if (bandRight.getX() > t.getX())
-                g.drawText (tr ("select it on the spectrum or with the numbers"), t.withRight (bandRight.getX() - 8), juce::Justification::centredLeft, true);
-        };
-        resBox->draw = [this] (juce::Graphics& g, juce::Rectangle<int> r)
-        {
-            drawSectionBox (g, r);
-            auto t = r.withTrimmedLeft (30).withTrimmedRight (10).removeFromTop (28);
-            g.setColour (col::text);
-            g.setFont (semibold (13.0f));
-            const juce::String title = "Resonance suppressor";
-            const int tw = juce::roundToInt (juce::GlyphArrangement::getStringWidth (semibold (13.0f), title)) + 10;
-            g.drawText (title, t.removeFromLeft (tw), juce::Justification::centredLeft);
-            g.setColour (col::text3);
-            g.setFont (font (12.5f));
-            g.drawText (tr ("cuts narrow ringing peaks"), t.withRight (delta->getX() - 8), juce::Justification::centredLeft, true);
-        };
-        rebuildBand();
+        for (int i = 0; i <= 160; ++i)
+            freqs.push_back (20.0 * std::pow (1000.0, i / 160.0));
+        setTip (*this, "t:Response\nHow the Pultec changes a flat signal: the yellow curve is the whole EQ, the dashed lines are its parts (low boost, low atten, high boost, high atten). The spectrum above shows the real signal.");
     }
 
-    int naturalHeight (int) const override { return headH + 8 + 24 + 8 + 104 + 8 + 104 + 8; }
+    /** Re-measures when the settings changed; returns true when the curves are new. */
+    bool refresh (const dsp::PultecEq::Settings& s)
+    {
+        const auto k = key (s);
+        const double now = juce::Time::getMillisecondCounterHiRes();
+        if (k == shownKey || now - lastMeasure < 100.0)
+            return false;
+        shownKey = k;
+        lastMeasure = now;
+        using P = dsp::PultecEq::Part;
+        total = dsp::PultecEq::responseDb (s, freqs, P::all);
+        const P ps[4] = { P::lowBoost, P::lowAtten, P::highBoost, P::highAtten };
+        for (int i = 0; i < 4; ++i)
+            parts[(size_t) i] = dsp::PultecEq::responseDb (s, freqs, ps[i]);
+        // the peaks the knobs give and the low-end readout
+        partPeak[0] = *std::max_element (parts[0].begin(), parts[0].end());
+        partPeak[1] = *std::min_element (parts[1].begin(), parts[1].end());
+        partPeak[2] = *std::max_element (parts[2].begin(), parts[2].end());
+        partPeak[3] = *std::min_element (parts[3].begin(), parts[3].end());
+        lowPeak = { 0.0f, 0.0 };
+        lowDip = { 0.0f, 0.0 };
+        for (size_t i = 0; i < freqs.size(); ++i)
+            if (freqs[i] >= 20.0 && freqs[i] <= 700.0)
+            {
+                const float d = total[i] - s.outputDb;
+                if (d > lowPeak.first)
+                    lowPeak = { d, freqs[i] };
+            }
+        for (size_t i = 0; i < freqs.size(); ++i)
+            if (freqs[i] > lowPeak.second && freqs[i] <= 1500.0 && total[i] - s.outputDb < lowDip.first)
+                lowDip = { total[i] - s.outputDb, freqs[i] };
+        repaint();
+        return true;
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        drawSectionBox (g, getLocalBounds());
+        auto r = getLocalBounds().reduced (10, 6);
+        auto head = r.removeFromTop (18);
+        g.setColour (col::text);
+        g.setFont (semibold (13.0f));
+        g.drawText (tr ("Response"), head.removeFromLeft (76), juce::Justification::centredLeft);
+        static const juce::Colour pc[4] = { col::orange, col::blue, col::yellow, col::magenta };
+        static const char* pn[4] = { "Lo boost", "Lo atten", "Hi boost", "Hi atten" };
+        g.setFont (font (11.5f));
+        for (int i = 0; i < 4 && head.getWidth() > 40; ++i)
+        {
+            const int w = juce::roundToInt (juce::GlyphArrangement::getStringWidth (font (11.5f), pn[i])) + 22;
+            auto cell = head.removeFromLeft (w);
+            g.setColour (pc[i]);
+            const float y = (float) cell.getCentreY();
+            const float dashes[] = { 3.0f, 2.0f };
+            g.drawDashedLine (juce::Line<float> ((float) cell.getX(), y, (float) cell.getX() + 12.0f, y), dashes, 2, 2.0f);
+            g.setColour (col::text3);
+            g.drawText (pn[i], cell.withTrimmedLeft (16), juce::Justification::centredLeft);
+        }
+        r.removeFromTop (6);
+        auto plot = r.withTrimmedLeft (26).withTrimmedBottom (14).toFloat();
+        if (plot.getHeight() < 30.0f || total.empty())
+            return;
+        constexpr float range = 18.0f;
+        const auto xOf = [&] (double f) { return plot.getX() + (float) (std::log (f / 20.0) / std::log (1000.0)) * plot.getWidth(); };
+        const auto yOf = [&] (float db) { return plot.getCentreY() - juce::jlimit (-range - 1.0f, range + 1.0f, db) / range * plot.getHeight() * 0.5f; };
+        g.setColour (col::sunk);
+        g.fillRect (plot);
+        g.setFont (font (11.5f));
+        for (double f : { 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0, 20000.0 })
+        {
+            g.setColour (col::line);
+            g.drawVerticalLine ((int) xOf (f), plot.getY(), plot.getBottom());
+            g.setColour (col::text3);
+            g.drawText (f >= 1000.0 ? juce::String ((int) (f / 1000.0)) + "k" : juce::String ((int) f), juce::Rectangle<float> (xOf (f) - 16.0f, plot.getBottom() + 1.0f, 32.0f, 13.0f),
+                        juce::Justification::centred);
+        }
+        for (float db = -range; db <= range; db += 6.0f)
+        {
+            g.setColour (db == 0.0f ? col::line2 : col::line);
+            g.drawHorizontalLine ((int) yOf (db), plot.getX(), plot.getRight());
+            g.setColour (col::text3);
+            g.drawText (db == 0.0f ? juce::String ("0") : fmtSigned (db, 0), juce::Rectangle<float> (plot.getX() - 28.0f, yOf (db) - 7.0f, 24.0f, 14.0f), juce::Justification::centredRight);
+        }
+        g.saveState();
+        g.reduceClipRegion (plot.toNearestInt());
+        const auto pathOf = [&] (const std::vector<float>& v)
+        {
+            juce::Path pth;
+            for (size_t i = 0; i < v.size(); ++i)
+                i == 0 ? pth.startNewSubPath (xOf (freqs[i]), yOf (v[i])) : pth.lineTo (xOf (freqs[i]), yOf (v[i]));
+            return pth;
+        };
+        for (int i = 0; i < 4; ++i)
+        {
+            juce::Path dashed;
+            const float dashes[] = { 4.0f, 3.0f };
+            juce::PathStrokeType (1.2f).createDashedStroke (dashed, pathOf (parts[(size_t) i]), dashes, 2);
+            g.setColour (pc[i].withAlpha (0.9f));
+            g.fillPath (dashed);
+        }
+        auto t = pathOf (total);
+        auto fill = t;
+        fill.lineTo (plot.getRight(), yOf (0.0f));
+        fill.lineTo (plot.getX(), yOf (0.0f));
+        fill.closeSubPath();
+        g.setColour (col::yellow.withAlpha (0.08f));
+        g.fillPath (fill);
+        g.setColour (col::yellow);
+        g.strokePath (t, juce::PathStrokeType (2.2f));
+        g.restoreState();
+    }
+
+    static juce::String key (const dsp::PultecEq::Settings& s)
+    {
+        return juce::String (s.loFreq) + "," + juce::String (s.loBoost) + "," + juce::String (s.loAtten) + "," + juce::String (s.hiFreq) + "," + juce::String (s.hiBoost) + ","
+               + juce::String (s.bandwidth) + "," + juce::String (s.hiAttenFreq) + "," + juce::String (s.hiAtten) + "," + juce::String (s.outputDb);
+    }
+
+    Context& ctx;
+    std::vector<double> freqs;
+    std::vector<float> total;
+    std::array<std::vector<float>, 4> parts;
+    std::array<float, 4> partPeak {};
+    std::pair<float, double> lowPeak { 0.0f, 0.0 }, lowDip { 0.0f, 0.0 };
+    juce::String shownKey;
+    double lastMeasure = 0.0;
+};
+
+class PultecEditor final : public ModuleEditor
+{
+public:
+    explicit PultecEditor (Context& c) : ModuleEditor (c, 1, "passive program EQ, a model of the EQP-1A circuit (wave digital filters)"), response (c)
+    {
+        addAndMakeVisible (response);
+        readout = &own (std::make_unique<Painter>());
+        readout->setInterceptsMouseClicks (false, false);
+        readout->draw = [this] (juce::Graphics& g, juce::Rectangle<int> r)
+        {
+            if (response.total.empty())
+                return;
+            const auto dot = juce::String (juce::CharPointer_UTF8 (" \xc2\xb7 "));
+            const auto hzText = [] (double f) { return juce::String (juce::roundToInt (f)) + " Hz"; };
+            juce::String t = "Low: ";
+            t << (response.lowPeak.first > 0.05f ? fmtSigned (response.lowPeak.first, 1) + " dB @ " + hzText (response.lowPeak.second) : juce::String ("flat"));
+            if (response.lowDip.first < -0.05f)
+                t << dot << fmtSigned (response.lowDip.first, 1) << " dB @ " << hzText (response.lowDip.second);
+            g.setColour (col::text2);
+            g.setFont (font (12.5f));
+            g.drawText (t, r, juce::Justification::centredRight, true);
+        };
+        addRight (*readout, 300);
+
+        for (auto [seg, id, tip] : { std::tuple { &loFreq, "pq_lo_freq", "c:pq.lofreq" }, { &hiFreq, "pq_hi_freq", "c:pq.hifreq" }, { &attenFreq, "pq_hi_atten_freq", "c:pq.attfreq" } })
+        {
+            seg->attach (ctx.apvts, id);
+            setTip (*seg, tip);
+            addAndMakeVisible (*seg);
+        }
+        const auto whole = [] (Knob& k)
+        {
+            k.valueStep = 1.0f; // whole steps like the marks of the hardware
+            k.formatter = [] (float v) { return juce::String (juce::roundToInt (v)); };
+        };
+        loBoost = &makeKnob (*this, "pq_lo_boost", "Boost", "pq.loboost", col::orange);
+        loAtten = &makeKnob (*this, "pq_lo_atten", "Atten", "pq.loatten", col::blue);
+        hiBoost = &makeKnob (*this, "pq_hi_boost", "Boost", "pq.hiboost", col::yellow);
+        bandwidth = &makeKnob (*this, "pq_hi_bw", "Bandwidth", "pq.bw", col::text2);
+        hiAtten = &makeKnob (*this, "pq_hi_atten", "Atten", "pq.hiatten", col::magenta);
+        output = &makeKnob (*this, "pq_out", "Output", "pq.out", col::orange, true);
+        for (auto* k : { loBoost, loAtten, hiBoost, bandwidth, hiAtten })
+            whole (*k);
+    }
+
+    int naturalHeight (int) const override { return compact ? headH + 8 + 2 * 112 + 16 : headH + 8 + 300 + 26; }
 
     void update() override
     {
-        if (! eqedit::bandUsed (ctx, ctx.selectedEqBand))
-            for (int b = 1; b <= 10; ++b)
-                if (eqedit::bandUsed (ctx, b))
-                {
-                    ctx.selectedEqBand = b;
-                    break;
-                }
-        const int b = ctx.selectedEqBand;
-        const bool cut = eqedit::isCut (ctx, b), dyn = ctx.param (params::eq (b, "dyn")) >= 0.5f && ! cut;
-        if (b != shownBand || cut != shownCut || dyn != shownDyn)
-        {
-            rebuildBand();
-            resized();
-        }
-        for (auto* k : bandKnobs)
-            k->updateMeter();
-        fields.update();
-        chips->repaint();
-        resRead->repaint();
         ModuleEditor::update();
+        if (response.refresh (ctx.proc.getChain().pultecSnapshot()))
+        {
+            readout->repaint();
+            repaint();
+        }
     }
 
-    void rebuildBand()
+    void compactChanged() override { response.setVisible (! compact); }
+
+    void layoutBody (juce::Rectangle<int> body) override
     {
-        const int b = juce::jlimit (1, 10, ctx.selectedEqBand);
-        shownBand = b;
-        shownCut = eqedit::isCut (ctx, b);
-        shownDyn = ctx.param (params::eq (b, "dyn")) >= 0.5f && ! shownCut;
-        bandKnobs.clear();
-        bandRightCtl.clear();
-        bandComps.clear();
-        const auto knob = [this, b] (const char* field, const char* label, const char* tip, bool bi = false) -> Knob&
+        sections.clear();
+        hintArea = {};
+        const int gap = 10;
+        if (! compact)
         {
-            auto k = std::make_unique<Knob> (ctx.apvts, params::eq (b, field), label, col::yellow, bi);
-            setTip (*k, juce::String ("k:") + tip);
-            k->getProperties().set ("w", knobWidthFor (label));
-            auto& ref = *k;
-            addAndMakeVisible (ref);
-            bandKnobs.push_back (&ref);
-            bandComps.push_back (std::move (k));
-            return ref;
-        };
-        const auto ctl = [this] (std::unique_ptr<juce::Component> c, int w)
+            hintArea = body.removeFromBottom (18);
+            body.removeFromBottom (6);
+            response.setBounds (body.removeFromLeft (juce::jlimit (260, 420, body.getWidth() * 38 / 100)));
+            body.removeFromLeft (gap);
+        }
+        const int cw = (body.getWidth() - gap) / 2, rowH = compact ? 112 : std::max (120, (body.getHeight() - gap) * 55 / 100);
+        const auto box = [&] (int col, int row, int h)
         {
-            addAndMakeVisible (*c);
-            bandRightCtl.push_back ({ c.get(), w });
-            bandComps.push_back (std::move (c));
+            return juce::Rectangle<int> (body.getX() + col * (cw + gap), body.getY() + (row == 0 ? 0 : rowH + gap), cw, h);
         };
-        knob ("freq", "Freq", "eq.freq");
-        if (shownCut)
-            knob ("slope", "Slope", "eq.slope");
+        const auto lowBox = box (0, 0, rowH), highBox = box (1, 0, rowH);
+        const int h2 = compact ? 112 : body.getHeight() - rowH - gap;
+        const auto attBox = box (0, 1, h2), outBox = box (1, 1, h2);
+        sections = { { lowBox, "LOW FREQUENCY", "cps" }, { highBox, "HIGH FREQUENCY", "kcs" }, { attBox, "HIGH ATTEN", "kcs" }, { outBox, "OUTPUT", "dB" } };
+        const int kw = 64, kh = (int) loBoost->preferredHeight();
+        if (! compact)
+        {
+            // chips on top, two knobs under them with the dB they give
+            loFreq.setBounds (lowBox.reduced (10, 0).withTrimmedTop (30).withHeight (24));
+            hiFreq.setBounds (highBox.reduced (10, 0).withTrimmedTop (30).withHeight (24));
+            const auto two = [&] (juce::Rectangle<int> b, Knob* k1, Knob* k2)
+            {
+                const int y = b.getY() + 62;
+                k1->setBounds (b.getX() + b.getWidth() * 28 / 100 - kw / 2, y, kw, kh);
+                k2->setBounds (b.getX() + b.getWidth() * 72 / 100 - kw / 2, y, kw, kh);
+            };
+            two (lowBox, loBoost, loAtten);
+            two (highBox, hiBoost, bandwidth);
+            attenFreq.setBounds (attBox.getX() + 10, attBox.getY() + 30, attBox.getWidth() / 2, 24);
+            hiAtten->setBounds (attBox.getX() + attBox.getWidth() * 3 / 4 - kw / 2, attBox.getY() + 28, kw, kh);
+            output->setBounds (outBox.getX() + outBox.getWidth() / 4 - kw / 2, outBox.getY() + 28, kw, kh);
+        }
         else
         {
-            if (! eqedit::isNotch (ctx, b))
-                knob ("gain", "Gain", "eq.gain", true);
-            knob ("q", "Q", "eq.q");
-        }
-        if (shownDyn)
-        {
-            auto& thr = knob ("thr", "Thresh", "eq.thr");
-            thr.meterLevel = [this, b]
-            {
-                if (! moduleOn() || ctx.param (params::eq (b, "on")) < 0.5f)
-                    return noSignal();
-                const float v = ctx.proc.getChain().getEq().detectorLevelDb (b - 1);
-                return v <= -99.0f ? noSignal() : v;
-            };
-            knob ("range", "Range", "eq.range");
-            knob ("att", "Attack", "eq.att");
-            knob ("rel", "Release", "eq.rel");
-        }
-        auto on = std::make_unique<Btn> ("On", true);
-        on->attach (ctx.apvts, params::eq (b, "on"));
-        setTip (*on, "t:Band on/off\nSwitches the band on and off. Its settings stay.");
-        ctl (std::move (on), 40);
-        auto type = std::make_unique<Dropdown>();
-        type->attach (ctx.apvts, params::eq (b, "type"));
-        setTip (*type, "t:Band type\nBell, shelf or notch. Band 1 can be a low cut, band 10 a high cut.");
-        ctl (std::move (type), 104);
-        auto place = std::make_unique<Dropdown>();
-        place->attach (ctx.apvts, params::eq (b, "place"));
-        setTip (*place, "t:Placement\nStereo, Mid, Side, Left or Right: where the band works.");
-        ctl (std::move (place), 84);
-        if (! shownCut)
-        {
-            auto dynB = std::make_unique<Btn> ("Dynamic", true);
-            dynB->attach (ctx.apvts, params::eq (b, "dyn"));
-            setTip (*dynB, "t:Dynamic\nThe band works only when the level in the band is above its threshold.");
-            ctl (std::move (dynB), 74);
-            auto mode = std::make_unique<Dropdown>();
-            mode->attach (ctx.apvts, params::eq (b, "mode"));
-            setTip (*mode, "t:Dynamic mode\nCompress: the band cuts when the level is above the threshold. Expand: it boosts.");
-            ctl (std::move (mode), 98);
-        }
-        fields.setBand (b);
-        fields.toFront (false);
-        if (bandBox != nullptr)
-            bandBox->repaint();
-    }
-
-    void layoutBody (juce::Rectangle<int> r) override
-    {
-        auto top = r.removeFromTop (24);
-        chips->setBounds (top.removeFromLeft (334));
-        chipHint = top.withTrimmedLeft (12);
-        r.removeFromTop (8);
-        auto band = r.removeFromTop (104);
-        bandBox->setBounds (band);
-        {
-            auto in = band.reduced (10, 4);
-            auto title = in.removeFromTop (24);
-            for (auto it = bandRightCtl.rbegin(); it != bandRightCtl.rend(); ++it)
-            {
-                it->first->setBounds (title.removeFromRight (it->second).withSizeKeepingCentre (it->second, 22));
-                title.removeFromRight (6);
-            }
-            bandRight = title.withLeft (title.getRight());
-            in.removeFromTop (6);
-            const auto fs = fields.preferredSize();
-            fields.setBounds (in.removeFromRight (fs.x).withSizeKeepingCentre (fs.x, fs.y));
-            std::vector<Knob*> statics, dyns;
-            for (size_t i = 0; i < bandKnobs.size(); ++i)
-                (i < (shownCut ? 2u : (eqedit::isNotch (ctx, shownBand) ? 2u : 3u)) ? statics : dyns).push_back (bandKnobs[i]);
-            auto kr = in.removeFromTop (knobH);
-            const int used = layoutKnobRow (kr, statics);
-            layoutKnobRow (kr.withTrimmedLeft (used + 14), dyns);
-        }
-        r.removeFromTop (8);
-        auto res = r.removeFromTop (104);
-        resBox->setBounds (res);
-        {
-            auto in = res.reduced (10, 4);
-            auto title = in.removeFromTop (24);
-            resLed->setBounds (title.removeFromLeft (14).withSizeKeepingCentre (14, 14));
-            resRead->setBounds (title.removeFromRight (90));
-            title.removeFromRight (6);
-            delta->setBounds (title.removeFromRight (56).withSizeKeepingCentre (56, 22));
-            in.removeFromTop (6);
-            layoutKnobRow (in.removeFromTop (knobH), resKnobs);
+            loFreq.setBounds (lowBox.getX() + 10, lowBox.getY() + 28, lowBox.getWidth() / 2 - 10, 22);
+            hiFreq.setBounds (highBox.getX() + 10, highBox.getY() + 28, highBox.getWidth() * 55 / 100 - 10, 22);
+            attenFreq.setBounds (attBox.getX() + 10, attBox.getY() + 28, attBox.getWidth() * 4 / 10, 22);
+            const auto at = [&] (Knob* k, juce::Rectangle<int> b, int pct) { k->setBounds (b.getX() + b.getWidth() * pct / 100 - kw / 2, b.getY() + 24, kw, kh); };
+            at (loBoost, lowBox, 66);
+            at (loAtten, lowBox, 88);
+            at (hiBoost, highBox, 70);
+            at (bandwidth, highBox, 90);
+            at (hiAtten, attBox, 75);
+            at (output, outBox, 30);
         }
     }
 
     void paint (juce::Graphics& g) override
     {
         ModuleEditor::paint (g);
+        for (const auto& sct : sections)
+        {
+            drawSectionBox (g, sct.r);
+            auto t = sct.r.reduced (10, 0).withHeight (26);
+            g.setColour (col::text);
+            g.setFont (semibold (13.0f));
+            g.drawText (sct.title, t, juce::Justification::centredLeft);
+            if (! compact)
+            {
+                g.setColour (col::text3);
+                g.setFont (font (12.0f));
+                g.drawText (sct.unit, t, juce::Justification::centredRight);
+            }
+        }
+        if (compact || response.total.empty())
+            return;
+        // the dB each knob gives at its frequency (measured from the model)
+        g.setFont (font (11.5f));
+        g.setColour (col::ok);
+        const auto under = [&] (Knob* k, const juce::String& text)
+        {
+            g.drawText (text, juce::Rectangle<int> (k->getX() - 20, k->getBottom() - 2, k->getWidth() + 40, 14), juce::Justification::centred);
+        };
+        const auto approx = juce::String (juce::CharPointer_UTF8 ("\xe2\x89\x88 "));
+        under (loBoost, approx + fmtSigned (response.partPeak[0], 1) + " dB");
+        under (loAtten, approx + fmtSigned (response.partPeak[1], 1) + " dB");
+        under (hiBoost, approx + fmtSigned (response.partPeak[2], 1) + " dB");
+        under (hiAtten, approx + fmtSigned (response.partPeak[3], 1) + " dB");
+        under (bandwidth, juce::String (juce::CharPointer_UTF8 ("sharp \xe2\x86\x94 broad")));
+        // advice next to the knobs
         g.setColour (col::text3);
+        if (sections.size() == 4)
+        {
+            const auto& a = sections[2].r;
+            g.drawFittedText (tr ("Shelf cut above the chosen frequency: tames cymbals and hiss."), juce::Rectangle<int> (a.getX() + 10, a.getY() + 60, a.getWidth() / 2 - 10, 40),
+                              juce::Justification::topLeft, 3);
+            const auto& o = sections[3].r;
+            g.drawFittedText (tr ("Low-end trick: Boost and Atten at one frequency together give a bump at it and a dip just above it."),
+                              juce::Rectangle<int> (o.getX() + o.getWidth() * 45 / 100, o.getY() + 34, o.getWidth() * 52 / 100, 60), juce::Justification::topLeft, 4);
+        }
         g.setFont (font (12.0f));
-        g.drawText (tr ("Click a number to select") + juce::String (juce::CharPointer_UTF8 (" \xc2\xb7 ")) + tr ("edit points on the spectrum"), chipHint, juce::Justification::centredLeft, true);
+        g.drawText (tr ("All parameters of the module are here. Hover any control for advice."), hintArea, juce::Justification::centredLeft, true);
     }
 
-    Segmented phase { { "Min phase", "Linear phase" } };
-    BandFields fields;
-    BandChips* chips = nullptr;
-    Painter *bandBox = nullptr, *resBox = nullptr, *resRead = nullptr;
-    Led* resLed = nullptr;
-    Btn* delta = nullptr;
-    std::vector<Knob*> resKnobs, bandKnobs;
-    std::vector<std::pair<juce::Component*, int>> bandRightCtl;
-    std::vector<std::unique_ptr<juce::Component>> bandComps;
-    int shownBand = -1;
-    bool shownCut = false, shownDyn = false;
-    juce::Rectangle<int> chipHint, bandRight;
+    struct Section
+    {
+        juce::Rectangle<int> r;
+        juce::String title, unit;
+    };
+    PqResponse response;
+    Painter* readout = nullptr;
+    Segmented loFreq { params::choice::pqLoFreq }, hiFreq { params::choice::pqHiFreq }, attenFreq { params::choice::pqHiAttenFreq };
+    Knob *loBoost = nullptr, *loAtten = nullptr, *hiBoost = nullptr, *bandwidth = nullptr, *hiAtten = nullptr, *output = nullptr;
+    std::vector<Section> sections;
+    juce::Rectangle<int> hintArea;
 };
 
 // ---- Multiband -------------------------------------------------------------------------------------------
@@ -3581,7 +3611,7 @@ std::unique_ptr<ModuleEditor> createModuleEditor (Context& ctx, int index)
 {
     switch (index)
     {
-        case 1: return std::make_unique<EqEditor> (ctx);
+        case 1: return std::make_unique<PultecEditor> (ctx);
         case 2: return std::make_unique<MultibandEditor> (ctx);
         case 5: return std::make_unique<SaturationEditor> (ctx);
         case 3: return std::make_unique<LowEndEditor> (ctx);

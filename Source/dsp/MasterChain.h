@@ -3,7 +3,7 @@
 #include "dsp/BusComp.h"
 #include "dsp/ClipLimit.h"
 #include "dsp/Inflator.h"
-#include "dsp/DynamicEq.h"
+#include "dsp/PultecEq.h"
 #include "dsp/InputOutput.h"
 #include "dsp/LowEnd.h"
 #include "dsp/Multiband.h"
@@ -64,7 +64,7 @@ public:
     bool soloActive() const noexcept { return soloOn; }
     const juce::AudioBuffer<float>& soloOut() const noexcept { return soloBuf; }
 
-    const DynamicEq& getEq() const noexcept { return eqModule; }
+    const PultecEq& getPultec() const noexcept { return eqModule; }
     const Multiband& getMultiband() const noexcept { return mbModule; }
     const LowEnd& getLowEnd() const noexcept { return lowEndModule; }
     const BusComp& getBusComp() const noexcept { return busModule; }
@@ -85,7 +85,7 @@ public:
     const float* limiterTrace() const noexcept { return slots[limiter].on ? limModule.lastGainReduction() : nullptr; }
 
     /** Settings snapshots read from the parameters (any thread). */
-    DynamicEq::Settings eqSnapshot() const;
+    PultecEq::Settings pultecSnapshot() const;
     Multiband::Settings multibandSnapshot() const;
 
 private:
@@ -108,7 +108,7 @@ private:
     std::unique_ptr<ParamPtrs> ptrs;
 
     InputStage inputModule;
-    DynamicEq eqModule;
+    PultecEq eqModule; // slot 1 (D-051: the Pultec EQ replaced the Dynamic EQ)
     Multiband mbModule;
     LowEnd lowEndModule;
     BusComp busModule;
@@ -130,6 +130,6 @@ private:
     double fadeStep = 0.001;
 
     juce::CriticalSection buildLock;
-    juce::String lastEqKey, lastMbKey;
+    juce::String lastMbKey;
 };
 } // namespace mm::dsp

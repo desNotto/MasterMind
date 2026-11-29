@@ -8,3 +8,4 @@ mb.attack, mb.release), `MBBAND` and `MBREC` (four bands: Sub, Low-mid, High-mid
 
 Also (D-050): `li.last` for the Last Stand knob of the Limiter (the former Output Gain).
 Also (D-050): `am.go` for the one Auto match mode (the mode switch `am.mode` is no longer used).
+Also (D-051): the Pultec texts (`eq` module, `pq.*` knobs and switches) and the tonal advice `TBA` now point to the Pultec instead of the Dynamic EQ and the resonance suppressor.

@@ -45,7 +45,6 @@ struct Features
     // module meters averaged over the excerpt (for the formulas)
     std::array<double, params::mbBands> mbLevel {}, mbGr {};
     double busLevel = -100.0, busGr = 0.0;
-    std::array<double, 2> eqLevel { -100.0, -100.0 }; // detector level of the dynamic EQ bands 1 and 2
     double grStd = 0.0; // pumping: standard deviation of the limiter gain reduction (10 ms means), dB
     double grMean = 0.0; // average limiter gain reduction, dB (>= 0)
     double clipDb = 0.0; // average peak reduction of the spectral clipper, dB

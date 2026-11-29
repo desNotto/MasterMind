@@ -42,7 +42,23 @@ private:
     int monoSlope = -1;
     // phase rotator: four first-order allpasses on mid and side
     static constexpr int rotStages = 4;
-    std::array<std::array<Biquad, rotStages>, 2> rot;
+    /** First-order allpass in direct form I: its states are the signal itself, so a moving angle
+        (automation) cannot leave the filter in an inconsistent state (D-051: the transposed form
+        clicked with the pole near z = 1). */
+    struct Allpass1
+    {
+        double a = 1.0, x1 = 0.0, y1 = 0.0;
+        void setCoeff (double c) noexcept { a = c; }
+        void reset() noexcept { x1 = y1 = 0.0; }
+        inline double process (double x) noexcept
+        {
+            const double y = a * x + x1 - a * y1;
+            x1 = x;
+            y1 = y;
+            return y;
+        }
+    };
+    std::array<std::array<Allpass1, rotStages>, 2> rot;
     FreqRamp rotFreq;
     Ramp rotAngle;
     bool rotWasOn = false;

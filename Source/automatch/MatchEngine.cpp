@@ -14,21 +14,25 @@ namespace mm::automatch
 {
 namespace
 {
-/** EQ band that corrects each tonal band (D-031). */
-struct BandMap
+/** D-051: the Pultec knobs the match moves: Low Boost and Atten at 60 Hz (Sub and Bass), High Boost
+    at 10 kHz (Bandwidth 5) and High Atten at 20 kHz (Presence and Air). The dB of each knob position,
+    measured from the model ("Pultec EQ: dB per knob position" in the tests). */
+constexpr double pqLoBoostTab[11] = { 0.0, 0.0, 0.4, 1.3, 3.1, 5.4, 7.9, 10.4, 12.6, 14.5, 15.9 };
+constexpr double pqLoAttenTab[11] = { 0.0, 0.0, 0.4, 1.3, 3.1, 5.6, 8.6, 11.6, 14.6, 17.3, 19.9 };
+constexpr double pqHiBoostTab[11] = { 0.0, 0.3, 0.9, 1.6, 2.5, 3.5, 4.7, 6.2, 7.9, 10.1, 13.1 };
+constexpr double pqHiAttenTab[11] = { 0.0, 0.4, 1.3, 2.3, 3.5, 4.9, 6.6, 8.7, 11.5, 15.3, 18.7 };
+
+/** The knob position (0..maxStep) whose dB is nearest to `db` (>= 0). */
+float pqStep (const double (&tab)[11], double db, int maxStep)
 {
-    int band, type;
-    float freq, q;
-};
-const BandMap bandMap[6] = {
-    { 1, 0, 60.0f, 0.71f },    // Sub: band 1 low shelf
-    { 2, 0, 95.0f, 1.0f },     // Bass: bell
-    { 3, 0, 270.0f, 0.9f },    // Low-mid: bell
-    { 4, 0, 1000.0f, 0.7f },   // Mid: bell
-    { 5, 0, 3500.0f, 0.9f },   // Presence: bell
-    { 10, 0, 8000.0f, 0.71f }, // Air: band 10 high shelf
-};
-constexpr int dimEq0 = 0, dimMb0 = 6, dimBus = dimMb0 + params::mbBands, dimInfl = dimBus + 1, dimDrive = dimInfl + 1, dimMidW = dimDrive + 1,
+    int best = 0;
+    for (int k = 1; k <= std::min (10, maxStep); ++k)
+        if (std::abs (tab[k] - db) < std::abs (tab[best] - db))
+            best = k;
+    return (float) best;
+}
+double pqDb (const double (&tab)[11], float step) { return tab[std::clamp ((int) std::lround (step), 0, 10)]; }
+constexpr int dimEq0 = 0, dimMb0 = 4, dimBus = dimMb0 + params::mbBands, dimInfl = dimBus + 1, dimDrive = dimInfl + 1, dimMidW = dimDrive + 1,
               dimHighW = dimMidW + 1, dimTrans = dimHighW + 1, dimSatLow = dimTrans + 1;
 constexpr float maxLowBoostDb = 3.0f; // Sub and Bass: at most +3 dB by EQ, the rest by harmonics (D-041)
 
@@ -94,9 +98,12 @@ const std::vector<Dim>& dims()
 {
     static const std::vector<Dim> d = [] {
         std::vector<Dim> v;
-        for (const auto& m : bandMap)
-            // mastering moves: Sub and Bass up to +3 dB, Low-mid (mud) up to +2 dB, the rest +-4 dB
-            v.push_back ({ params::eq (m.band, "gain"), m.band <= 2 ? -6.0f : -4.0f, m.band <= 2 ? maxLowBoostDb : (m.band == 3 ? 2.0f : 4.0f), 0.0f });
+        // the Pultec (D-051): low boost up to about +3 dB (the rest comes from harmonics), the cuts
+        // and the high boost up to about 5 dB
+        v.push_back ({ "pq_lo_boost", 0.0f, 4.0f, 0.0f }); // up to about +3 dB
+        v.push_back ({ "pq_lo_atten", 0.0f, 5.0f, 0.0f }); // up to about -5.6 dB
+        v.push_back ({ "pq_hi_boost", 0.0f, 5.0f, 0.0f }); // up to about +3.5 dB
+        v.push_back ({ "pq_hi_atten", 0.0f, 5.0f, 0.0f }); // up to about -4.9 dB
         for (int b = 1; b <= params::mbBands; ++b)
             v.push_back ({ params::mb (b, "thr"), -40.0f, 0.0f, 0.0f });
         v.push_back ({ "bus_thr", -30.0f, 0.0f, 0.0f });
@@ -131,8 +138,9 @@ void fromUnit (const std::vector<double>& x, ParamMap& p)
     for (size_t i = 0; i < d.size() && i < x.size(); ++i)
     {
         float v = d[i].lo + (float) std::clamp (x[i], 0.0, 1.0) * (d[i].hi - d[i].lo);
-        // the knob steps of the plugin: 0.1 dB, whole percent
-        v = (i == (size_t) dimInfl || i == (size_t) dimMidW || i == (size_t) dimHighW || i == (size_t) dimTrans) ? std::round (v) : std::round (v * 10.0f) / 10.0f;
+        // the knob steps of the plugin: whole Pultec steps, whole percent, otherwise 0.1 dB
+        const bool whole = i < (size_t) dimMb0 || i == (size_t) dimInfl || i == (size_t) dimMidW || i == (size_t) dimHighW || i == (size_t) dimTrans;
+        v = whole ? std::round (v) : std::round (v * 10.0f) / 10.0f;
         p[d[i].id] = v;
     }
 }
@@ -155,13 +163,12 @@ double cost (const Features& f, const Target& t, const std::vector<double>& x, c
         c += 2.0 * sq ((f.truePeak - t.ceiling) / 0.1);
     if (t.hasHarshness)
         c += 0.3 * sq (std::max (0.0, f.harshness - t.harshness - 1.0));
-    // a low boost by EQ costs more than a cut: it makes the low end boom (D-041)
-    for (size_t i = 0; i < 3 && i < x.size(); ++i)
+    // a low boost costs more than a cut: it makes the low end boom (D-041)
+    if (! x.empty())
     {
-        const auto& d = dims()[i];
-        const double g = d.lo + x[i] * (d.hi - d.lo);
-        if (g > 0.0)
-            c += i < 2 ? sq (g / 2.0) : 0.5 * sq (g / 1.5); // Low-mid boosts add mud
+        const auto& d = dims()[(size_t) dimEq0];
+        const double g = pqDb (pqLoBoostTab, (float) (d.lo + x[0] * (d.hi - d.lo)));
+        c += sq (g / 2.0);
     }
     // boom: Sub and Bass more sustained (lower crest factor) than the reference
     if (t.hasCrest)
@@ -186,19 +193,10 @@ ParamMap fixedSetup (const ParamMap& current, double inputLufs)
     p["hpf_freq"] = 30.0f; // clean low end: no energy below 30 Hz (D-041)
     p["hpf_slope"] = 1.0f;
     p["in_trim"] = inputLufs > -70.0 ? std::clamp (std::round ((-16.0f - (float) inputLufs) * 2.0f) / 2.0f, -12.0f, 12.0f) : 0.0f;
-    p["eq_on"] = 1.0f;
-    for (const auto& m : bandMap)
-    {
-        p[params::eq (m.band, "on")] = 1.0f;
-        p[params::eq (m.band, "type")] = (float) m.type;
-        p[params::eq (m.band, "freq")] = m.freq;
-        p[params::eq (m.band, "q")] = m.q;
-        p[params::eq (m.band, "dyn")] = 0.0f;
-        p[params::eq (m.band, "place")] = 0.0f;
-    }
-    // every EQ band the match uses is static: dynamic low bands pumped with the kick (D-043)
-    for (const auto& m : bandMap)
-        p[params::eq (m.band, "dyn")] = 0.0f;
+    // the Pultec (D-051): the frequencies the match works with; the four knobs are search knobs
+    for (auto [id, v] : { std::pair { "eq_on", 1.0f }, { "pq_lo_freq", 2.0f }, { "pq_hi_freq", 4.0f }, { "pq_hi_bw", 5.0f }, { "pq_hi_atten_freq", 2.0f },
+                          { "pq_out", 0.0f } })
+        p[id] = v;
     // clean low end: mono below 120 Hz; Translator ready (its amount is a search knob)
     for (auto [id, v] : { std::pair { "lem_on", 1.0f }, { "lem_mono_on", 1.0f }, { "lem_mono_freq", 120.0f }, { "lem_mono_slope", 1.0f },
                           { "lem_mono_amount", 100.0f }, { "lem_tr_on", 1.0f }, { "lem_tr_mix", 50.0f } })
@@ -302,7 +300,6 @@ Features Twin::run (const ParamMap& knobs, const juce::AudioBuffer<float>& audio
         work.copyFrom (ch, 0, audio, std::min (ch, audio.getNumChannels() - 1), 0, n);
     Features f;
     int meterBlocks = 0;
-    std::array<double, 2> eqSum {};
     grMeans.clear();
     constexpr int block = 512;
     for (int start = 0; start < n; start += block)
@@ -322,8 +319,6 @@ Features Twin::run (const ParamMap& knobs, const juce::AudioBuffer<float>& audio
             }
             f.busLevel += std::max (-100.0f, h.chain.getBusComp().detectorLevelDb());
             f.busGr += -h.chain.getBusComp().gainReductionDb();
-            for (int b = 0; b < 2; ++b)
-                eqSum[(size_t) b] += std::max (-100.0f, h.chain.getEq().detectorLevelDb (b));
             f.clipDb += h.chain.getLimiter().clipReductionDb();
             if (const float* tr = h.chain.limiterTrace())
             {
@@ -345,8 +340,6 @@ Features Twin::run (const ParamMap& knobs, const juce::AudioBuffer<float>& audio
         f.busLevel = f.busLevel / meterBlocks;
         f.busGr /= meterBlocks;
         f.clipDb /= meterBlocks;
-        for (size_t b = 0; b < 2; ++b)
-            f.eqLevel[b] = eqSum[b] / meterBlocks;
     }
     if (grMeans.size() > 2)
     {
@@ -422,17 +415,16 @@ void Matcher::evalBatch (std::vector<ParamMap>& ps, std::vector<Features>& out)
 ParamMap Matcher::formula (const ParamMap& start, const Features& f0)
 {
     ParamMap p = start;
-    // EQ: the tonal difference, a little less than all of it (the dynamics move the balance too)
-    double missingLow = 0.0;
+    // EQ: the tonal difference on the Pultec knobs, a little less than all of it (the dynamics move the
+    // balance too); Sub and Bass go to the low section, Presence and Air to the high one (D-051)
     const auto dev = tonalDeviation (f0.tonal, target.tonal);
-    for (size_t b = 0; b < 6; ++b)
-    {
-        const auto& d = dims()[(size_t) dimEq0 + b];
-        const float want = std::round (-8.5f * (float) dev[b]) / 10.0f;
-        p[d.id] = std::clamp (want, d.lo, d.hi);
-        if (b < 2)
-            missingLow = std::max (missingLow, (double) (want - d.hi));
-    }
+    const double wantLow = -0.85 * 0.5 * (dev[0] + dev[1]), wantHigh = -0.85 * 0.5 * (dev[4] + dev[5]);
+    const int loBoostMax = (int) dims()[(size_t) dimEq0].hi;
+    p["pq_lo_boost"] = wantLow > 0.0 ? pqStep (pqLoBoostTab, wantLow, loBoostMax) : 0.0f;
+    p["pq_lo_atten"] = wantLow < 0.0 ? pqStep (pqLoAttenTab, -wantLow, 5) : 0.0f;
+    p["pq_hi_boost"] = wantHigh > 0.0 ? pqStep (pqHiBoostTab, wantHigh, 5) : 0.0f;
+    p["pq_hi_atten"] = wantHigh < 0.0 ? pqStep (pqHiAttenTab, -wantHigh, 5) : 0.0f;
+    const double missingLow = std::max (0.0, wantLow - pqLoBoostTab[loBoostMax]);
     // what the capped low boost cannot give comes from harmonics (Translator, low band Saturation)
     p["lem_tr_amount"] = (float) std::round (std::clamp (missingLow * 12.0, 0.0, 50.0));
     p[params::sat (2, "drive")] = (float) std::clamp (std::round ((2.0 + missingLow) * 10.0) / 10.0, 0.0, 8.0);
@@ -469,13 +461,16 @@ ParamMap Matcher::formula (const ParamMap& start, const Features& f0)
 
 void Matcher::correct (ParamMap& p, const Features& f, const std::array<double, params::mbBands>& targetGr)
 {
+    // the Pultec: a boost and an atten of the same section act as one signed amount (D-051)
     const auto dev = tonalDeviation (f.tonal, target.tonal);
-    for (size_t b = 0; b < 6; ++b)
+    const auto section = [&p] (const char* boostId, const char* attenId, const double (&boostTab)[11], const double (&attenTab)[11], double want, int boostMax, int attenMax)
     {
-        const auto& d = dims()[(size_t) dimEq0 + b];
-        auto& g = p[d.id];
-        g = std::clamp (std::round ((g - 0.85f * (float) dev[b]) * 10.0f) / 10.0f, d.lo, d.hi);
-    }
+        const double now = pqDb (boostTab, p[boostId]) - pqDb (attenTab, p[attenId]) + want;
+        p[boostId] = now > 0.0 ? pqStep (boostTab, now, boostMax) : 0.0f;
+        p[attenId] = now < 0.0 ? pqStep (attenTab, -now, attenMax) : 0.0f;
+    };
+    section ("pq_lo_boost", "pq_lo_atten", pqLoBoostTab, pqLoAttenTab, -0.85 * 0.5 * (dev[0] + dev[1]), (int) dims()[(size_t) dimEq0].hi, 5);
+    section ("pq_hi_boost", "pq_hi_atten", pqHiBoostTab, pqHiAttenTab, -0.85 * 0.5 * (dev[4] + dev[5]), 5, 5);
     for (size_t b = 0; b < (size_t) params::mbBands; ++b)
         if (targetGr[b] > 0.0)
         {
@@ -598,16 +593,6 @@ void Matcher::run()
     {
         const auto xu = toUnit (user);
         userCost = cost (userFeatures, target, xu, xu, 0.0);
-    }
-    ParamMap fixes;
-    if (target.hasHarshness && f0.harshness - target.harshness > 1.5)
-        for (auto [id, v] : { std::pair { "rs_on", 1.0f }, { "rs_low", 2000.0f }, { "rs_high", 8000.0f }, { "rs_depth", 4.0f } })
-            fixes[id] = v;
-    for (const auto& [id, v] : fixes)
-    {
-        searchBase[id] = v;
-        base[id] = v;
-        result[id] = v;
     }
     startCost = (float) cost (f0, target, neutralUnit, neutralUnit, 0.0);
     bestCost = startCost.load();

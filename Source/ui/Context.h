@@ -31,9 +31,7 @@ struct Context
     int tap = 2;             // analyse: 0 In, 1 Out, 2 Both
     int spectrumMode = 0;    // 0 real time, 1 average, 2 peak hold
     bool delta = false;      // spectrum delta view
-    int selectedEqBand = 5;  // 1..10
     int selectedModule = 2;  // module shown in the Master editor (0 Input ... 8 Limiter), Multiband first
-    bool eqSnap = false;     // EQ points snap to notes (mockup v8)
 
     /** Navigation (set by the editor). */
     std::function<void (const juce::String&)> showTab;

@@ -8,6 +8,7 @@
 
 #include "analysis/TapAnalyzer.h"
 #include "dsp/Oversampler.h"
+#include "dsp/PultecEq.h"
 #include "dsp/SatStereo.h"
 #include "dsp/TruePeak.h"
 
@@ -57,14 +58,11 @@ using Setup = std::function<void (Host&)>;
 
 void typicalSettings (Host& h)
 {
-    // Dynamic EQ: a cut, a boost, one dynamic band, the resonance suppressor
-    h.set ("eq_b3_on", 1.0f);
-    h.set ("eq_b3_gain", -2.0f);
-    h.set ("eq_b6_on", 1.0f);
-    h.set ("eq_b6_gain", 1.5f);
-    h.set ("eq_b5_on", 1.0f);
-    h.set ("eq_b5_dyn", 1.0f);
-    h.set ("rs_on", 1.0f);
+    // Pultec EQ (D-051): the low-end trick and a little air
+    h.set ("pq_lo_boost", 4.0f);
+    h.set ("pq_lo_atten", 2.0f);
+    h.set ("pq_hi_boost", 3.0f);
+    h.set ("pq_hi_atten", 2.0f);
     // Multiband: thresholds that act
     for (int b = 1; b <= mm::params::mbBands; ++b)
         h.set (mm::params::mb (b, "thr"), -24.0f);
@@ -161,7 +159,7 @@ TEST_CASE ("Golden output of the chain (performance work must not change the sou
         { "typical", [] (Host&) {}, 512 },
         { "typical-odd-blocks", [] (Host&) {}, 333 },
         { "high-quality", [] (Host& h) { h.set ("quality", 2.0f); }, 512 },
-        { "linear-phase", [] (Host& h) { h.set ("eq_phase", 1.0f); h.set ("mb_xover_type", 1.0f); }, 512 },
+        { "linear-phase", [] (Host& h) { h.set ("mb_xover_type", 1.0f); }, 512 },
         { "loud-limiter", [] (Host& h)
           {
               h.set ("lim_bands", 3.0f);
@@ -177,7 +175,6 @@ TEST_CASE ("Golden output of the chain (performance work must not change the sou
           {
               for (int b = 1; b <= mm::params::mbBands; ++b)
                   h.set (mm::params::mb (b, "mode"), 1.0f);
-              h.set ("eq_b6_place", 1.0f);
               h.set ("bus_model", 1.0f);
               h.set ("bus_knee", 1.0f);
               h.set ("bus_makeup_auto", 1.0f);
@@ -428,5 +425,108 @@ TEST_CASE ("Solo in Multiband and Saturation is heard but the chain output (the 
         INFO (soloId);
         CHECK (same);              // the chain output (what the analysis hears) does not change
         CHECK (soloEnergy > 1.0); // the solo signal is there
+    }
+}
+
+namespace
+{
+double pqToneGainDb (Host& h, double fs, double f)
+{
+    juce::AudioBuffer<float> x (2, (int) (fs * 0.6));
+    for (int i = 0; i < x.getNumSamples(); ++i)
+        for (int c = 0; c < 2; ++c)
+            x.setSample (c, i, (float) (0.1 * std::sin (twoPiD * f * i / fs)));
+    h.chain.prepare (fs, 512, false);
+    mmtest::runChain (h, x, 512);
+    double sum = 0.0;
+    const int from = (int) (fs * 0.3);
+    for (int i = from; i < x.getNumSamples(); ++i)
+        sum += (double) x.getSample (0, i) * x.getSample (0, i);
+    return 10.0 * std::log10 (sum / (x.getNumSamples() - from) / 0.005);
+}
+
+Host& pultecOnly (Host& h)
+{
+    for (auto* id : { "in_on", "mb_on", "lem_on", "bus_on", "sat_on", "st_on", "clip_on", "lim_on" })
+        h.set (id, 0.0f);
+    h.set ("eq_on", 1.0f);
+    return h;
+}
+} // namespace
+
+TEST_CASE ("Pultec EQ: flat with every knob at 0, boosts and cuts like the EQP-1A (D-051)", "[dsp][pultec]")
+{
+    const double fs = 48000.0;
+    {
+        Host h;
+        pultecOnly (h);
+        for (double f : { 40.0, 100.0, 1000.0, 5000.0, 12000.0 })
+        {
+            const double g = pqToneGainDb (h, fs, f);
+            INFO ("flat at " << f << " Hz: " << g << " dB");
+            CHECK (std::abs (g) < 1.0);
+        }
+    }
+    {
+        // full low boost at 60 Hz: a large shelf boost at the bottom, nothing at 1 kHz
+        Host h;
+        pultecOnly (h);
+        h.set ("pq_lo_freq", 2.0f);
+        h.set ("pq_lo_boost", 10.0f);
+        const double lo = pqToneGainDb (h, fs, 30.0), mid = pqToneGainDb (h, fs, 1000.0);
+        INFO ("low boost: " << lo << " dB at 30 Hz, " << mid << " dB at 1 kHz");
+        CHECK (lo > 8.0);
+        CHECK (std::abs (mid) < 1.0);
+    }
+    {
+        // low-end trick at 30 Hz: boost and atten together, a bump at the bottom and a dip above
+        Host h;
+        pultecOnly (h);
+        h.set ("pq_lo_freq", 1.0f);
+        h.set ("pq_lo_boost", 10.0f);
+        h.set ("pq_lo_atten", 10.0f);
+        const double bump = pqToneGainDb (h, fs, 40.0), dip = pqToneGainDb (h, fs, 200.0);
+        INFO ("trick: " << bump << " dB at 40 Hz, " << dip << " dB at 200 Hz");
+        CHECK (bump > dip + 2.0);
+    }
+    {
+        // high boost at 10 kHz and high atten at 5 kHz
+        Host h;
+        pultecOnly (h);
+        h.set ("pq_hi_freq", 4.0f);
+        h.set ("pq_hi_boost", 10.0f);
+        CHECK (pqToneGainDb (h, fs, 10000.0) > 8.0);
+        Host h2;
+        pultecOnly (h2);
+        h2.set ("pq_hi_atten_freq", 0.0f);
+        h2.set ("pq_hi_atten", 10.0f);
+        CHECK (pqToneGainDb (h2, fs, 12000.0) < -6.0);
+    }
+    // the measured response for the UI agrees with the processed tone
+    mm::dsp::PultecEq::Settings s;
+    s.loFreq = 2;
+    s.loBoost = 10.0f;
+    const auto r = mm::dsp::PultecEq::responseDb (s, { 30.0, 1000.0 });
+    CHECK (r[0] > 8.0f);
+    CHECK (std::abs (r[1]) < 1.0f);
+}
+
+TEST_CASE ("Pultec EQ: dB per knob position (table)", "[.bench]")
+{
+    using P = mm::dsp::PultecEq::Part;
+    std::vector<double> fr;
+    for (int i = 0; i <= 400; ++i)
+        fr.push_back (20.0 * std::pow (1000.0, i / 400.0));
+    for (int k = 1; k <= 10; ++k)
+    {
+        mm::dsp::PultecEq::Settings s;
+        s.loFreq = 2;
+        s.hiFreq = 4;
+        s.hiAttenFreq = 2;
+        s.loBoost = s.loAtten = s.hiBoost = s.hiAtten = (float) k;
+        const auto lb = mm::dsp::PultecEq::responseDb (s, fr, P::lowBoost), la = mm::dsp::PultecEq::responseDb (s, fr, P::lowAtten);
+        const auto hb = mm::dsp::PultecEq::responseDb (s, fr, P::highBoost), ha = mm::dsp::PultecEq::responseDb (s, fr, P::highAtten);
+        std::printf ("%2d: low boost %+5.1f  low atten %+5.1f  high boost %+5.1f  high atten %+5.1f dB\n", k, *std::max_element (lb.begin(), lb.end()),
+                     *std::min_element (la.begin(), la.end()), *std::max_element (hb.begin(), hb.end()), *std::min_element (ha.begin(), ha.end()));
     }
 }

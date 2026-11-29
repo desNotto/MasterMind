@@ -1,7 +1,6 @@
 #include "ui/EyesView.h"
 #include "ui/Locale.h"
 
-#include "dsp/DynamicEq.h"
 #include "state/Parameters.h"
 
 namespace mm::ui
@@ -106,31 +105,22 @@ void drawCorrelation (juce::Graphics& g, juce::Rectangle<float> r, double corr)
 // ---- Tonal --------------------------------------------------------------------------------------------
 juce::String tonalEqStep (const Context& c, int band, double dev)
 {
-    const double lo = analysis::tonalEdges[band], hi = analysis::tonalEdges[band + 1];
-    int best = 0;
-    float bestGain = 0.0f;
-    for (int b = 1; b <= 10; ++b)
-    {
-        if (c.param (params::eq (b, "on")) < 0.5f || c.param ("eq_on") < 0.5f)
-            continue;
-        const auto kind = dsp::DynamicEq::kindOf (b - 1, juce::roundToInt (c.param (params::eq (b, "type"))));
-        if (kind == dsp::EqKind::lowCut || kind == dsp::EqKind::highCut || kind == dsp::EqKind::notch)
-            continue;
-        const float f = c.param (params::eq (b, "freq")), gdb = c.param (params::eq (b, "gain"));
-        if (f < lo || f >= hi || std::abs (gdb) < 0.05f || (dev < 0.0) != (gdb < 0.0f))
-            continue;
-        if (std::abs (gdb) > std::abs (bestGain))
-        {
-            best = b;
-            bestGain = gdb;
-        }
-    }
-    if (best == 0)
+    // D-051: the Pultec knob that pushes this band the wrong way (Sub and Bass: Low, Presence and Air: High)
+    if (c.param ("eq_on") < 0.5f)
         return {};
-    const float f = c.param (params::eq (best, "freq"));
-    const auto hz = f >= 1000.0f ? juce::String (f / 1000.0f, 2) + " kHz" : juce::String (juce::roundToInt (f)) + " Hz";
-    return (dev < 0.0 ? juce::String (juce::CharPointer_UTF8 ("Dynamic EQ \xd1\x83\xd0\xbc\xd0\xb5\xd0\xbd\xd1\x8c\xd1\x88\xd0\xb0\xd0\xb5\xd1\x82 \xd1\x8d\xd1\x82\xd0\xbe\xd1\x82 \xd0\xb4\xd0\xb8\xd0\xb0\xd0\xbf\xd0\xb0\xd0\xb7\xd0\xbe\xd0\xbd: \xd0\xbf\xd0\xbe\xd0\xbb\xd0\xbe\xd1\x81\xd0\xb0 ")) : juce::String (juce::CharPointer_UTF8 ("Dynamic EQ \xd0\xbf\xd0\xbe\xd0\xb4\xd0\xbd\xd0\xb8\xd0\xbc\xd0\xb0\xd0\xb5\xd1\x82 \xd1\x8d\xd1\x82\xd0\xbe\xd1\x82 \xd0\xb4\xd0\xb8\xd0\xb0\xd0\xbf\xd0\xb0\xd0\xb7\xd0\xbe\xd0\xbd: \xd0\xbf\xd0\xbe\xd0\xbb\xd0\xbe\xd1\x81\xd0\xb0 "))) + juce::String (best) + ", " + hz + ", " + fmtSigned (bestGain) + " dB. "
-           + (dev < 0.0 ? juce::String (juce::CharPointer_UTF8 ("\xd0\xa1\xd0\xb4\xd0\xb5\xd0\xbb\xd0\xb0\xd0\xb9\xd1\x82\xd0\xb5 \xd1\x81\xd1\x80\xd0\xb5\xd0\xb7 \xd0\xbc\xd0\xb5\xd0\xbd\xd1\x8c\xd1\x88\xd0\xb5.")) : juce::String (juce::CharPointer_UTF8 ("\xd0\xa1\xd0\xb4\xd0\xb5\xd0\xbb\xd0\xb0\xd0\xb9\xd1\x82\xd0\xb5 \xd0\xbf\xd0\xbe\xd0\xb4\xd1\x8a\xd1\x91\xd0\xbc \xd0\xbc\xd0\xb5\xd0\xbd\xd1\x8c\xd1\x88\xd0\xb5.")));
+    const auto ru = [] (const char* t) { return juce::String (juce::CharPointer_UTF8 (t)); };
+    const bool low = band <= 1, high = band >= 4;
+    const int lb = juce::roundToInt (c.param ("pq_lo_boost")), la = juce::roundToInt (c.param ("pq_lo_atten"));
+    const int hb = juce::roundToInt (c.param ("pq_hi_boost")), ha = juce::roundToInt (c.param ("pq_hi_atten"));
+    if (low && dev < 0.0 && la > 0)
+        return ru ("\x50\x75\x6c\x74\x65\x63\x3a\x20\x4c\x6f\x77\x20\x41\x74\x74\x65\x6e\x20") + juce::String (la) + ru ("\x20\xd1\x83\xd0\xb1\xd0\xb0\xd0\xb2\xd0\xbb\xd1\x8f\xd0\xb5\xd1\x82\x20\xd0\xbd\xd0\xb8\xd0\xb7\x2e\x20\xd0\xa3\xd0\xbc\xd0\xb5\xd0\xbd\xd1\x8c\xd1\x88\xd0\xb8\xd1\x82\xd0\xb5\x20\x41\x74\x74\x65\x6e\x2e");
+    if (low && dev > 0.0 && lb > 0)
+        return ru ("\x50\x75\x6c\x74\x65\x63\x3a\x20\x4c\x6f\x77\x20\x42\x6f\x6f\x73\x74\x20") + juce::String (lb) + ru ("\x20\xd0\xbf\xd0\xbe\xd0\xb4\xd0\xbd\xd0\xb8\xd0\xbc\xd0\xb0\xd0\xb5\xd1\x82\x20\xd0\xbd\xd0\xb8\xd0\xb7\x2e\x20\xd0\xa3\xd0\xbc\xd0\xb5\xd0\xbd\xd1\x8c\xd1\x88\xd0\xb8\xd1\x82\xd0\xb5\x20\x42\x6f\x6f\x73\x74\x2e");
+    if (high && dev < 0.0 && ha > 0)
+        return ru ("\x50\x75\x6c\x74\x65\x63\x3a\x20\x48\x69\x67\x68\x20\x41\x74\x74\x65\x6e\x20") + juce::String (ha) + ru ("\x20\xd1\x83\xd0\xb1\xd0\xb0\xd0\xb2\xd0\xbb\xd1\x8f\xd0\xb5\xd1\x82\x20\xd0\xb2\xd0\xb5\xd1\x80\xd1\x85\x2e\x20\xd0\xa3\xd0\xbc\xd0\xb5\xd0\xbd\xd1\x8c\xd1\x88\xd0\xb8\xd1\x82\xd0\xb5\x20\x41\x74\x74\x65\x6e\x2e");
+    if (high && dev > 0.0 && hb > 0)
+        return ru ("\x50\x75\x6c\x74\x65\x63\x3a\x20\x48\x69\x67\x68\x20\x42\x6f\x6f\x73\x74\x20") + juce::String (hb) + ru ("\x20\xd0\xbf\xd0\xbe\xd0\xb4\xd0\xbd\xd0\xb8\xd0\xbc\xd0\xb0\xd0\xb5\xd1\x82\x20\xd0\xb2\xd0\xb5\xd1\x80\xd1\x85\x2e\x20\xd0\xa3\xd0\xbc\xd0\xb5\xd0\xbd\xd1\x8c\xd1\x88\xd0\xb8\xd1\x82\xd0\xb5\x20\x42\x6f\x6f\x73\x74\x2e");
+    return {};
 }
 
 juce::String tonalTip (const Context& c, int band, int kind, double dev, double corridor)

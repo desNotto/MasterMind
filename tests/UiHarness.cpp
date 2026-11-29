@@ -2,7 +2,6 @@
 // control leaves the window or overlaps a neighbouring control, and writes PNG snapshots.
 #include "PluginProcessor.h"
 #include "ui/AutoMatch.h"
-#include "ui/EqControls.h"
 #include "state/Parameters.h"
 #include "ui/Locale.h"
 #include "ui/ModuleEditors.h"
@@ -227,34 +226,11 @@ int main (int argc, char** argv)
     }
 
     MasterMindProcessor proc;
-    {
-        // EQ band delete (D-043): every band, also after Auto match set it dynamic
-        mm::ui::Context c (proc);
-        int bad = 0;
-        for (int b = 1; b <= 10; ++b)
-        {
-            c.setParam (mm::params::eq (b, "on"), 1.0f);
-            c.setParam (mm::params::eq (b, "gain"), 3.0f);
-            c.setParam (mm::params::eq (b, "dyn"), 1.0f);
-            c.setParam (mm::params::eq (b, "thr"), -10.0f);
-            c.setParam (mm::params::eq (b, "freq"), 333.0f);
-            mm::ui::eqedit::deleteBand (c, b);
-            if (mm::ui::eqedit::bandUsed (c, b))
-            {
-                std::printf ("  eq band %d still used after delete\n", b);
-                ++bad;
-            }
-        }
-        std::printf ("eq delete: %s\n", bad == 0 ? "ok" : "FAILED");
-        if (bad > 0)
-            return 1;
-    }
     proc.setPlayConfigDetails (2, 2, 48000.0, 512);
     proc.prepareToPlay (48000.0, 512);
     // a realistic chain so meters show something
-    for (auto [id, v] : std::initializer_list<std::pair<const char*, double>> { { "eq_on", 1 }, { "eq_b3_on", 1 }, { "eq_b3_freq", 280 }, { "eq_b3_gain", -2 },
-                                                                               { "eq_b5_on", 1 }, { "eq_b5_freq", 4800 }, { "eq_b5_gain", -2.5f }, { "eq_b5_q", 2 },
-                                                                               { "eq_b5_dyn", 1 }, { "lem_on", 1 }, { "bus_on", 1 }, { "clip_on", 1 }, { "lim_on", 1 },
+    for (auto [id, v] : std::initializer_list<std::pair<const char*, double>> { { "eq_on", 1 }, { "pq_lo_boost", 4 }, { "pq_lo_atten", 2 }, { "pq_hi_boost", 3 },
+                                                                               { "pq_hi_atten", 2 }, { "lem_on", 1 }, { "bus_on", 1 }, { "clip_on", 1 }, { "lim_on", 1 },
                                                                                { "lim_drive", 4 }, { "hpf_on", 1 } })
         if (auto* p = proc.getValueTreeState().getParameter (id))
             p->setValueNotifyingHost (p->convertTo0to1 ((float) v));

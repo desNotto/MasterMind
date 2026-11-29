@@ -1,7 +1,6 @@
 #pragma once
 
 #include "ui/Context.h"
-#include "ui/EqControls.h"
 
 #include <array>
 

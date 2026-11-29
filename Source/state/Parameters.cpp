@@ -62,13 +62,14 @@ std::vector<Spec> build()
     v.push_back (f ("hpf_freq", "Subsonic Freq", 15.0f, 60.0f, 25.0f, Unit::hz, 30.0f));
     v.push_back (c ("hpf_slope", "Subsonic Slope", choice::slopeHpf, 1));
 
-    // ---- 4.2 Dynamic EQ --------------------------------------------------------------------
+    // ---- 4.2 EQ: D-051 the Pultec EQ (pq_*, appended) replaced the Dynamic EQ; eq_on switches the
+    // module, the eq_b*, eq_phase and rs_* IDs stay unused ("(unused)" in their names)
     static constexpr float eqFreqs[eqBands] = { 30.0f, 60.0f, 120.0f, 250.0f, 500.0f, 1000.0f, 2000.0f, 4800.0f, 8000.0f, 16000.0f };
-    v.push_back (b ("eq_on", "EQ On", false));
-    v.push_back (c ("eq_phase", "EQ Phase Mode", choice::phaseMode, 0, false));
+    v.push_back (b ("eq_on", "Pultec EQ On", false));
+    v.push_back (c ("eq_phase", "EQ Phase Mode (unused)", choice::phaseMode, 0, false));
     for (int band = 1; band <= eqBands; ++band)
     {
-        const auto n = "EQ " + juce::String (band) + " ";
+        const auto n = "EQ " + juce::String (band) + " (unused) ";
         v.push_back (b (eq (band, "on"), n + "On", false));
         if (band == 1)
             v.push_back (c (eq (band, "type"), n + "Type", choice::eqTypeLow, 0));
@@ -91,15 +92,15 @@ std::vector<Spec> build()
     }
 
     // Resonance suppressor (part of 4.2; added in M7, new IDs only)
-    v.push_back (b ("rs_on", "Resonance Suppressor On", false));
-    v.back().automatable = false; // changes the latency
-    v.push_back (f ("rs_low", "Resonance Low", 150.0f, 12000.0f, 150.0f, Unit::hz, 1300.0f));
-    v.push_back (f ("rs_high", "Resonance High", 150.0f, 12000.0f, 12000.0f, Unit::hz, 1300.0f));
-    v.push_back (f ("rs_depth", "Resonance Depth", 0.0f, 20.0f, 6.0f, Unit::dB));
-    v.push_back (f ("rs_sharp", "Resonance Sharpness", 0.0f, 100.0f, 50.0f, Unit::percent));
-    v.push_back (f ("rs_speed", "Resonance Speed", 0.0f, 100.0f, 50.0f, Unit::percent));
-    v.push_back (f ("rs_mix", "Resonance Mix", 0.0f, 100.0f, 100.0f, Unit::percent));
-    v.push_back (b ("rs_delta", "Resonance Delta Listen", false));
+    v.push_back (b ("rs_on", "Resonance Suppressor On (unused)", false));
+    v.back().automatable = false;
+    v.push_back (f ("rs_low", "Resonance Low (unused)", 150.0f, 12000.0f, 150.0f, Unit::hz, 1300.0f));
+    v.push_back (f ("rs_high", "Resonance High (unused)", 150.0f, 12000.0f, 12000.0f, Unit::hz, 1300.0f));
+    v.push_back (f ("rs_depth", "Resonance Depth (unused)", 0.0f, 20.0f, 6.0f, Unit::dB));
+    v.push_back (f ("rs_sharp", "Resonance Sharpness (unused)", 0.0f, 100.0f, 50.0f, Unit::percent));
+    v.push_back (f ("rs_speed", "Resonance Speed (unused)", 0.0f, 100.0f, 50.0f, Unit::percent));
+    v.push_back (f ("rs_mix", "Resonance Mix (unused)", 0.0f, 100.0f, 100.0f, Unit::percent));
+    v.push_back (b ("rs_delta", "Resonance Delta Listen (unused)", false));
 
     // ---- 4.3 Multiband dynamics ------------------------------------------------------------
     // D-048: four bands with the ranges of the mastering table (Sub, Low-mid, High-mid, Air);
@@ -273,6 +274,17 @@ std::vector<Spec> build()
     // D-050: Multiband auto gain per band (the band gets back its average gain reduction), appended
     for (int band = 1; band <= mbBands; ++band)
         v.push_back (b (mb (band, "auto_gain"), "MB " + juce::String (band) + " Auto Gain", false));
+
+    // D-051: the Pultec EQ (EQP-1A model), knobs 0..10 like the hardware, appended
+    v.push_back (c ("pq_lo_freq", "Pultec Low Freq", choice::pqLoFreq, 2));
+    v.push_back (f ("pq_lo_boost", "Pultec Low Boost", 0.0f, 10.0f, 0.0f, Unit::none));
+    v.push_back (f ("pq_lo_atten", "Pultec Low Atten", 0.0f, 10.0f, 0.0f, Unit::none));
+    v.push_back (c ("pq_hi_freq", "Pultec High Boost Freq", choice::pqHiFreq, 4));
+    v.push_back (f ("pq_hi_boost", "Pultec High Boost", 0.0f, 10.0f, 0.0f, Unit::none));
+    v.push_back (f ("pq_hi_bw", "Pultec Bandwidth", 0.0f, 10.0f, 5.0f, Unit::none));
+    v.push_back (c ("pq_hi_atten_freq", "Pultec High Atten Freq", choice::pqHiAttenFreq, 2));
+    v.push_back (f ("pq_hi_atten", "Pultec High Atten", 0.0f, 10.0f, 0.0f, Unit::none));
+    v.push_back (f ("pq_out", "Pultec Output", -12.0f, 12.0f, 0.0f, Unit::dB));
     return v;
 }
 } // namespace

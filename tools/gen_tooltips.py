@@ -54,11 +54,7 @@ for m in re.finditer(r"\{ up: \['([^']*)',\s*\[(.*?)\]\],\s*dn: \['([^']*)',\s*\
     dn_steps = re.findall(r"'([^']*)'", m.group(4))
     bands.append((m.group(1), up_steps, m.group(3), dn_steps))
 assert len(bands) == 6, len(bands)
-# Low-mid below target: the first step of the mockup names the EQ band that cuts the range. The
-# plugin builds that step at run time from the current EQ (D-028); the static list keeps a fallback.
-lm = bands[2]
-assert lm[3][0].startswith('Dynamic EQ уменьшает'), lm[3][0]
-bands[2] = (lm[0], lm[1], lm[2], ['Dynamic EQ: Bell 250 Hz, Q 1.0, +1 dB.'] + lm[3][1:])
+# D-051: the Pultec step for the knob that pushes a band the wrong way is added at run time (EyesView)
 
 # multiband advice per band (v12)
 a = src.index('const MBREC = {')

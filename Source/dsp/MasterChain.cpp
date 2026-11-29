@@ -25,9 +25,7 @@ struct ParamPtrsImpl
 {
     using A = std::atomic<float>*;
     A quality, inTrim, polL, polR, hpfOn, hpfFreq, hpfSlope;
-    A eqPhase, rsOn, rsLow, rsHigh, rsDepth, rsSharp, rsSpeed, rsMix, rsDelta;
-    struct EqBand { A on, type, slope, freq, gain, q, place, dyn, thr, range, mode, att, rel; };
-    std::array<EqBand, 10> eqb {};
+    A pqLoFreq, pqLoBoost, pqLoAtten, pqHiFreq, pqHiBoost, pqHiBw, pqHiAttenFreq, pqHiAtten, pqOut;
     A mbType;
     std::array<A, Multiband::numXo> mbXo {};
     struct MbBand { A thr, ratio, att, rel, relAuto, knee, makeup, mix, link, mode, solo, bypass, trim, autoGain; };
@@ -53,32 +51,15 @@ ParamPtrsImpl resolve (const params::Raw& r)
     p.hpfOn = r.get ("hpf_on");
     p.hpfFreq = r.get ("hpf_freq");
     p.hpfSlope = r.get ("hpf_slope");
-    p.eqPhase = r.get ("eq_phase");
-    p.rsOn = r.get ("rs_on");
-    p.rsLow = r.get ("rs_low");
-    p.rsHigh = r.get ("rs_high");
-    p.rsDepth = r.get ("rs_depth");
-    p.rsSharp = r.get ("rs_sharp");
-    p.rsSpeed = r.get ("rs_speed");
-    p.rsMix = r.get ("rs_mix");
-    p.rsDelta = r.get ("rs_delta");
-    for (int b = 1; b <= 10; ++b)
-    {
-        auto& e = p.eqb[(size_t) b - 1];
-        e.on = r.get (eq (b, "on"));
-        e.type = r.get (eq (b, "type"));
-        e.slope = (b == 1 || b == 10) ? r.get (eq (b, "slope")) : nullptr;
-        e.freq = r.get (eq (b, "freq"));
-        e.gain = r.get (eq (b, "gain"));
-        e.q = r.get (eq (b, "q"));
-        e.place = r.get (eq (b, "place"));
-        e.dyn = r.get (eq (b, "dyn"));
-        e.thr = r.get (eq (b, "thr"));
-        e.range = r.get (eq (b, "range"));
-        e.mode = r.get (eq (b, "mode"));
-        e.att = r.get (eq (b, "att"));
-        e.rel = r.get (eq (b, "rel"));
-    }
+    p.pqLoFreq = r.get ("pq_lo_freq");
+    p.pqLoBoost = r.get ("pq_lo_boost");
+    p.pqLoAtten = r.get ("pq_lo_atten");
+    p.pqHiFreq = r.get ("pq_hi_freq");
+    p.pqHiBoost = r.get ("pq_hi_boost");
+    p.pqHiBw = r.get ("pq_hi_bw");
+    p.pqHiAttenFreq = r.get ("pq_hi_atten_freq");
+    p.pqHiAtten = r.get ("pq_hi_atten");
+    p.pqOut = r.get ("pq_out");
     p.mbType = r.get ("mb_xover_type");
     for (int i = 1; i <= Multiband::numXo; ++i)
         p.mbXo[(size_t) i - 1] = r.get (mbXo (i));
@@ -173,28 +154,18 @@ float v (std::atomic<float>* a) noexcept { return a == nullptr ? 0.0f : a->load 
 int iv (std::atomic<float>* a) noexcept { return juce::roundToInt (v (a)); }
 bool bv (std::atomic<float>* a) noexcept { return v (a) >= 0.5f; }
 
-DynamicEq::Settings eqFrom (const ParamPtrsImpl& p)
+PultecEq::Settings pqFrom (const ParamPtrsImpl& p)
 {
-    DynamicEq::Settings s;
-    s.linearPhase = iv (p.eqPhase) == 1;
-    for (int b = 0; b < 10; ++b)
-    {
-        const auto& e = p.eqb[(size_t) b];
-        auto& d = s.bands[(size_t) b];
-        d.on = bv (e.on);
-        d.type = iv (e.type);
-        d.slope = e.slope != nullptr ? iv (e.slope) : 3;
-        d.freq = v (e.freq);
-        d.gainDb = v (e.gain);
-        d.q = v (e.q);
-        d.placement = iv (e.place);
-        d.dynamic = bv (e.dyn);
-        d.thresholdDb = v (e.thr);
-        d.rangeDb = v (e.range);
-        d.mode = iv (e.mode);
-        d.attackMs = v (e.att);
-        d.releaseMs = v (e.rel);
-    }
+    PultecEq::Settings s;
+    s.loFreq = iv (p.pqLoFreq);
+    s.loBoost = v (p.pqLoBoost);
+    s.loAtten = v (p.pqLoAtten);
+    s.hiFreq = iv (p.pqHiFreq);
+    s.hiBoost = v (p.pqHiBoost);
+    s.bandwidth = v (p.pqHiBw);
+    s.hiAttenFreq = iv (p.pqHiAttenFreq);
+    s.hiAtten = v (p.pqHiAtten);
+    s.outputDb = v (p.pqOut);
     return s;
 }
 
@@ -224,17 +195,6 @@ Multiband::Settings mbFrom (const ParamPtrsImpl& p)
         d.autoGain = bv (m.autoGain);
     }
     return s;
-}
-
-juce::String keyOf (const DynamicEq::Settings& s)
-{
-    juce::String k;
-    for (const auto& b : s.bands)
-        if (b.on)
-            k << b.type << ',' << b.slope << ',' << b.freq << ',' << b.gainDb << ',' << b.q << ',' << b.placement << ';';
-        else
-            k << "-;";
-    return k;
 }
 
 juce::String keyOf (const Multiband::Settings& s)
@@ -271,7 +231,7 @@ MasterChain::~MasterChain() = default;
 float MasterChain::p (const char* id) const noexcept { return raw.value (id); }
 float MasterChain::p (const juce::String& id) const noexcept { return raw.value (id); }
 
-DynamicEq::Settings MasterChain::eqSnapshot() const { return eqFrom (*ptrs); }
+PultecEq::Settings MasterChain::pultecSnapshot() const { return pqFrom (*ptrs); }
 Multiband::Settings MasterChain::multibandSnapshot() const { return mbFrom (*ptrs); }
 
 void MasterChain::readSettings() noexcept
@@ -286,16 +246,7 @@ void MasterChain::readSettings() noexcept
     in.hpfFreq = v (q.hpfFreq);
     in.hpfSlope = iv (q.hpfSlope);
 
-    eqModule.settings = eqFrom (q);
-    auto& rs = eqModule.resonance.settings;
-    rs.on = bv (q.rsOn);
-    rs.lowHz = std::min (v (q.rsLow), v (q.rsHigh));
-    rs.highHz = std::max (v (q.rsLow), v (q.rsHigh));
-    rs.depthDb = v (q.rsDepth);
-    rs.sharpness = v (q.rsSharp) * 0.01f;
-    rs.speed = v (q.rsSpeed) * 0.01f;
-    rs.mix = v (q.rsMix) * 0.01f;
-    rs.delta = bv (q.rsDelta);
+    eqModule.settings = pqFrom (q);
     mbModule.settings = mbFrom (q);
 
     auto& le = lowEndModule.settings;
@@ -385,6 +336,7 @@ void MasterChain::readSettings() noexcept
     const bool high = quality == 2 || (quality == 0 && offlineMode);
     satModule.setHighQuality (high);
     inflModule.setHighQuality (high);
+    eqModule.setHighQuality (high);
 }
 
 void MasterChain::prepare (double sampleRate, int maxBlockSize, bool offline)
@@ -410,7 +362,6 @@ void MasterChain::prepare (double sampleRate, int maxBlockSize, bool offline)
         s.bypass.prepare (2, 40000);
         s.fade = s.on ? 1.0 : 0.0;
     }
-    lastEqKey.clear();
     lastMbKey.clear();
 }
 
@@ -436,21 +387,6 @@ int MasterChain::latencySamples() const noexcept
 void MasterChain::updateLinearPhase()
 {
     const juce::ScopedLock sl (buildLock);
-    const auto eqs = eqSnapshot();
-    if (eqs.linearPhase)
-    {
-        const auto key = keyOf (eqs);
-        if (key != lastEqKey)
-        {
-            eqModule.buildLinearPhase (eqs);
-            lastEqKey = key;
-        }
-    }
-    else
-    {
-        lastEqKey.clear();
-    }
-
     const auto mbs = multibandSnapshot();
     if (mbs.linearPhase)
     {

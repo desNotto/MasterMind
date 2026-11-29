@@ -52,15 +52,9 @@ void LowEnd::updateRotator (double f, double angleDeg) noexcept
     const double w = 2.0 * pi * std::clamp (f, 10.0, fs * 0.45) / fs;
     const double r = std::tan (phi * 0.5) / std::tan (w * 0.5);
     const double a = (1.0 - r) / (1.0 + r);
-    Coeffs c;
-    c.b0 = a;
-    c.b1 = 1.0;
-    c.b2 = 0.0;
-    c.a1 = a;
-    c.a2 = 0.0;
     for (auto& ch : rot)
         for (auto& s : ch)
-            s.setCoeffs (c);
+            s.setCoeff (a);
 }
 
 void LowEnd::process (float* left, float* right, int numSamples) noexcept

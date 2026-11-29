@@ -170,78 +170,6 @@ TEST_CASE ("An impulse comes out exactly at the reported latency", "[dsp][latenc
         }
 }
 
-TEST_CASE ("Linear-phase EQ reports its latency and the impulse lands on it", "[dsp][latency]")
-{
-    Host h;
-    h.set ("eq_on", 1.0f);
-    h.set ("eq_phase", 1.0f);
-    h.set ("eq_b5_on", 1.0f);
-    h.set ("eq_b5_gain", 3.0f);
-    h.chain.prepare (48000.0, 512, false);
-    h.chain.updateLinearPhase();
-    const int latency = h.chain.latencySamples();
-    REQUIRE (latency >= 2048);
-
-    // the convolution engine swaps the new kernel in asynchronously: run silence until it is active
-    juce::AudioBuffer<float> b (2, 512);
-    for (int i = 0; i < 400; ++i)
-    {
-        b.clear();
-        h.chain.process (b);
-        std::this_thread::sleep_for (std::chrono::milliseconds (2));
-    }
-    juce::AudioBuffer<float> sig (2, latency + 4096);
-    sig.clear();
-    sig.setSample (0, 0, 0.5f);
-    sig.setSample (1, 0, 0.5f);
-    mmtest::runChain (h, sig, 512);
-    int peakPos = 0;
-    for (int i = 0; i < sig.getNumSamples(); ++i)
-        if (std::abs (sig.getSample (0, i)) > std::abs (sig.getSample (0, peakPos)))
-            peakPos = i;
-    CHECK (peakPos == latency);
-}
-
-TEST_CASE ("EQ bands match the RBJ biquad reference within 0.05 dB", "[dsp][eq]")
-{
-    const double fs = 48000.0;
-    struct Case { int band; int type; float freq, gain, q; };
-    for (const auto& c : { Case { 5, 0, 1000.0f, 6.0f, 1.0f }, Case { 3, 0, 250.0f, -9.0f, 4.0f },
-                           Case { 4, 1, 400.0f, 4.0f, 0.71f }, Case { 6, 2, 3000.0f, -5.0f, 0.71f } })
-    {
-        Host h;
-        h.set ("eq_on", 1.0f);
-        h.set (mm::params::eq (c.band, "on"), 1.0f);
-        h.set (mm::params::eq (c.band, "type"), (float) c.type);
-        h.set (mm::params::eq (c.band, "freq"), c.freq);
-        h.set (mm::params::eq (c.band, "gain"), c.gain);
-        h.set (mm::params::eq (c.band, "q"), c.q);
-        h.chain.prepare (fs, 512, false);
-        const double fq = h.get (mm::params::eq (c.band, "freq")), g = h.get (mm::params::eq (c.band, "gain")),
-                     q = h.get (mm::params::eq (c.band, "q"));
-        for (double f : { 100.0, 250.0, 700.0, 1000.0, 2000.0, 5000.0 })
-        {
-            mm::dsp::Coeffs ref;
-            if (c.type == 0)
-                ref = mm::dsp::Coeffs::peak (fs, fq, q, g);
-            else if (c.type == 1)
-                ref = mm::dsp::Coeffs::lowShelf (fs, fq, q, g);
-            else
-                ref = mm::dsp::Coeffs::highShelf (fs, fq, q, g);
-            Host h2;
-            h2.set ("eq_on", 1.0f);
-            h2.set (mm::params::eq (c.band, "on"), 1.0f);
-            h2.set (mm::params::eq (c.band, "type"), (float) c.type);
-            h2.set (mm::params::eq (c.band, "freq"), c.freq);
-            h2.set (mm::params::eq (c.band, "gain"), c.gain);
-            h2.set (mm::params::eq (c.band, "q"), c.q);
-            h2.chain.prepare (fs, 512, false);
-            INFO ("band " << c.band << " f " << f);
-            CHECK (sineGainDb (h2, fs, f) == Approx (ref.magnitudeDb (fs, f)).margin (0.05));
-        }
-    }
-}
-
 TEST_CASE ("Linkwitz-Riley crossover bands sum flat within 0.01 dB", "[dsp][crossover]")
 {
     for (double fs : { 44100.0, 48000.0, 96000.0 })
@@ -656,7 +584,7 @@ TEST_CASE ("Automating every continuous parameter causes no clicks", "[dsp][auto
         Host h;
         // enable the module that owns the parameter
         const auto prefix = spec.id.upToFirstOccurrenceOf ("_", false, false);
-        static const std::map<juce::String, juce::String> onIds { { "in", "in_on" }, { "hpf", "hpf_on" }, { "eq", "eq_on" },
+        static const std::map<juce::String, juce::String> onIds { { "in", "in_on" }, { "hpf", "hpf_on" }, { "pq", "eq_on" },
                                                                  { "mb", "mb_on" }, { "lem", "lem_on" }, { "bus", "bus_on" },
                                                                  { "sat", "sat_on" }, { "st", "st_on" }, { "clip", "clip_on" },
                                                                  { "lim", "lim_on" }, { "out", "out_on" } };
@@ -664,12 +592,12 @@ TEST_CASE ("Automating every continuous parameter causes no clicks", "[dsp][auto
             h.set (it->second, 1.0f);
         if (prefix == "hpf")
             h.set ("in_on", 1.0f);
-        if (prefix == "eq")
+        if (prefix == "pq")
         {
-            const auto band = spec.id.fromFirstOccurrenceOf ("eq_b", false, false).upToFirstOccurrenceOf ("_", false, false);
-            h.set ("eq_b" + band + "_on", 1.0f);
-            h.set ("eq_b" + band + "_gain", 6.0f);
-            h.set ("eq_b" + band + "_dyn", 1.0f);
+            // the Pultec (D-051) with every section working
+            h.set ("eq_on", 1.0f);
+            for (auto* id : { "pq_lo_boost", "pq_lo_atten", "pq_hi_boost", "pq_hi_atten" })
+                h.set (id, 5.0f);
         }
         if (prefix == "lem")
         {
@@ -709,61 +637,6 @@ TEST_CASE ("Automating every continuous parameter causes no clicks", "[dsp][auto
         INFO (spec.id << " worst second difference " << worst << " at sample " << worstAt << " value " << b.getSample (0, worstAt));
         CHECK (worst < 0.1);
     }
-}
-
-TEST_CASE ("Resonance suppressor cuts a sticking-out tone and keeps its latency", "[dsp][resonance]")
-{
-    const double fs = 48000.0;
-    const int n = 96000;
-    juce::Random random (3);
-    juce::AudioBuffer<float> src (2, n);
-    for (int i = 0; i < n; ++i)
-    {
-        const float v = (float) (0.02 * (random.nextDouble() * 2.0 - 1.0) + 0.3 * std::sin (twoPi * 2500.0 * i / fs));
-        src.setSample (0, i, v);
-        src.setSample (1, i, v);
-    }
-    const auto toneLevel = [&] (const juce::AudioBuffer<float>& b)
-    {
-        double re = 0, im = 0;
-        for (int i = n / 2; i < n; ++i)
-        {
-            re += b.getSample (0, i) * std::cos (twoPi * 2500.0 * i / fs);
-            im += b.getSample (0, i) * std::sin (twoPi * 2500.0 * i / fs);
-        }
-        return 20.0 * std::log10 (std::sqrt (re * re + im * im) / (n / 4));
-    };
-    Host h;
-    h.set ("eq_on", 1.0f);
-    h.set ("rs_on", 1.0f);
-    h.set ("rs_depth", 12.0f);
-    h.chain.prepare (fs, 512, false);
-    CHECK (h.chain.latencySamples() >= 2048);
-    juce::AudioBuffer<float> b;
-    b.makeCopyOf (src);
-    mmtest::runChain (h, b, 512);
-    const double before = toneLevel (src), after = toneLevel (b);
-    INFO ("tone before " << before << " dB, after " << after << " dB");
-    CHECK (after < before - 6.0);
-
-    // impulse latency with the suppressor on and nothing to suppress
-    Host h2;
-    h2.set ("eq_on", 1.0f);
-    h2.set ("rs_on", 1.0f);
-    h2.set ("rs_depth", 0.0f);
-    h2.chain.prepare (fs, 512, false);
-    const int latency = h2.chain.latencySamples();
-    juce::AudioBuffer<float> imp (2, latency + 4096);
-    imp.clear();
-    imp.setSample (0, 100, 0.5f);
-    imp.setSample (1, 100, 0.5f);
-    mmtest::runChain (h2, imp, 512);
-    int peakPos = 0;
-    for (int i = 0; i < imp.getNumSamples(); ++i)
-        if (std::abs (imp.getSample (0, i)) > std::abs (imp.getSample (0, peakPos)))
-            peakPos = i;
-    CHECK (peakPos == 100 + latency);
-    CHECK (imp.getSample (0, peakPos) == Catch::Approx (0.5f).margin (0.01f));
 }
 
 namespace

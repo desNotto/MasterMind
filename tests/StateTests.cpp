@@ -5,7 +5,6 @@
 #include "TestHost.h"
 #include "album/Album.h"
 #include "presets/PresetManager.h"
-#include "reference/MatchEq.h"
 #include "reference/TrackAnalysis.h"
 
 #include <chrono>
@@ -181,34 +180,6 @@ TEST_CASE ("Reference corridor: percentiles with 3+ tracks, fixed 1.5 dB otherwi
     CHECK (t4.spectrum[10] == Approx (1.5f));
     CHECK (t4.low[10] == Approx (0.3f).margin (0.01));
     CHECK (t4.high[10] == Approx (2.7f).margin (0.01));
-}
-
-TEST_CASE ("Match EQ proposes limited filters and Undo restores the EQ", "[reference][matcheq]")
-{
-    const auto& f = mm::reference::spectrumFreqs();
-    std::vector<float> ours (f.size(), 0.0f), target (f.size(), 0.0f);
-    for (size_t k = 0; k < f.size(); ++k)
-        target[k] = (float) (4.0 * std::exp (-std::pow (std::log2 (f[k] / 300.0), 2) / 0.3)); // +4 dB bump at 300 Hz
-    const auto s = mm::reference::suggestMatchEq (ours, target, 1.0);
-    REQUIRE_FALSE (s.empty());
-    CHECK (s.size() <= 8);
-    for (const auto& e : s)
-    {
-        CHECK (std::abs (e.gainDb) <= 3.0);
-        CHECK (e.q >= 0.5);
-        CHECK (e.q <= 2.0);
-        CHECK (e.freq >= 30.0);
-        CHECK (e.freq <= 16000.0);
-    }
-    CHECK (s[0].freq == Approx (300.0).epsilon (0.1));
-
-    mmtest::Host h;
-    const auto before = h.get ("eq_b2_freq");
-    const auto prev = mm::reference::applyMatchEq (h.apvts, s);
-    CHECK (h.get ("eq_on") == 1.0f);
-    mm::reference::undoMatchEq (h.apvts, prev);
-    CHECK (h.get ("eq_b2_freq") == Approx (before));
-    CHECK (h.get ("eq_on") == 0.0f);
 }
 
 TEST_CASE ("Album file survives reopening and a concurrent write", "[album]")
