@@ -229,16 +229,32 @@ void Multiband::compressBands (int len) noexcept
                 a = m;
                 c = sd;
             }
-            const double la = gainToDb (std::abs (a) + 1.0e-9), lc = gainToDb (std::abs (c) + 1.0e-9);
-            const double linked = std::max (la, lc);
-            maxLevel = std::max (maxLevel, linked);
             const double link = ms ? 0.0 : s.link;
-            const double ga = d.smooth[0].process (compressorGainDb (link * linked + (1.0 - link) * la, s.thresholdDb, s.ratio, s.kneeDb));
-            const double gc = d.smooth[1].process (compressorGainDb (link * linked + (1.0 - link) * lc, s.thresholdDb, s.ratio, s.kneeDb));
+            double ga, gc;
+            if (link == 1.0)
+            {
+                // D-049, fully linked (the default): both channels see the same level, so the level
+                // (the dB conversion is monotonic: max of the logs = log of the max) and the curve are
+                // computed once; bit-exact with the general path
+                const double linked = gainToDb (std::max (std::abs (a), std::abs (c)) + 1.0e-9);
+                maxLevel = std::max (maxLevel, linked);
+                const double target = compressorGainDb (linked, s.thresholdDb, s.ratio, s.kneeDb);
+                ga = d.smooth[0].process (target);
+                gc = d.smooth[1].process (target);
+            }
+            else
+            {
+                const double la = gainToDb (std::abs (a) + 1.0e-9), lc = gainToDb (std::abs (c) + 1.0e-9);
+                const double linked = std::max (la, lc);
+                maxLevel = std::max (maxLevel, linked);
+                ga = d.smooth[0].process (compressorGainDb (link * linked + (1.0 - link) * la, s.thresholdDb, s.ratio, s.kneeDb));
+                gc = d.smooth[1].process (compressorGainDb (link * linked + (1.0 - link) * lc, s.thresholdDb, s.ratio, s.kneeDb));
+            }
             maxGr = std::min (maxGr, (float) std::min (ga, gc));
 
             const double mk = d.makeup.next(), mixv = d.mix.next(), tr = d.trim.next();
-            double wa = a * dbToGain (ga) * mk, wc = c * dbToGain (gc) * mk;
+            const double gainA = dbToGain (ga), gainC = gc == ga ? gainA : dbToGain (gc);
+            double wa = a * gainA * mk, wc = c * gainC * mk;
             wa = a + mixv * (wa - a);
             wc = c + mixv * (wc - c);
             if (ms)

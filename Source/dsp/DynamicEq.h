@@ -66,6 +66,15 @@ public:
     /** Magnitude response in dB of a settings snapshot (static gains), for the UI curve. */
     static double responseDb (const Settings& s, double fs, double f, const float* dynamicGainsDb = nullptr);
     static double bandResponseDb (const Band& b, int bandIndex, double fs, double f, float gainDb);
+    /** D-049: a band's filter sections, designed once for many frequencies of a curve;
+        designResponseDb (designFor (b, i, fs, g), fs, f) == bandResponseDb (b, i, fs, f, g), bit for bit. */
+    struct BandDesign
+    {
+        std::array<Coeffs, Cascade::maxSections> c {};
+        int n = 0;
+    };
+    static BandDesign designFor (const Band& b, int bandIndex, double fs, float gainDb);
+    static double designResponseDb (const BandDesign& d, double fs, double f);
 
     int getFirLength() const noexcept { return firLength; }
 

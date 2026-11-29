@@ -3,29 +3,44 @@
 namespace mm::dsp
 {
 // ---- Saturation --------------------------------------------------------------------------------------
-double Saturation::shape (int type, double x, double bias) noexcept
+double Saturation::shapeOffset (int type, double bias) noexcept
+{
+    switch (type)
+    {
+        case 0: return std::tanh (bias);
+        case 1: return (2.0 / pi) * std::atan ((pi / 2.0) * bias * 0.5);
+        case 2:
+        {
+            const double b0 = std::clamp (bias * 0.5, -1.5, 1.5);
+            return b0 - b0 * b0 * b0 * (4.0 / 27.0);
+        }
+        default: return bias >= 0.0 ? (1.0 - std::exp (-bias)) : -(1.0 - std::exp (bias * 0.6)) / 0.6;
+    }
+}
+
+double Saturation::shapeWith (int type, double x, double bias, double offset) noexcept
 {
     switch (type)
     {
         case 0: // Tube: asymmetric tanh, offset removed
-            return std::tanh (x + bias) - std::tanh (bias);
+            return std::tanh (x + bias) - offset;
         case 1: // Tape: arctangent, softer knee
-            return (2.0 / pi) * std::atan ((pi / 2.0) * (x + bias * 0.5)) - (2.0 / pi) * std::atan ((pi / 2.0) * bias * 0.5);
+            return (2.0 / pi) * std::atan ((pi / 2.0) * (x + bias * 0.5)) - offset;
         case 2: // Transformer: cubic soft clip with gentle even harmonics from bias
         {
             const double v = std::clamp (x + bias * 0.5, -1.5, 1.5);
-            const double b0 = std::clamp (bias * 0.5, -1.5, 1.5);
-            return (v - v * v * v * (4.0 / 27.0)) - (b0 - b0 * b0 * b0 * (4.0 / 27.0));
+            return (v - v * v * v * (4.0 / 27.0)) - offset;
         }
         default: // Diode: hard-ish positive, soft negative
         {
             const double v = x + bias;
             const double y = v >= 0.0 ? (1.0 - std::exp (-v)) : -(1.0 - std::exp (v * 0.6)) / 0.6;
-            const double y0 = bias >= 0.0 ? (1.0 - std::exp (-bias)) : -(1.0 - std::exp (bias * 0.6)) / 0.6;
-            return y - y0;
+            return y - offset;
         }
     }
 }
+
+double Saturation::shape (int type, double x, double bias) noexcept { return shapeWith (type, x, bias, shapeOffset (type, bias)); }
 
 void Saturation::prepare (const Context& ctx)
 {
@@ -39,15 +54,13 @@ void Saturation::reset()
 {
     os.reset();
     lastRate = 0.0;
-    for (auto& c : ch)
-    {
-        for (auto& x : c.split)
+    for (auto& x : split)
+        x.reset();
+    for (auto& row : ap)
+        for (auto& x : row)
             x.reset();
-        for (auto& row : c.ap)
-            for (auto& x : row)
-                x.reset();
-        c.dc.reset();
-    }
+    for (auto& d : dc)
+        d.reset();
     bool anySolo = false;
     for (const auto& o : settings.bands)
         anySolo = anySolo || o.solo;
@@ -64,15 +77,13 @@ void Saturation::reset()
 
 void Saturation::updateSplit (double rate) noexcept
 {
-    for (auto& c : ch)
-    {
-        for (int k = 0; k < numBands - 1; ++k)
-            c.split[(size_t) k].setup (4, rate, std::min (edges[(size_t) k], rate * 0.45));
-        for (int k = 0; k < numBands - 1; ++k)
-            for (int j = k + 1; j < numBands - 1; ++j)
-                c.split[(size_t) j].makeAllpass (c.ap[(size_t) k][(size_t) j]);
-        c.dc.setCoeffs (Coeffs::highpass1 (rate, 5.0));
-    }
+    for (int k = 0; k < numBands - 1; ++k)
+        split[(size_t) k].setup (4, rate, std::min (edges[(size_t) k], rate * 0.45));
+    for (int k = 0; k < numBands - 1; ++k)
+        for (int j = k + 1; j < numBands - 1; ++j)
+            split[(size_t) j].makeAllpass (ap[(size_t) k][(size_t) j]);
+    for (auto& d : dc)
+        d.setCoeffs (Coeffs::highpass1 (rate, 5.0));
     lastRate = rate;
 }
 
@@ -101,6 +112,11 @@ void Saturation::process (float* left, float* right, int numSamples) noexcept
         ramps[(size_t) b].level.setTarget ((s.mute || (anySolo && ! s.solo)) ? 0.0 : 1.0, n);
     }
 
+    // D-049: the bias offset of each band is computed once per sample for both channels, and only
+    // when the bias or the type changed (bit-exact with shape())
+    std::array<double, numBands> offset {}, offsetBias {};
+    std::array<int, numBands> offsetType {};
+    offsetType.fill (-1);
     for (int i = 0; i < n; ++i)
     {
         std::array<double, numBands> drive {}, mixv {}, out {}, bias {}, level {};
@@ -111,26 +127,62 @@ void Saturation::process (float* left, float* right, int numSamples) noexcept
             out[(size_t) b] = ramps[(size_t) b].out.next();
             bias[(size_t) b] = ramps[(size_t) b].bias.next();
             level[(size_t) b] = ramps[(size_t) b].level.next();
+            const int type = settings.bands[(size_t) b].type;
+            if (type != offsetType[(size_t) b] || bias[(size_t) b] != offsetBias[(size_t) b])
+            {
+                offset[(size_t) b] = shapeOffset (type, bias[(size_t) b]);
+                offsetBias[(size_t) b] = bias[(size_t) b];
+                offsetType[(size_t) b] = type;
+            }
+        }
+        // split cascade: band k is the low output of split k, the last band the rest; every band
+        // passes the allpasses of the later splits, so the bands sum to an allpass of the input.
+        // Both channels run side by side (D-049).
+        std::array<std::array<double, numBands>, 2> bandsLR {};
+        {
+            float* dl = upBlock.getChannelPointer (0);
+            float* dr = upBlock.getChannelPointer (1);
+#if MM_FILTERS_SSE
+            std::array<__m128d, numBands> v {};
+            __m128d rest = _mm_set_pd ((double) dr[i], (double) dl[i]);
+            for (int k = 0; k < numBands - 1; ++k)
+            {
+                __m128d lo, hi;
+                split[(size_t) k].process (rest, lo, hi);
+                v[(size_t) k] = lo;
+                rest = hi;
+            }
+            v[numBands - 1] = rest;
+            for (int k = 0; k < numBands - 2; ++k)
+                for (int j = k + 1; j < numBands - 1; ++j)
+                    v[(size_t) k] = ap[(size_t) k][(size_t) j].process (v[(size_t) k]);
+            for (int b = 0; b < numBands; ++b)
+            {
+                bandsLR[0][(size_t) b] = _mm_cvtsd_f64 (v[(size_t) b]);
+                bandsLR[1][(size_t) b] = _mm_cvtsd_f64 (_mm_unpackhi_pd (v[(size_t) b], v[(size_t) b]));
+            }
+#else
+            double restL = dl[i], restR = dr[i];
+            for (int k = 0; k < numBands - 1; ++k)
+            {
+                double loL, loR, hiL, hiR;
+                split[(size_t) k].process (restL, restR, loL, loR, hiL, hiR);
+                bandsLR[0][(size_t) k] = loL;
+                bandsLR[1][(size_t) k] = loR;
+                restL = hiL;
+                restR = hiR;
+            }
+            bandsLR[0][numBands - 1] = restL;
+            bandsLR[1][numBands - 1] = restR;
+            for (int k = 0; k < numBands - 2; ++k)
+                for (int j = k + 1; j < numBands - 1; ++j)
+                    ap[(size_t) k][(size_t) j].process (bandsLR[0][(size_t) k], bandsLR[1][(size_t) k]);
+#endif
         }
         for (int c = 0; c < 2; ++c)
         {
-            auto& st = ch[(size_t) c];
             float* d = upBlock.getChannelPointer ((size_t) c);
-            // split cascade: band k is the low output of split k, the last band the rest; every band
-            // passes the allpasses of the later splits, so the bands sum to an allpass of the input
-            std::array<double, numBands> bands {};
-            double rest = d[i];
-            for (int k = 0; k < numBands - 1; ++k)
-            {
-                double lo, hi;
-                st.split[(size_t) k].process (rest, lo, hi);
-                bands[(size_t) k] = lo;
-                rest = hi;
-            }
-            bands[numBands - 1] = rest;
-            for (int k = 0; k < numBands - 2; ++k)
-                for (int j = k + 1; j < numBands - 1; ++j)
-                    bands[(size_t) k] = st.ap[(size_t) k][(size_t) j].process (bands[(size_t) k]);
+            const auto& bands = bandsLR[(size_t) c];
             double sum = 0.0;
             for (int b = 0; b < numBands; ++b)
             {
@@ -138,10 +190,10 @@ void Saturation::process (float* left, float* right, int numSamples) noexcept
                 const double x = bands[(size_t) b];
                 peaks[(size_t) b] = std::max (peaks[(size_t) b], std::abs (x));
                 // drive into the shaper, then divide by the drive so the level stays comparable
-                const double wet = shape (type, x * drive[(size_t) b], bias[(size_t) b]) / drive[(size_t) b];
+                const double wet = shapeWith (type, x * drive[(size_t) b], bias[(size_t) b], offset[(size_t) b]) / drive[(size_t) b];
                 sum += (x + mixv[(size_t) b] * (wet - x)) * out[(size_t) b] * level[(size_t) b];
             }
-            d[i] = (float) st.dc.process (sum);
+            d[i] = (float) dc[(size_t) c].process (sum);
         }
     }
     os.down (block);

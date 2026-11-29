@@ -5,6 +5,13 @@
 #include <complex>
 #include <vector>
 
+#if defined(_M_X64) || defined(__SSE2__)
+    #include <emmintrin.h>
+    #define MM_FILTERS_SSE 1
+#else
+    #define MM_FILTERS_SSE 0
+#endif
+
 /*  Basic filter building blocks. All states are double precision so that low-frequency filters at
     high sample rates stay accurate. Nothing here allocates after construction. */
 namespace mm::dsp
@@ -125,12 +132,162 @@ public:
 
     /** The allpass equivalent of lo + hi (same order and frequency). */
     void makeAllpass (Cascade& ap) const { ap.setSections (apSections); }
+    const std::vector<Coeffs>& allpassSections() const noexcept { return apSections; }
+    const Cascade& lowCascade() const noexcept { return lp; }
+    const Cascade& highCascade() const noexcept { return hp; }
+    double highSign() const noexcept { return hpSign; }
 
     std::complex<double> lowResponse (double fs, double f) const { return lp.response (fs, f); }
     std::complex<double> highResponse (double fs, double f) const { return hp.response (fs, f) * hpSign; }
 
 private:
     Cascade lp, hp;
+    std::vector<Coeffs> apSections;
+    double hpSign = 1.0;
+};
+
+/** D-049: one cascade for two channels side by side (left and right in one SIMD register). Each
+    lane does exactly the arithmetic of Biquad::process in the same order (no fused multiply-add),
+    so it is bit-exact with a Cascade per channel. */
+class StereoCascade
+{
+public:
+    void setSections (const Cascade& c) noexcept
+    {
+        num = c.numSections();
+        for (int i = 0; i < num; ++i)
+            set (i, c.section (i));
+    }
+
+    void setSections (const std::vector<Coeffs>& c) noexcept
+    {
+        num = std::min ((int) c.size(), Cascade::maxSections);
+        for (int i = 0; i < num; ++i)
+            set (i, c[(size_t) i]);
+    }
+
+    void reset() noexcept
+    {
+#if MM_FILTERS_SSE
+        for (auto& st : s1)
+            st = _mm_setzero_pd();
+        for (auto& st : s2)
+            st = _mm_setzero_pd();
+#else
+        s1l.fill (0.0), s1r.fill (0.0), s2l.fill (0.0), s2r.fill (0.0);
+#endif
+    }
+
+#if MM_FILTERS_SSE
+    /** x holds left in the low lane and right in the high lane. */
+    inline __m128d process (__m128d x) noexcept
+    {
+        for (int i = 0; i < num; ++i)
+        {
+            const auto& c = k[(size_t) i];
+            const __m128d y = _mm_add_pd (_mm_mul_pd (c.b0, x), s1[(size_t) i]);
+            s1[(size_t) i] = _mm_add_pd (_mm_sub_pd (_mm_mul_pd (c.b1, x), _mm_mul_pd (c.a1, y)), s2[(size_t) i]);
+            s2[(size_t) i] = _mm_sub_pd (_mm_mul_pd (c.b2, x), _mm_mul_pd (c.a2, y));
+            x = y;
+        }
+        return x;
+    }
+#endif
+
+    inline void process (double& l, double& r) noexcept
+    {
+#if MM_FILTERS_SSE
+        const __m128d y = process (_mm_set_pd (r, l));
+        l = _mm_cvtsd_f64 (y);
+        r = _mm_cvtsd_f64 (_mm_unpackhi_pd (y, y));
+#else
+        for (int i = 0; i < num; ++i)
+        {
+            const auto& c = kc[(size_t) i];
+            double yl = c.b0 * l + s1l[(size_t) i];
+            s1l[(size_t) i] = c.b1 * l - c.a1 * yl + s2l[(size_t) i];
+            s2l[(size_t) i] = c.b2 * l - c.a2 * yl;
+            double yr = c.b0 * r + s1r[(size_t) i];
+            s1r[(size_t) i] = c.b1 * r - c.a1 * yr + s2r[(size_t) i];
+            s2r[(size_t) i] = c.b2 * r - c.a2 * yr;
+            l = yl;
+            r = yr;
+        }
+#endif
+    }
+
+private:
+    void set (int i, const Coeffs& c) noexcept
+    {
+#if MM_FILTERS_SSE
+        auto& d = k[(size_t) i];
+        d.b0 = _mm_set1_pd (c.b0);
+        d.b1 = _mm_set1_pd (c.b1);
+        d.b2 = _mm_set1_pd (c.b2);
+        d.a1 = _mm_set1_pd (c.a1);
+        d.a2 = _mm_set1_pd (c.a2);
+#else
+        kc[(size_t) i] = c;
+#endif
+    }
+
+#if MM_FILTERS_SSE
+    struct V
+    {
+        __m128d b0, b1, b2, a1, a2;
+    };
+    std::array<V, Cascade::maxSections> k {};
+    std::array<__m128d, Cascade::maxSections> s1 {}, s2 {};
+#else
+    std::array<Coeffs, Cascade::maxSections> kc {};
+    std::array<double, Cascade::maxSections> s1l {}, s1r {}, s2l {}, s2r {};
+#endif
+    int num = 0;
+};
+
+/** D-049: a Linkwitz-Riley split for two channels side by side, bit-exact with one LinkwitzRiley
+    per channel. */
+class StereoLinkwitzRiley
+{
+public:
+    void setup (int order, double fs, double f)
+    {
+        LinkwitzRiley design;
+        design.setup (order, fs, f);
+        lp.setSections (design.lowCascade());
+        hp.setSections (design.highCascade());
+        apSections = design.allpassSections();
+        hpSign = design.highSign();
+    }
+
+    void reset() noexcept
+    {
+        lp.reset();
+        hp.reset();
+    }
+
+    void makeAllpass (StereoCascade& ap) const { ap.setSections (apSections); }
+
+#if MM_FILTERS_SSE
+    inline void process (__m128d x, __m128d& lo, __m128d& hi) noexcept
+    {
+        lo = lp.process (x);
+        hi = _mm_mul_pd (hp.process (x), _mm_set1_pd (hpSign));
+    }
+#endif
+
+    inline void process (double xl, double xr, double& loL, double& loR, double& hiL, double& hiR) noexcept
+    {
+        loL = xl, loR = xr;
+        lp.process (loL, loR);
+        hiL = xl, hiR = xr;
+        hp.process (hiL, hiR);
+        hiL *= hpSign;
+        hiR *= hpSign;
+    }
+
+private:
+    StereoCascade lp, hp;
     std::vector<Coeffs> apSections;
     double hpSign = 1.0;
 };

@@ -1,0 +1,333 @@
+// CPU benchmarks per module and a golden-output check for the performance work (D-049).
+//
+// [.bench] tests are hidden: run them with
+//   MasterMindTests.exe "[.bench]"
+// The golden test writes the chain output of several configurations to MM_GOLDEN_DIR when
+// MM_GOLDEN_WRITE=1, and otherwise compares the output with the files in MM_GOLDEN_DIR.
+#include "TestHost.h"
+
+#include "analysis/TapAnalyzer.h"
+#include "dsp/Oversampler.h"
+#include "dsp/SatStereo.h"
+
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <functional>
+
+using Catch::Approx;
+using mmtest::Host;
+
+namespace
+{
+constexpr double twoPiD = 6.283185307179586;
+
+/** A dense metal-like mix: kick and bass on the beat, a noisy guitar wall, cymbals; deterministic. */
+juce::AudioBuffer<float> metalMix (double fs, double seconds)
+{
+    const int n = (int) (fs * seconds);
+    juce::AudioBuffer<float> b (2, n);
+    juce::Random random (11);
+    double lp1 = 0.0, lp2 = 0.0, hp = 0.0, prev = 0.0, phase = 0.0;
+    for (int i = 0; i < n; ++i)
+    {
+        const double t = i / fs, beat = std::fmod (t, 0.25);
+        const double kick = 0.9 * std::exp (-beat * 18.0) * std::sin (twoPiD * (50.0 + 80.0 * std::exp (-beat * 40.0)) * beat);
+        phase += twoPiD * 41.2 / fs;
+        const double bass = 0.25 * std::tanh (3.0 * std::sin (phase));
+        const double w = random.nextDouble() * 2.0 - 1.0;
+        lp1 += 0.08 * (w - lp1);
+        lp2 += 0.3 * (w - lp2);
+        const double guitar = 0.35 * std::tanh (4.0 * (lp1 * 2.0 + 0.5 * std::sin (phase * 2.0)));
+        hp = 0.7 * (hp + w - prev);
+        prev = w;
+        const double cym = 0.08 * hp * (std::fmod (t, 0.5) < 0.25 ? 1.0 : 0.5);
+        const double side = 0.15 * lp2;
+        b.setSample (0, i, (float) (kick + bass + guitar + cym + side));
+        b.setSample (1, i, (float) (kick + bass + 0.9 * guitar + cym - side));
+    }
+    return b;
+}
+
+using Setup = std::function<void (Host&)>;
+
+void typicalSettings (Host& h)
+{
+    // Dynamic EQ: a cut, a boost, one dynamic band, the resonance suppressor
+    h.set ("eq_b3_on", 1.0f);
+    h.set ("eq_b3_gain", -2.0f);
+    h.set ("eq_b6_on", 1.0f);
+    h.set ("eq_b6_gain", 1.5f);
+    h.set ("eq_b5_on", 1.0f);
+    h.set ("eq_b5_dyn", 1.0f);
+    h.set ("rs_on", 1.0f);
+    // Multiband: thresholds that act
+    for (int b = 1; b <= mm::params::mbBands; ++b)
+        h.set (mm::params::mb (b, "thr"), -24.0f);
+    h.set ("lem_rot_on", 1.0f);
+    h.set ("lem_tr_on", 1.0f);
+    h.set ("bus_thr", -18.0f);
+    for (int b = 1; b <= mm::params::satBands; ++b)
+        h.set (mm::params::sat (b, "drive"), 3.0f);
+    h.set ("infl_effect", 40.0f);
+    h.set ("lim_drive", 8.0f);
+}
+
+double runSeconds (Host& h, juce::AudioBuffer<float> signal, double fs, int block)
+{
+    h.chain.prepare (fs, block, false);
+    const auto t0 = juce::Time::getMillisecondCounterHiRes();
+    mmtest::runChain (h, signal, block);
+    return juce::Time::getMillisecondCounterHiRes() - t0;
+}
+} // namespace
+
+TEST_CASE ("CPU per module of the chain", "[.bench]")
+{
+    const double fs = 48000.0, seconds = 20.0;
+    const auto mix = metalMix (fs, seconds);
+    const char* onIds[] = { "in_on", "eq_on", "mb_on", "lem_on", "bus_on", "sat_on", "st_on", "clip_on", "lim_on", "out_on" };
+    double sum = 0.0;
+    {
+        Host h;
+        for (auto* id : onIds)
+            h.set (id, 0.0f);
+        const double ms = runSeconds (h, mix, fs, 512);
+        std::printf ("%-8s %6.2f %% of real time\n", "none", ms / (seconds * 10.0));
+    }
+    for (auto* on : onIds)
+    {
+        Host h;
+        typicalSettings (h);
+        for (auto* id : onIds)
+            h.set (id, juce::String (id) == on ? 1.0f : 0.0f);
+        const double ms = runSeconds (h, mix, fs, 512);
+        sum += ms;
+        std::printf ("%-8s %6.2f %% of real time\n", on, ms / (seconds * 10.0));
+    }
+    Host h;
+    typicalSettings (h);
+    for (auto* id : onIds)
+        h.set (id, 1.0f);
+    const double ms = runSeconds (h, mix, fs, 512);
+    std::printf ("%-8s %6.2f %% of real time (sum of single modules %.2f %%)\n", "all", ms / (seconds * 10.0), sum / (seconds * 10.0));
+    h.set ("quality", 2.0f);
+    const double msHigh = runSeconds (h, mix, fs, 512);
+    std::printf ("%-8s %6.2f %% of real time\n", "all high", msHigh / (seconds * 10.0));
+    h.set ("quality", 0.0f);
+    const double ms64 = runSeconds (h, mix, fs, 64);
+    std::printf ("%-8s %6.2f %% of real time (64-sample blocks)\n", "all", ms64 / (seconds * 10.0));
+}
+
+TEST_CASE ("CPU of the analysis (one tap)", "[.bench]")
+{
+    const double fs = 48000.0, seconds = 20.0;
+    const auto mix = metalMix (fs, seconds);
+    mm::analysis::TapAnalyzer a;
+    a.prepare (fs, 13);
+    const auto t0 = juce::Time::getMillisecondCounterHiRes();
+    for (int s = 0; s + 512 <= mix.getNumSamples(); s += 512)
+        a.process (mix.getReadPointer (0) + s, mix.getReadPointer (1) + s, 512);
+    const auto ms = juce::Time::getMillisecondCounterHiRes() - t0;
+    std::printf ("tap analyzer: %.2f %% of real time (two taps run on the analysis thread)\n", ms / (seconds * 10.0));
+}
+
+TEST_CASE ("Golden output of the chain (performance work must not change the sound)", "[.bench][golden]")
+{
+    const auto dirEnv = juce::SystemStats::getEnvironmentVariable ("MM_GOLDEN_DIR", {});
+    if (dirEnv.isEmpty())
+    {
+        WARN ("MM_GOLDEN_DIR is not set");
+        return;
+    }
+    const juce::File dir (dirEnv);
+    const bool write = juce::SystemStats::getEnvironmentVariable ("MM_GOLDEN_WRITE", {}).isNotEmpty();
+    dir.createDirectory();
+    const double fs = 48000.0;
+    const auto mix = metalMix (fs, 8.0);
+    const char* onIds[] = { "in_on", "eq_on", "mb_on", "lem_on", "bus_on", "sat_on", "st_on", "clip_on", "lim_on", "out_on" };
+
+    struct Config
+    {
+        const char* name;
+        Setup setup;
+        int block;
+    };
+    const std::vector<Config> configs {
+        { "typical", [] (Host&) {}, 512 },
+        { "typical-odd-blocks", [] (Host&) {}, 333 },
+        { "high-quality", [] (Host& h) { h.set ("quality", 2.0f); }, 512 },
+        { "linear-phase", [] (Host& h) { h.set ("eq_phase", 1.0f); h.set ("mb_xover_type", 1.0f); }, 512 },
+        { "loud-limiter", [] (Host& h)
+          {
+              h.set ("lim_bands", 3.0f);
+              h.set ("lim_drive", 12.0f);
+              h.set ("lim_clip", 4.0f);
+              h.set ("lim_leveler", 50.0f);
+              h.set ("lim_soften", 40.0f);
+              h.set ("lim_density", 60.0f);
+              h.set ("lim_out_clip", 2.0f);
+              h.set ("lim_mode", 2.0f);
+          }, 512 },
+        { "mid-side", [] (Host& h)
+          {
+              for (int b = 1; b <= mm::params::mbBands; ++b)
+                  h.set (mm::params::mb (b, "mode"), 1.0f);
+              h.set ("eq_b6_place", 1.0f);
+              h.set ("bus_model", 1.0f);
+              h.set ("bus_knee", 1.0f);
+              h.set ("bus_makeup_auto", 1.0f);
+              h.set ("st_mid_width", 130.0f);
+          }, 256 },
+    };
+    for (const auto& c : configs)
+    {
+        Host h;
+        typicalSettings (h);
+        for (auto* id : onIds)
+            h.set (id, 1.0f);
+        c.setup (h);
+        auto out = mix;
+        h.chain.prepare (fs, 512, false);
+        mmtest::runChain (h, out, c.block);
+        const auto file = dir.getChildFile (juce::String (c.name) + ".f32");
+        const size_t bytes = sizeof (float) * (size_t) out.getNumSamples();
+        if (write)
+        {
+            juce::MemoryBlock m;
+            m.append (out.getReadPointer (0), bytes);
+            m.append (out.getReadPointer (1), bytes);
+            REQUIRE (file.replaceWithData (m.getData(), m.getSize()));
+            continue;
+        }
+        juce::MemoryBlock m;
+        REQUIRE (file.loadFileAsData (m));
+        REQUIRE (m.getSize() == 2 * bytes);
+        const auto* ref = static_cast<const float*> (m.getData());
+        double maxDiff = 0.0, peak = 0.0;
+        for (int ch = 0; ch < 2; ++ch)
+            for (int i = 0; i < out.getNumSamples(); ++i)
+            {
+                const double x = out.getSample (ch, i), y = ref[(size_t) ch * (size_t) out.getNumSamples() + (size_t) i];
+                maxDiff = std::max (maxDiff, std::abs (x - y));
+                peak = std::max (peak, std::abs (y));
+            }
+        const double diffDb = maxDiff > 0.0 ? 20.0 * std::log10 (maxDiff) : -400.0;
+        std::printf ("%-20s max difference %.1f dBFS (peak %.3f)\n", c.name, diffDb, peak);
+        CHECK (diffDb < -100.0);
+    }
+}
+
+TEST_CASE ("CPU of the JUCE oversampler", "[.bench]")
+{
+    const double fs = 48000.0, seconds = 20.0;
+    auto mix = metalMix (fs, seconds);
+    for (int log2 = 1; log2 <= 3; ++log2)
+    {
+        juce::dsp::Oversampling<float> os (2, (size_t) log2, juce::dsp::Oversampling<float>::filterHalfBandFIREquiripple, true, true);
+        os.initProcessing (512);
+        mm::dsp::FastOversampling fast (2, log2);
+        fast.initProcessing (512);
+        {
+            auto m2 = mix;
+            const auto f0 = juce::Time::getMillisecondCounterHiRes();
+            for (int s = 0; s + 512 <= m2.getNumSamples(); s += 512)
+            {
+                float* ch[2] = { m2.getWritePointer (0) + s, m2.getWritePointer (1) + s };
+                juce::dsp::AudioBlock<float> block (ch, 2, 512);
+                fast.processSamplesUp (block);
+                fast.processSamplesDown (block);
+            }
+            std::printf ("fast oversampling %dx: %.2f %% of real time\n", 1 << log2, (juce::Time::getMillisecondCounterHiRes() - f0) / (seconds * 10.0));
+        }
+        const auto t0 = juce::Time::getMillisecondCounterHiRes();
+        for (int s = 0; s + 512 <= mix.getNumSamples(); s += 512)
+        {
+            float* ch[2] = { mix.getWritePointer (0) + s, mix.getWritePointer (1) + s };
+            juce::dsp::AudioBlock<float> block (ch, 2, 512);
+            os.processSamplesUp (block);
+            os.processSamplesDown (block);
+        }
+        const auto ms = juce::Time::getMillisecondCounterHiRes() - t0;
+        std::printf ("oversampling %dx: %.2f %% of real time\n", 1 << log2, ms / (seconds * 10.0));
+    }
+}
+
+TEST_CASE ("The fast oversampler is bit-exact with juce::dsp::Oversampling", "[dsp][oversampling]")
+{
+    const double fs = 48000.0;
+    const auto mix = metalMix (fs, 1.0);
+    for (int log2 = 1; log2 <= 3; ++log2)
+    {
+        juce::dsp::Oversampling<float> ref (2, (size_t) log2, juce::dsp::Oversampling<float>::filterHalfBandFIREquiripple, true, true);
+        mm::dsp::FastOversampling fast (2, log2);
+        ref.initProcessing (512);
+        fast.initProcessing (512);
+        CHECK (fast.getLatencyInSamples() == ref.getLatencyInSamples());
+        auto a = mix, b = mix;
+        int s = 0, blockIndex = 0;
+        bool sameUp = true, sameDown = true;
+        while (s < mix.getNumSamples())
+        {
+            static const int sizes[] = { 512, 333, 7, 1, 64, 511 };
+            const int n = std::min (sizes[blockIndex++ % 6], mix.getNumSamples() - s);
+            float* ca[2] = { a.getWritePointer (0) + s, a.getWritePointer (1) + s };
+            float* cb[2] = { b.getWritePointer (0) + s, b.getWritePointer (1) + s };
+            juce::dsp::AudioBlock<float> ba (ca, 2, (size_t) n), bb (cb, 2, (size_t) n);
+            auto ua = ref.processSamplesUp (ba);
+            auto ub = fast.processSamplesUp (bb);
+            for (size_t ch = 0; ch < 2; ++ch)
+                for (size_t i = 0; i < ua.getNumSamples(); ++i)
+                {
+                    sameUp = sameUp && ua.getSample ((int) ch, (int) i) == ub.getSample ((int) ch, (int) i);
+                    // a nonlinearity, so the down path sees new data
+                    const float v = std::tanh (2.0f * ua.getSample ((int) ch, (int) i));
+                    ua.setSample ((int) ch, (int) i, v);
+                    ub.setSample ((int) ch, (int) i, v);
+                }
+            ref.processSamplesDown (ba);
+            fast.processSamplesDown (bb);
+            for (int ch = 0; ch < 2; ++ch)
+                for (int i = 0; i < n; ++i)
+                    sameDown = sameDown && ca[ch][i] == cb[ch][i];
+            s += n;
+        }
+        CHECK (sameUp);
+        CHECK (sameDown);
+    }
+}
+
+TEST_CASE ("Saturation shape with a cached offset is bit-exact with the D-047 formula", "[dsp][saturation]")
+{
+    using mm::dsp::pi;
+    const auto old = [] (int type, double x, double bias)
+    {
+        switch (type)
+        {
+            case 0: return std::tanh (x + bias) - std::tanh (bias);
+            case 1: return (2.0 / pi) * std::atan ((pi / 2.0) * (x + bias * 0.5)) - (2.0 / pi) * std::atan ((pi / 2.0) * bias * 0.5);
+            case 2:
+            {
+                const double v = std::clamp (x + bias * 0.5, -1.5, 1.5);
+                const double b0 = std::clamp (bias * 0.5, -1.5, 1.5);
+                return (v - v * v * v * (4.0 / 27.0)) - (b0 - b0 * b0 * b0 * (4.0 / 27.0));
+            }
+            default:
+            {
+                const double v = x + bias;
+                const double y = v >= 0.0 ? (1.0 - std::exp (-v)) : -(1.0 - std::exp (v * 0.6)) / 0.6;
+                const double y0 = bias >= 0.0 ? (1.0 - std::exp (-bias)) : -(1.0 - std::exp (bias * 0.6)) / 0.6;
+                return y - y0;
+            }
+        }
+    };
+    bool same = true;
+    for (int type = 0; type < 4; ++type)
+        for (double bias = -0.5; bias <= 0.5; bias += 0.0625)
+            for (double x = -4.0; x <= 4.0; x += 0.0137)
+                same = same && mm::dsp::Saturation::shape (type, x, bias) == old (type, x, bias);
+    CHECK (same);
+}

@@ -54,14 +54,24 @@ EqKind DynamicEq::kindOf (int bandIndex, int typeChoice) noexcept
     }
 }
 
+DynamicEq::BandDesign DynamicEq::designFor (const Band& b, int bandIndex, double fs, float gainDb)
+{
+    BandDesign d;
+    d.n = designSections (kindOf (bandIndex, b.type), b.slope, fs, b.freq, b.q, gainDb, d.c.data());
+    return d;
+}
+
+double DynamicEq::designResponseDb (const BandDesign& d, double fs, double f)
+{
+    double db = 0.0;
+    for (int i = 0; i < d.n; ++i)
+        db += d.c[(size_t) i].magnitudeDb (fs, f);
+    return db;
+}
+
 double DynamicEq::bandResponseDb (const Band& b, int bandIndex, double fs, double f, float gainDb)
 {
-    Coeffs c[Cascade::maxSections];
-    const int n = designSections (kindOf (bandIndex, b.type), b.slope, fs, b.freq, b.q, gainDb, c);
-    double db = 0.0;
-    for (int i = 0; i < n; ++i)
-        db += c[i].magnitudeDb (fs, f);
-    return db;
+    return designResponseDb (designFor (b, bandIndex, fs, gainDb), fs, f);
 }
 
 double DynamicEq::responseDb (const Settings& s, double fs, double f, const float* dynamicGainsDb)

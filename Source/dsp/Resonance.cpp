@@ -61,27 +61,32 @@ void ResonanceSuppressor::processFrame() noexcept
     const double threshold = 2.0 + 6.0 * settings.sharpness;
     const double depth = std::clamp ((double) settings.depthDb, 0.0, 20.0);
     const int k0 = std::max (1, (int) (settings.lowHz / binHz)), k1 = std::min (bins - 1, (int) (settings.highHz / binHz) + 1);
-    float maxRed = 0.0f;
+    // D-049: the window edges are the same factors for every bin (computed once per frame), a bin
+    // without reduction has the gain 1 (10^0, exact), and the meter takes the smallest gain (the
+    // dB conversion is monotonic), so the result is bit-exact with one pow and one log10 per bin less
+    const double lowFactor = std::pow (2.0, -width * 0.5), highFactor = std::pow (2.0, width * 0.5);
+    float minGain = 1.0f;
     for (int k = 1; k < bins; ++k)
     {
         double target = 1.0;
         if (k >= k0 && k <= k1)
         {
-            const int a = std::clamp ((int) (k * std::pow (2.0, -width * 0.5)), 0, bins - 1);
-            const int b = std::clamp ((int) (k * std::pow (2.0, width * 0.5)) + 1, a + 1, bins);
+            const int a = std::clamp ((int) (k * lowFactor), 0, bins - 1);
+            const int b = std::clamp ((int) (k * highFactor) + 1, a + 1, bins);
             const double avg = (smooth[(size_t) b] - smooth[(size_t) a]) / (b - a);
             const double red = std::clamp ((double) mag[(size_t) k] - avg - threshold, 0.0, depth);
-            target = dbToGain (-red);
+            target = red > 0.0 ? dbToGain (-red) : 1.0;
         }
         auto& gk = gain[(size_t) k];
         const double c = target < gk ? attackCoeff : releaseCoeff;
         gk = (float) (target + c * (gk - target));
-        maxRed = std::min (maxRed, (float) gainToDb (gk));
+        minGain = std::min (minGain, gk);
         bufL[(size_t) (2 * k)] *= gk;
         bufL[(size_t) (2 * k + 1)] *= gk;
         bufR[(size_t) (2 * k)] *= gk;
         bufR[(size_t) (2 * k + 1)] *= gk;
     }
+    const float maxRed = std::min (0.0f, (float) gainToDb (minGain));
     meter.set (maxRed);
 
     fft->performRealOnlyInverseTransform (bufL.data());

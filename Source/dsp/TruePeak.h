@@ -4,6 +4,13 @@
 #include <cmath>
 #include <vector>
 
+#if defined(_M_X64) || defined(__SSE2__)
+    #include <emmintrin.h>
+    #define MM_TRUEPEAK_SSE 1
+#else
+    #define MM_TRUEPEAK_SSE 0
+#endif
+
 namespace mm::dsp
 {
 /** Polyphase interpolator (4x or 8x) for true-peak detection (ITU-R BS.1770 Annex 2 method).
@@ -38,6 +45,27 @@ public:
         const float* h = history.data() + pos;
 
         float peak = std::abs (h[tapsPerPhase / 2]); // phase 0 is the input sample itself
+#if MM_TRUEPEAK_SSE
+        // D-049: the phases run side by side in SIMD lanes; each lane adds its taps in the same order
+        // as the scalar loop (multiply, then add, no fused multiply-add), so the result is bit-exact
+        static_assert (factor % 4 == 0, "the SIMD path needs a factor of 4 or 8");
+        constexpr int groups = factor / 4;
+        __m128 acc[groups];
+        for (int g = 0; g < groups; ++g)
+            acc[g] = _mm_setzero_ps();
+        const float* c = coeffT.data();
+        for (int k = 0; k < tapsPerPhase; ++k, c += factor)
+        {
+            const __m128 hk = _mm_set1_ps (h[k]);
+            for (int g = 0; g < groups; ++g)
+                acc[g] = _mm_add_ps (acc[g], _mm_mul_ps (_mm_loadu_ps (c + 4 * g), hk));
+        }
+        alignas (16) float lanes[factor];
+        for (int g = 0; g < groups; ++g)
+            _mm_store_ps (lanes + 4 * g, acc[g]);
+        for (int p = 1; p < factor; ++p)
+            peak = std::max (peak, std::abs (lanes[p]));
+#else
         for (int p = 1; p < factor; ++p)
         {
             const float* c = coeffs[(size_t) p].data();
@@ -46,6 +74,7 @@ public:
                 acc += c[k] * h[k];
             peak = std::max (peak, std::abs (acc));
         }
+#endif
         return peak;
     }
 
@@ -74,6 +103,10 @@ private:
             for (int k = 0; k < tapsPerPhase; ++k)
                 coeffs[(size_t) p][(size_t) k] = (float) (h[(size_t) (k * factor + p)] / sum); // unity DC gain per phase
         }
+        // the same coefficients tap-major for the SIMD path: coeffT[k * factor + p] = coeffs[p][k]
+        for (int k = 0; k < tapsPerPhase; ++k)
+            for (int p = 0; p < factor; ++p)
+                coeffT[(size_t) (k * factor + p)] = coeffs[(size_t) p][(size_t) k];
     }
 
     static double besselI0 (double x)
@@ -88,6 +121,7 @@ private:
     }
 
     std::array<std::array<float, tapsPerPhase>, factor> coeffs {};
+    std::array<float, tapsPerPhase * factor> coeffT {};
     std::array<float, 2 * tapsPerPhase> history {};
     int pos = 0;
 };

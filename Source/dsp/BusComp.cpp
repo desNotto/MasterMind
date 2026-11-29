@@ -82,14 +82,21 @@ void BusComp::process (float* left, float* right, int numSamples) noexcept
             maxLevel = std::max (maxLevel, linked);
             const double mk = makeup.next(), mx = mix.next();
             double grMin = 0.0;
+            // D-049: fully linked (the default), both channels have the same curve input and usually
+            // the same smoothed reduction: the curve and the gain are computed once (bit-exact)
+            const double sharedTarget = link == 1.0 ? compressorGainDb (linked, settings.thresholdDb, punch ? settings.ratio * 1.2 : settings.ratio, knee) : 0.0;
+            double lastGr = 1.0, lastGain = 1.0; // 1 dB is never a reduction, so the first channel computes
             for (int ch = 0; ch < 2; ++ch)
             {
                 const double l = link * linked + (1.0 - link) * lvl[ch];
-                const double target = compressorGainDb (l, settings.thresholdDb, punch ? settings.ratio * 1.2 : settings.ratio, knee);
+                const double target = link == 1.0 ? sharedTarget : compressorGainDb (l, settings.thresholdDb, punch ? settings.ratio * 1.2 : settings.ratio, knee);
                 const double gr = smooth[(size_t) ch].process (target);
                 grMin = std::min (grMin, gr);
                 const double x = io[ch][i];
-                const double wet = x * dbToGain (gr) * mk;
+                const double g = gr == lastGr ? lastGain : dbToGain (gr);
+                lastGr = gr;
+                lastGain = g;
+                const double wet = x * g * mk;
                 fbOut[(size_t) ch] = wet;
                 io[ch][i] = (float) (x + mx * (wet - x));
             }

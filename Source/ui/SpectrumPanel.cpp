@@ -269,10 +269,20 @@ public:
         {
             juce::Path eq;
             const double fs = ctx.snap.sampleRate > 0 ? ctx.snap.sampleRate : 48000.0;
+            // D-049: the band filters are designed once per paint, not once per point of the curve
+            // (the same sum in the same order as DynamicEq::responseDb)
+            std::array<dsp::DynamicEq::BandDesign, dsp::DynamicEq::numBands> designs {};
+            for (int b = 0; b < dsp::DynamicEq::numBands; ++b)
+                if (eqSettings.bands[(size_t) b].on)
+                    designs[(size_t) b] = dsp::DynamicEq::designFor (eqSettings.bands[(size_t) b], b, fs, dynGains[(size_t) b]);
             for (int i = 0; i <= 400; ++i)
             {
                 const double f = fMin * std::pow (fMax / fMin, i / 400.0);
-                double db = eqOn ? dsp::DynamicEq::responseDb (eqSettings, fs, f, dynGains.data()) : 0.0;
+                double db = 0.0;
+                if (eqOn)
+                    for (int b = 0; b < dsp::DynamicEq::numBands; ++b)
+                        if (eqSettings.bands[(size_t) b].on)
+                            db += dsp::DynamicEq::designResponseDb (designs[(size_t) b], fs, f);
                 if (hpfOn)
                     db += ctx.proc.getChain().getInput().hpfMagnitudeDb (f);
                 const float y = juce::jlimit (p.getY() - 4, p.getBottom() + 4, yEq (db));
@@ -295,10 +305,12 @@ public:
             {
                 juce::Path own;
                 const auto& band = eqSettings.bands[(size_t) sb];
+                const double bandFs = ctx.snap.sampleRate > 0 ? ctx.snap.sampleRate : 48000.0;
+                const auto design = dsp::DynamicEq::designFor (band, sb, bandFs, band.gainDb);
                 for (int i = 0; i <= 240; ++i)
                 {
                     const double f = fMin * std::pow (fMax / fMin, i / 240.0);
-                    const float y = juce::jlimit (p.getY() - 4, p.getBottom() + 4, yEq (dsp::DynamicEq::bandResponseDb (band, sb, ctx.snap.sampleRate > 0 ? ctx.snap.sampleRate : 48000.0, f, band.gainDb)));
+                    const float y = juce::jlimit (p.getY() - 4, p.getBottom() + 4, yEq (dsp::DynamicEq::designResponseDb (design, bandFs, f)));
                     i == 0 ? own.startNewSubPath (xOf (f), y) : own.lineTo (xOf (f), y);
                 }
                 g.setColour (juce::Colours::white.withAlpha (0.35f));
@@ -319,10 +331,12 @@ public:
                     const double g2 = band.mode == 0 ? band.gainDb - band.rangeDb : band.gainDb + band.rangeDb;
                     auto alt = band;
                     alt.gainDb = (float) g2;
+                    const double altFs = ctx.snap.sampleRate > 0 ? ctx.snap.sampleRate : 48000.0;
+                    const auto altDesign = dsp::DynamicEq::designFor (alt, b, altFs, alt.gainDb);
                     for (int i = 0; i <= 120; ++i)
                     {
                         const double f = band.freq * std::pow (2.0, (i - 60) / 30.0);
-                        const float y = yEq (dsp::DynamicEq::bandResponseDb (alt, b, ctx.snap.sampleRate > 0 ? ctx.snap.sampleRate : 48000.0, f, alt.gainDb));
+                        const float y = yEq (dsp::DynamicEq::designResponseDb (altDesign, altFs, f));
                         i == 0 ? dr.startNewSubPath (xOf (f), y) : dr.lineTo (xOf (f), y);
                     }
                     juce::Path dashed;

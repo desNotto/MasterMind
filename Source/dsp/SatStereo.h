@@ -34,6 +34,10 @@ public:
     void setHighQuality (bool high) noexcept { os.setUseHigh (high); }
 
     static double shape (int type, double x, double bias) noexcept;
+    /** D-049: the part of shape() that depends only on the bias (it is subtracted so that 0 stays 0);
+        shapeWith (type, x, bias, shapeOffset (type, bias)) == shape (type, x, bias), bit for bit. */
+    static double shapeOffset (int type, double bias) noexcept;
+    static double shapeWith (int type, double x, double bias, double offset) noexcept;
 
     /** Peak of the band signal (linear, before the drive) in the last block, for the transfer curve. */
     float bandPeak (int band) const noexcept { return peakMeters[(size_t) band].get(); }
@@ -45,14 +49,11 @@ private:
     int maxBlock = 512;
     DualOversampler os;
     double lastRate = 0.0;
-    struct Channel
-    {
-        std::array<LinkwitzRiley, numBands - 1> split;
-        // allpass compensation: band k passes the allpass of every later split j > k
-        std::array<std::array<Cascade, numBands - 1>, numBands - 1> ap;
-        Biquad dc;
-    };
-    std::array<Channel, 2> ch;
+    // D-049: both channels side by side (bit-exact with one filter set per channel)
+    std::array<StereoLinkwitzRiley, numBands - 1> split;
+    // allpass compensation: band k passes the allpass of every later split j > k
+    std::array<std::array<StereoCascade, numBands - 1>, numBands - 1> ap;
+    std::array<Biquad, 2> dc;
     struct BandRamp
     {
         Ramp drive, mix, out, bias, level; // level: solo/mute gain, ramped (no clicks)
