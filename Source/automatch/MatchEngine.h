@@ -13,17 +13,23 @@
 
 namespace mm::automatch
 {
-/** Auto match engine (D-040, mockup v18). Three modes share one idea: a recording of the user's
-    song (about 12 s of the plugin input, the loudest 8 s are used) is played through a private copy
-    of the whole processing chain (the "twin") on background threads, and the result is measured
-    with the same analysis the plugin shows.
+/** Auto match engine (D-040; one mode since D-050). A recording of the user's song (about 12 s of
+    the plugin input; the loudest 8 s are used, so the user plays the part that matches the
+    reference region, for example chorus to chorus) is played through private copies of the whole
+    processing chain (the "twins") on background threads, and the result is measured with the same
+    analysis the plugin shows. The steps:
 
-    - Fast: one neutral pass, then the knobs are set by formulas (after Matchering and the Ozone
-      Master Assistant: EQ from the tonal difference, compression from the crest factor, width from
-      the side share, Maximizer gain from the loudness), then three short correction passes.
-    - Precise: a search over 18 knobs (separable CMA-ES, after ST-ITO by Steinmetz et al., ISMIR 2024)
-      from neutral settings, with a prior that keeps the knobs near neutral unless the match needs it.
-    - Hybrid: Fast gives the starting point, then a short search around it.
+    1. Analyse: a neutral pass and a pass with the user's current settings.
+    2. Start point from the measured distributions: EQ from the tonal difference, Multiband and Bus
+       Comp thresholds from the crest factors per band, width from the side share, Drive from the
+       loudness; three correction passes on the twin.
+    3. Search (separable CMA-ES, after ST-ITO by Steinmetz et al., ISMIR 2024) around the start
+       point. The distance to the reference is measured in 1/3-octave bands (close to the ear's
+       bands) with the corridor of the reference set as a dead band, plus the crest factor per band,
+       loudness and width; artefacts cost extra: pumping, heavy limiting, clipping, low boosts and
+       a boomy low end.
+    4. Verify: the result is measured once more with the user's limiter and loudness-corrected; if
+       it is not clearly closer to the reference than the current settings, nothing is changed.
 
     Everything here runs off the audio thread. The twins are created and destroyed on the message
     thread (their parameter tree owns a timer), the search runs on a juce::Thread and its workers. */
@@ -43,6 +49,7 @@ struct Features
     double grStd = 0.0; // pumping: standard deviation of the limiter gain reduction (10 ms means), dB
     double grMean = 0.0; // average limiter gain reduction, dB (>= 0)
     double clipDb = 0.0; // average peak reduction of the spectral clipper, dB
+    std::vector<float> spectrum; // normalised band power at reference::spectrumFreqs() (D-050)
 };
 
 /** The reference the match aims at (reference set or the selected reference). */
@@ -52,6 +59,8 @@ struct Target
     std::array<double, 4> width {};
     double lufs = -9.0, harshness = 0.0, ceiling = -1.0;
     bool hasCrest = false, hasWidth = false, hasHarshness = false;
+    // D-050: the fine spectrum of the reference set with its corridor (spectrumFreqs()); empty = unused
+    std::vector<float> spectrum, low, high;
 };
 
 /** The knobs the search moves, with their ranges (plain values). */
@@ -88,20 +97,15 @@ private:
     std::vector<double> grMeans;
 };
 
-enum class Mode
-{
-    fast = 0,
-    hybrid = 1,
-    precise = 2
-};
-
-/** Stages for the strip: 0 listen (outside), 1 analyse or formula, 2 search, 3 verify, 4 apply. */
+/** Stages for the strip: 0 listen (outside), 1 analyse and start point, 2 search, 3 verify, 4 apply. */
 class Matcher final : public juce::Thread
 {
 public:
-    /** `fixed`: the setup the match always applies (input, EQ band layout, module switches). Must be
-        constructed on the message thread. */
-    Matcher (Mode mode, double sampleRate, const ParamMap& current, const ParamMap& fixed, juce::AudioBuffer<float> excerpt, int preroll, Target target, int threads);
+    /** `current`: the user's settings (the verification compares with them). `fixed`: the setup the
+        match always applies (input, EQ band layout, module switches). `generations`: the length of
+        the search (18 in the plugin). Must be constructed on the message thread. */
+    Matcher (double sampleRate, const ParamMap& current, const ParamMap& fixed, juce::AudioBuffer<float> excerpt, int preroll, Target target, int threads,
+             int generations = 18);
     ~Matcher() override;
 
     void run() override;
@@ -110,12 +114,13 @@ public:
     std::atomic<float> bestCost { -1.0f }, startCost { -1.0f };
     std::atomic<bool> done { false };
 
-    /** After done: every parameter to set (fixed setup, conditional fixes, the knobs). */
+    /** After done: every parameter to set (empty when the verification kept the current settings). */
     ParamMap result;
-    Features finalFeatures, neutralFeatures;
-    juce::String note; // plain-language summary of what the match changed
+    Features finalFeatures, neutralFeatures, userFeatures;
+    double userCost = 0.0, finalCost = 0.0;
+    bool keptCurrent = false; // the verification found the current settings as close or closer
 
-    static int plannedEvaluations (Mode m);
+    static int plannedEvaluations (int gens);
 
 private:
     Features eval (int worker, const ParamMap& p);
@@ -125,58 +130,13 @@ private:
     std::vector<double> search (const std::vector<double>& start, double sigma, int lambda, int generations, const std::vector<double>& prior, double priorWeight, ParamMap& base,
                                 double& bestOut);
 
-    Mode mode;
     double fs;
-    ParamMap base;
+    ParamMap base, user;
     juce::AudioBuffer<float> audio;
-    int preroll;
+    int preroll, searchGenerations;
     Target target;
     std::vector<std::unique_ptr<Twin>> twins;
     std::array<double, params::mbBands> mbTargetGr {};
-};
-
-/** Reach target with a distortion budget (D-042): every candidate mix of the loudness stages
-    (Inflator Effect, Clip, Leveler, Density, Soften) gets the Limiter Drive that reaches the target
-    loudness on the twin (secant steps); of those that reach it, the one with the least artefacts
-    (limiter gain reduction, pumping, clipping, density) wins. Construct on the message thread. */
-class LoudnessSearch final : public juce::Thread
-{
-public:
-    LoudnessSearch (double sampleRate, const ParamMap& current, juce::AudioBuffer<float> excerpt, int preroll, double targetLufs, int threads);
-    ~LoudnessSearch() override;
-    void run() override;
-
-    std::atomic<int> evals { 0 }, plannedEvals { 1 };
-    std::atomic<bool> done { false };
-    ParamMap result;     // the parameters to set
-    double reachedLufs = -100.0, artefacts = 0.0;
-    bool reached = false;
-
-    /** Artefact cost of a processed excerpt with these stage settings (lower is cleaner). */
-    static double artefactCost (const Features& f, const ParamMap& p);
-
-private:
-    struct Candidate
-    {
-        float infl, clip, density, soften, leveler;
-        int mode = -1;          // Limiter mode; -1 keeps the current one
-        float adaptGain = -1.0f; // band Adaptive Gain; -1 keeps the current one
-        float outClip = 0.0f;    // output clipper (band modes)
-    };
-    struct Outcome
-    {
-        ParamMap p;
-        Features f;
-        bool ok = false;
-    };
-    Outcome solve (int worker, const Candidate& c);
-
-    double fs;
-    ParamMap base;
-    juce::AudioBuffer<float> audio;
-    int preroll;
-    double target;
-    std::vector<std::unique_ptr<Twin>> twins;
 };
 
 /** The fixed part of every match: subsonic filter, EQ band layout, neutral dynamics, gentle

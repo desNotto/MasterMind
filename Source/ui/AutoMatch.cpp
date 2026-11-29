@@ -10,11 +10,7 @@ namespace mm::ui
 {
 namespace
 {
-const char* const chipNames[3][AutoMatchStrip::numChips] = {
-    { "Listen", "Analyse", "Formula", "Verify", "Apply" }, // Fast
-    { "Listen", "Formula", "Search", "Verify", "Apply" },  // Hybrid
-    { "Listen", "Analyse", "Search", "Verify", "Apply" },  // Precise
-};
+const char* const chipNames[AutoMatchStrip::numChips] = { "Listen", "Analyse", "Search", "Verify", "Apply" };
 const char* const bandNames[6] = { "Sub", "Bass", "Low-mid", "Mid", "Presence", "Air" };
 } // namespace
 
@@ -53,18 +49,13 @@ int AutoMatchStrip::loudestWindow (const juce::AudioBuffer<float>& audio, int le
 
 AutoMatchStrip::AutoMatchStrip (Context& c) : ctx (c)
 {
-    for (auto* b : { &go, &undoBtn, &stopBtn })
+    for (juce::Component* b : { (juce::Component*) &go, (juce::Component*) &undoBtn, (juce::Component*) &stopBtn })
         addChildComponent (*b);
-    addAndMakeVisible (modeSel);
     go.setVisible (true);
     undoBtn.setVisible (true);
-    go.accent = true;
     setTip (go, "c:am.go");
     setTip (undoBtn, "c:am.undo");
-    setTip (modeSel, "c:am.mode");
     setTip (stopBtn, "t:Stop\nStops Auto match. The knobs keep their positions. Undo restores them.");
-    modeSel.setSelected (juce::jlimit (0, 2, (int) ctx.settings.get ("automatch_mode", 1)), false);
-    modeSel.onChange = [this] (int i) { ctx.settings.set ("automatch_mode", i); };
     go.onClick = [this] { start(); };
     stopBtn.onClick = [this] { stop (tr ("Stopped. Undo restores the knobs.")); };
     undoBtn.onClick = [this] { undo(); };
@@ -121,6 +112,10 @@ automatch::Target AutoMatchStrip::buildTarget() const
     }
     for (size_t b = 0; b < 4; ++b)
         t.width[b] = rt.width[b];
+    // D-050: the fine spectrum and its corridor (1/3-octave distance in the search)
+    t.spectrum = rt.spectrum;
+    t.low = rt.low;
+    t.high = rt.high;
     t.hasCrest = t.hasWidth = t.hasHarshness = rt.count > 0;
     t.harshness = rt.harshness;
     t.lufs = referenceLufs();
@@ -145,7 +140,6 @@ void AutoMatchStrip::start()
     ctx.monitoring.referenceActive = false;
     ctx.monitoring.refPlaying = false;
     ctx.engine.startCapture (recordSeconds);
-    runMode = mode();
     phase = Phase::listening;
     failed = false;
     startedAt = juce::Time::getMillisecondCounterHiRes();
@@ -177,7 +171,7 @@ void AutoMatchStrip::launch (juce::AudioBuffer<float> rec)
             current[rp->paramID] = rp->convertFrom0to1 (rp->getValue());
     const auto fixed = automatch::fixedSetup (current, a.loudness().integrated());
     const int threads = (int) std::max (1u, std::thread::hardware_concurrency()) - 2;
-    matcher = std::make_unique<automatch::Matcher> (runMode, fs, current, fixed, std::move (excerpt), win - from, buildTarget(), threads);
+    matcher = std::make_unique<automatch::Matcher> (fs, current, fixed, std::move (excerpt), win - from, buildTarget(), threads);
     matcher->startThread (juce::Thread::Priority::low);
     phase = Phase::running;
     runStartedAt = juce::Time::getMillisecondCounterHiRes();
@@ -225,6 +219,17 @@ void AutoMatchStrip::undo()
 void AutoMatchStrip::finish()
 {
     auto& m = *matcher;
+    if (m.keptCurrent)
+    {
+        status = tr ("Done in") + " " + clockText ((juce::Time::getMillisecondCounterHiRes() - startedAt) / 1000.0) + ". "
+                 + tr ("Your current settings are as close to the reference as the match: nothing was changed.");
+        matcher.reset();
+        snapshot.clear();
+        phase = Phase::done;
+        shownProgress = 1.0;
+        resized();
+        return;
+    }
     for (const auto& [id, v] : m.result)
         ctx.setParam (id, v);
     // plain-language summary: what changed and what the twin measured
@@ -243,6 +248,8 @@ void AutoMatchStrip::finish()
     juce::String msg = tr ("Done in") + " " + clockText ((juce::Time::getMillisecondCounterHiRes() - startedAt) / 1000.0) + ". ";
     msg << tr ("Tonal balance") << " " << green << "/6, " << fmtMinus (f.lufs) << " LUFS";
     msg << ", Drive " << juce::String (m.result["lim_drive"], 1) << " dB, Inflator " << juce::roundToInt (m.result["infl_effect"]) << "%.";
+    if (m.userCost > 1.0e-6)
+        msg << " " << tr ("Closer to the reference by") << " " << juce::roundToInt (100.0 * (1.0 - m.finalCost / m.userCost)) << "%.";
     if (! off.isEmpty())
         msg << " " << tr ("Off target:") << " " << off.joinIntoString (", ") << " dB.";
     status = msg;
@@ -263,7 +270,6 @@ void AutoMatchStrip::timerCallback()
     const bool running = phase == Phase::listening || phase == Phase::running;
     go.setEnabled (hasReference() && ! running);
     undoBtn.setEnabled (! snapshot.empty() && ! running);
-    modeSel.setEnabled (! running);
     if (phase == Phase::listening)
     {
         const double p = ctx.engine.captureProgress();
@@ -292,7 +298,7 @@ void AutoMatchStrip::timerCallback()
             const double left = ev > 0 ? elapsed / ev * std::max (0, planned - ev) : 0.0;
             const int st = m.stage.load();
             juce::String what = st == 2 ? tr ("Search:") + " " + juce::String (ev) + " " + tr ("of") + " " + juce::String (planned) + " " + tr ("variants")
-                                        : (st == 3 ? tr ("Final check with your limiter") : tr ("Measuring and setting the knobs"));
+                                        : (st == 3 ? tr ("Verifying with your limiter") : tr ("Measuring the mix and the start point"));
             if (m.startCost.load() > 0.0f)
                 what << juce::String (juce::CharPointer_UTF8 (" \xc2\xb7 ")) << tr ("distance") << " " << juce::String (m.startCost.load(), 1)
                      << juce::String (juce::CharPointer_UTF8 (" \xe2\x86\x92 ")) << juce::String (m.bestCost.load(), 1);
@@ -315,8 +321,7 @@ int AutoMatchStrip::chip() const
         return 3;
     if (st == 2)
         return 2;
-    // stage 1: Fast shows Analyse for the neutral pass, then Formula
-    return (runMode == automatch::Mode::fast && matcher->evals.load() >= 1) ? 2 : 1;
+    return 1;
 }
 
 double AutoMatchStrip::progress()
@@ -335,6 +340,39 @@ double AutoMatchStrip::progress()
 }
 
 // ---- drawing -------------------------------------------------------------------------------------------
+void MatchButton::paintButton (juce::Graphics& g, bool over, bool down)
+{
+    // a pill with a magenta-to-blue gradient and a target mark (D-050)
+    auto r = getLocalBounds().toFloat().reduced (1.0f);
+    const float radius = r.getHeight() * 0.5f;
+    const bool on = isEnabled();
+    const float a = on ? 1.0f : 0.35f;
+    if (on && over)
+    {
+        g.setColour (col::magenta.withAlpha (0.25f));
+        g.fillRoundedRectangle (r.expanded (1.0f), radius + 1.0f);
+    }
+    juce::ColourGradient grad (col::magenta.withAlpha (a), r.getX(), r.getY(), col::blue.withAlpha (a), r.getRight(), r.getBottom(), false);
+    if (down)
+        grad.multiplyOpacity (0.8f);
+    g.setGradientFill (grad);
+    g.fillRoundedRectangle (r, radius);
+    // a soft highlight on the upper half
+    g.setColour (juce::Colours::white.withAlpha ((over ? 0.16f : 0.10f) * a));
+    g.fillRoundedRectangle (r.withHeight (r.getHeight() * 0.5f).reduced (3.0f, 1.0f), radius * 0.6f);
+    g.setColour (juce::Colours::white.withAlpha (0.25f * a));
+    g.drawRoundedRectangle (r, radius, 1.0f);
+    // target mark: two rings and a centre dot
+    const auto icon = juce::Rectangle<float> (r.getHeight() - 10.0f, r.getHeight() - 10.0f).withCentre ({ r.getX() + radius + 4.0f, r.getCentreY() });
+    g.setColour (juce::Colours::white.withAlpha (a));
+    g.drawEllipse (icon, 1.6f);
+    g.drawEllipse (icon.reduced (icon.getWidth() * 0.27f), 1.4f);
+    g.fillEllipse (icon.withSizeKeepingCentre (3.4f, 3.4f));
+    g.setFont (semibold (13.5f));
+    g.drawText (getButtonText(), r.withTrimmedLeft (icon.getRight() - r.getX() + 4.0f).withTrimmedRight (radius * 0.5f), juce::Justification::centred);
+}
+
+
 void AutoMatchStrip::resized()
 {
     auto r = getLocalBounds().reduced (10, 5);
@@ -357,27 +395,22 @@ void AutoMatchStrip::resized()
         r.removeFromRight (6);
         if (go.isVisible())
         {
-            go.setBounds (r.removeFromRight (100));
-            r.removeFromRight (6);
+            go.setBounds (r.removeFromRight (150).withSizeKeepingCentre (150, std::min (30, r.getHeight())));
+            r.removeFromRight (8);
         }
     }
     r.removeFromRight (4);
     chipsArea = statusArea = hintArea = {};
-    const int modeW = std::max (150, modeSel.preferredWidth (12.5f));
     if (phase == Phase::idle)
     {
-        // idle: reference on the left, the mode switch, "play, then press" next to the button (mockup v18)
-        hintArea = r.removeFromRight (std::min (190, std::max (0, r.getWidth() - modeW - 260)));
-        r.removeFromRight (8);
-        modeSel.setBounds (r.removeFromRight (modeW).withSizeKeepingCentre (modeW, 24));
+        // idle: reference on the left, "play the same part, then press" next to the button
+        hintArea = r.removeFromRight (std::min (330, std::max (0, r.getWidth() - 260)));
         r.removeFromRight (8);
         refArea = r;
         return;
     }
     const int refW = std::min (300, r.getWidth() / 4);
     refArea = r.removeFromLeft (refW);
-    r.removeFromLeft (8);
-    modeSel.setBounds (r.removeFromLeft (modeW).withSizeKeepingCentre (modeW, 24));
     r.removeFromLeft (8);
     const int chipsW = numChips * 72;
     if (r.getWidth() > chipsW + 120)
@@ -428,7 +461,7 @@ void AutoMatchStrip::paint (juce::Graphics& g)
     {
         g.setColour (col::text3);
         g.setFont (font (12.5f));
-        g.drawText (tr ("Play the song, then press:"), hintArea, juce::Justification::centredRight, true);
+        g.drawText (tr ("Play the part that matches the reference (chorus to chorus), then press:"), hintArea, juce::Justification::centredRight, true);
     }
     if (! chipsArea.isEmpty())
     {
@@ -447,7 +480,7 @@ void AutoMatchStrip::paint (juce::Graphics& g)
             g.setColour (ok ? col::ok : (running ? juce::Colours::white : col::text3));
             g.setFont (font (11.5f, running));
             const juce::String mark = ok ? juce::String (juce::CharPointer_UTF8 ("\xe2\x9c\x93 ")) : juce::String();
-            g.drawText (mark + tr (chipNames[(int) runMode][i]), chipR, juce::Justification::centred, true);
+            g.drawText (mark + tr (chipNames[i]), chipR, juce::Justification::centred, true);
         }
     }
     if (! statusArea.isEmpty())

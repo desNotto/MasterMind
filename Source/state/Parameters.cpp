@@ -213,8 +213,10 @@ std::vector<Spec> build()
     v.push_back (f ("lim_transient", "Limiter Transients", 0.0f, 100.0f, 0.0f, Unit::percent));
 
     // ---- 4.10 Output -----------------------------------------------------------------------
-    v.push_back (b ("out_on", "Output On", true));
-    v.push_back (f ("out_gain", "Output Gain", -12.0f, 12.0f, 0.0f, Unit::dB));
+    // D-050: the Output card is gone; out_gain is the Last Stand of the Limiter (gain before the
+    // final Ceiling stage), the dither stays at the end of the chain and is always on
+    v.push_back (b ("out_on", "Output On (unused)", true));
+    v.push_back (f ("out_gain", "Limiter Last Stand", -12.0f, 12.0f, 0.0f, Unit::dB));
     v.push_back (c ("out_dither", "Dither", choice::dither, 0));
     v.push_back (c ("out_bits", "Dither Bits", choice::ditherBits, 1));
 
@@ -228,7 +230,7 @@ std::vector<Spec> build()
     // mockup v15 (D-035)
     v.push_back (f ("clip_drive", "Clipper Drive", 0.0f, 24.0f, 0.0f, Unit::dB));
     {
-        auto target = f ("out_target", "Output Target Loudness", -30.0f, -3.0f, -9.0f, Unit::lufs, 0.0f, 0.1f);
+        auto target = f ("out_target", "Output Target Loudness (unused)", -30.0f, -3.0f, -9.0f, Unit::lufs, 0.0f, 0.1f);
         target.automatable = false; // a setting for Reach target, not a sound parameter
         v.push_back (target);
     }
@@ -267,6 +269,10 @@ std::vector<Spec> build()
     // D-048: Bus Comp continuous ratio and manual makeup, appended
     v.push_back (f ("bus_ratio_v", "Bus Comp Ratio", 1.2f, 4.0f, 2.0f, Unit::ratio));
     v.push_back (f ("bus_makeup", "Bus Comp Makeup", 0.0f, 4.0f, 0.0f, Unit::dB));
+
+    // D-050: Multiband auto gain per band (the band gets back its average gain reduction), appended
+    for (int band = 1; band <= mbBands; ++band)
+        v.push_back (b (mb (band, "auto_gain"), "MB " + juce::String (band) + " Auto Gain", false));
     return v;
 }
 } // namespace

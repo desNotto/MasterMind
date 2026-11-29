@@ -276,6 +276,14 @@ void Limiter::prepare (const Context& ctx)
         tailBypass.prepare (2, clip->latency() + safety->latency() + 8);
         bandClip = std::make_unique<BandClipper>();
         bandClip->prepare (fs, maxBlock);
+        lastStage = std::make_unique<Limiter>();
+        lastStage->nested = true;
+        lastStage->settings.lookaheadMs = 1.0f;
+        lastStage->settings.mode = 2;
+        lastStage->prepare (ctx);
+        for (auto& c : lastProc)
+            c.assign ((size_t) maxBlock, 0.0f);
+        lastBypass.prepare (2, lastStage->latency() + 8);
     }
     reset();
 }
@@ -312,11 +320,111 @@ void Limiter::reset()
     sampleIndex = 0;
     drive.reset (dbToGain (settings.driveDb));
     grMeter.set (0.0f);
+    if (lastStage != nullptr)
+    {
+        lastStage->reset();
+        lastBypass.setDelay (lastStage->latency());
+        lastBypass.reset();
+        lastState = LastState::off;
+        lastCount = 0;
+    }
+    lastGain.reset (dbToGain (settings.lastStandDb));
     const int core = lookahead + detector[0].latency() + (bandClip != nullptr ? bandClip->latency() : 0);
-    latencyCache.store (spectral() ? bank->latency() + core + clip->latency() + safety->latency() : core, std::memory_order_relaxed);
+    const int last = lastStage != nullptr ? lastStage->latency() : 0;
+    latencyCache.store ((spectral() ? bank->latency() + core + clip->latency() + safety->latency() : core) + last, std::memory_order_relaxed);
 }
 
 void Limiter::process (float* left, float* right, int numSamples) noexcept
+{
+    processMain (left, right, numSamples);
+    if (lastStage != nullptr && numSamples <= maxBlock)
+        processLastStand (left, right, numSamples);
+}
+
+void Limiter::processLastStand (float* left, float* right, int numSamples) noexcept
+{
+    // gain after the limiter (ramped; a unity gain with no ramp is skipped)
+    lastGain.setTarget (dbToGain (settings.lastStandDb), (int) (0.02 * fs));
+    if (lastGain.isRamping() || lastGain.value() != 1.0)
+        for (int i = 0; i < numSamples; ++i)
+        {
+            const double g = lastGain.next();
+            left[i] = (float) (left[i] * g);
+            right[i] = (float) (right[i] * g);
+        }
+
+    const bool want = settings.lastStandDb > 0.01f;
+    if (lastState == LastState::off && want)
+    {
+        lastStage->reset();
+        lastState = LastState::warming;
+        lastCount = lastStage->latency() + 64;
+    }
+    else if ((lastState == LastState::on || lastState == LastState::fadeIn || lastState == LastState::warming) && ! want)
+    {
+        lastState = LastState::fadeOut;
+        lastCount = 0;
+    }
+    if (lastState != LastState::off)
+    {
+        std::copy (left, left + numSamples, lastProc[0].begin());
+        std::copy (right, right + numSamples, lastProc[1].begin());
+        lastStage->settings.ceilingDb = settings.ceilingDb;
+        lastStage->settings.link = settings.link;
+        lastStage->process (lastProc[0].data(), lastProc[1].data(), numSamples);
+    }
+    float* io[2] = { left, right };
+    lastBypass.process (io, 2, numSamples);
+    const int fadeLen = (int) (0.01 * fs);
+    const float hc = (float) dbToGain (settings.ceilingDb);
+    float outPk = 0.0f;
+    for (int i = 0; i < numSamples; ++i)
+    {
+        switch (lastState)
+        {
+            case LastState::off:
+                break;
+            case LastState::warming:
+                // the stage fills its look-ahead; the sample clamp guards the Ceiling meanwhile
+                left[i] = std::clamp (left[i], -hc, hc);
+                right[i] = std::clamp (right[i], -hc, hc);
+                if (--lastCount <= 0)
+                    lastState = LastState::fadeIn, lastCount = 0;
+                break;
+            case LastState::fadeIn:
+            {
+                const float t = (float) ++lastCount / (float) fadeLen;
+                left[i] = std::clamp (left[i], -hc, hc);
+                right[i] = std::clamp (right[i], -hc, hc);
+                left[i] += (lastProc[0][(size_t) i] - left[i]) * t;
+                right[i] += (lastProc[1][(size_t) i] - right[i]) * t;
+                if (lastCount >= fadeLen)
+                    lastState = LastState::on;
+                break;
+            }
+            case LastState::on:
+                left[i] = lastProc[0][(size_t) i];
+                right[i] = lastProc[1][(size_t) i];
+                break;
+            case LastState::fadeOut:
+            {
+                const float t = 1.0f - (float) ++lastCount / (float) fadeLen;
+                left[i] = std::clamp (left[i], -hc, hc);
+                right[i] = std::clamp (right[i], -hc, hc);
+                left[i] += (lastProc[0][(size_t) i] - left[i]) * t;
+                right[i] += (lastProc[1][(size_t) i] - right[i]) * t;
+                if (lastCount >= fadeLen)
+                    lastState = LastState::off;
+                break;
+            }
+        }
+        outPk = std::max (outPk, std::max (std::abs (left[i]), std::abs (right[i])));
+    }
+    if (lastState != LastState::off || lastGain.value() != 1.0)
+        outMeter.set ((float) gainToDb (outPk + 1.0e-9));
+}
+
+void Limiter::processMain (float* left, float* right, int numSamples) noexcept
 {
     const int wantLookahead = std::clamp ((int) std::lround (settings.lookaheadMs * 0.001 * fs), 1, maxLookahead);
     const int wantBands = nested ? 0 : std::clamp (settings.bands, 0, 3);

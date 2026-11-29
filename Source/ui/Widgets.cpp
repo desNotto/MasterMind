@@ -689,7 +689,7 @@ void fillTip (TipBubble& bubble, const juce::String& tip, juce::Component* sourc
     const auto key = tip.fromFirstOccurrenceOf (":", false, false);
     static const std::map<juce::String, juce::String> moduleOn { { "in", "in_on" }, { "eq", "eq_on" }, { "mb", "mb_on" }, { "le", "lem_on" },
                                                                  { "bc", "bus_on" }, { "sat", "sat_on" }, { "st", "st_on" }, { "cl", "clip_on" },
-                                                                 { "li", "lim_on" }, { "out", "out_on" } };
+                                                                 { "li", "lim_on" } };
     const auto moduleText = [] (const juce::String& m) -> std::pair<juce::String, juce::String>
     {
         for (const auto& mt : modules())

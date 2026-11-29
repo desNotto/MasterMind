@@ -2,7 +2,9 @@
 #include "ui/Locale.h"
 
 #include "automatch/MatchEngine.h"
+#include "dsp/BusComp.h"
 #include "dsp/ClipLimit.h"
+#include "dsp/Dynamics.h"
 #include "dsp/PhaseAuto.h"
 #include "dsp/SatStereo.h"
 #include "ui/EyesView.h"
@@ -145,12 +147,12 @@ public:
 } // namespace
 
 // ==================================================================================================
-const std::array<ModuleInfo, 10>& moduleList()
+const std::array<ModuleInfo, numModuleCards>& moduleList()
 {
-    static const std::array<ModuleInfo, 10> list { { { "in", "Input", "in_on" }, { "eq", "Dynamic EQ", "eq_on" }, { "mb", "Multiband", "mb_on" },
-                                                     { "le", "Low-End", "lem_on" }, { "bc", "Bus Comp", "bus_on" }, { "sat", "Saturation", "sat_on" },
-                                                     { "st", "Stereo", "st_on" }, { "cl", "Inflator", "clip_on" }, { "li", "Limiter", "lim_on" },
-                                                     { "out", "Output", "out_on" } } };
+    // D-050: no Output card (its gain is the Last Stand of the Limiter, the dither is in the options)
+    static const std::array<ModuleInfo, numModuleCards> list { { { "in", "Input", "in_on" }, { "eq", "Dynamic EQ", "eq_on" }, { "mb", "Multiband", "mb_on" },
+                                                                 { "le", "Low-End", "lem_on" }, { "bc", "Bus Comp", "bus_on" }, { "sat", "Saturation", "sat_on" },
+                                                                 { "st", "Stereo", "st_on" }, { "cl", "Inflator", "clip_on" }, { "li", "Limiter", "lim_on" } } };
     return list;
 }
 
@@ -197,7 +199,7 @@ public:
         g.setColour (sel ? col::orange : col::line);
         g.drawRoundedRectangle (r, 7.0f, 1.0f);
         const float a = on ? 1.0f : 0.55f;
-        static const char* shortNames[] = { "Input", "Dyn EQ", "Multiband", "Low-End", "Bus Comp", "Saturation", "Stereo", "Inflator", "Limiter", "Output" };
+        static const char* shortNames[] = { "Input", "Dyn EQ", "Multiband", "Low-End", "Bus Comp", "Saturation", "Stereo", "Inflator", "Limiter" };
         auto in = getLocalBounds().reduced (8, 5);
         g.setColour (col::text.withAlpha (a));
         g.setFont (semibold (13.0f));
@@ -282,7 +284,7 @@ public:
             case 2:
             {
                 float m = 0.0f;
-                for (int b = 0; b < 5; ++b)
+                for (int b = 0; b < params::mbBands; ++b)
                     m = std::min (m, chain.getMultiband().gainReductionDb (b));
                 grText (m, 6.0f);
                 break;
@@ -312,8 +314,7 @@ public:
                 gr = juce::jlimit (0.0f, 1.0f, chain.getInflator().inflateDb() / 6.0f);
                 break;
             }
-            case 8: grText (chain.getLimiter().gainReductionDb(), 6.0f); break;
-            default: prefix = "TP", value = fmtLufs (ctx.out().truePeak); break;
+            default: grText (chain.getLimiter().gainReductionDb(), 6.0f); break;
         }
         repaint();
     }
@@ -328,7 +329,7 @@ public:
 
 ModuleBar::ModuleBar (Context& c) : ctx (c)
 {
-    for (int i = 0; i < 10; ++i)
+    for (int i = 0; i < numModuleCards; ++i)
     {
         tiles.push_back (std::make_unique<Tile> (ctx, i));
         addAndMakeVisible (*tiles.back());
@@ -361,8 +362,9 @@ void ModuleBar::resized()
     const int gap = 6;
     if (! compact)
     {
-        const float w = (getWidth() - gap * 9.0f) / 10.0f;
-        for (int i = 0; i < 10; ++i)
+        constexpr int n = numModuleCards;
+        const float w = (getWidth() - gap * (n - 1.0f)) / (float) n;
+        for (int i = 0; i < n; ++i)
         {
             tiles[(size_t) i]->setBounds (juce::roundToInt (i * (w + gap)), 0, juce::roundToInt (w), getHeight());
             tiles[(size_t) i]->setVisible (true);
@@ -371,8 +373,8 @@ void ModuleBar::resized()
     }
     // compact: fixed-width tiles, the selected one stays in view
     const int w = 96, visible = std::max (1, (getWidth() + gap) / (w + gap));
-    const int first = juce::jlimit (0, std::max (0, 10 - visible), ctx.selectedModule - visible / 2);
-    for (int i = 0; i < 10; ++i)
+    const int first = juce::jlimit (0, std::max (0, numModuleCards - visible), ctx.selectedModule - visible / 2);
+    for (int i = 0; i < numModuleCards; ++i)
     {
         const int x = (i - first) * (w + gap);
         tiles[(size_t) i]->setBounds (x, 0, w, getHeight());
@@ -930,8 +932,10 @@ public:
     BandColumn (Context& c, int bandIndex, std::function<Knob& (juce::Component&, const juce::String&, const juce::String&, const juce::String&, juce::Colour, bool)> mk)
         : ctx (c), band (bandIndex)
     {
-        for (auto [b, field, tip] : { std::tuple { &solo, "solo", "t:Solo\nYou hear only this band." }, { &bypass, "bypass", "t:Bypass\nThe band passes without compression." },
-                                      { &ms, "mode", "t:Mid/Side\nOn: the band compresses mid and side separately. Off: stereo." } })
+        for (auto [b, field, tip] : { std::tuple { &solo, "solo", "t:Solo\nYou hear only this band. The analysis still hears the whole mix." },
+                                      { &bypass, "bypass", "t:Bypass\nThe band passes without compression." },
+                                      { &ms, "mode", "t:Mid/Side\nOn: the band compresses mid and side separately. Off: stereo." },
+                                      { &autoGain, "auto_gain", "t:Auto gain\nGives the band back its average gain reduction, so it keeps its level after compression. Makeup adds or removes level on top." } })
         {
             b->attach (ctx.apvts, params::mb (band, field));
             setTip (*b, tip);
@@ -1001,6 +1005,14 @@ public:
         g.setColour (col::text3);
         g.setFont (font (12.0f));
         g.drawText ("GR", row.removeFromLeft (22), juce::Justification::centredLeft);
+        if (ctx.param (params::mb (band, "auto_gain")) >= 0.5f)
+        {
+            const float ag = ctx.proc.getChain().getMultiband().autoGainDb (band - 1);
+            const auto agText = "+" + juce::String (ag, 1);
+            g.setColour (col::ok);
+            g.setFont (font (12.0f, true));
+            g.drawText (agText, row.removeFromRight (34), juce::Justification::centredRight);
+        }
         auto val = row.removeFromRight (50);
         g.setColour (col::orange);
         g.setFont (font (12.0f, true));
@@ -1021,6 +1033,8 @@ public:
             auto top = r.removeFromTop (20);
             ms.setBounds (top.removeFromRight (34));
             top.removeFromRight (4);
+            autoGain.setBounds (top.removeFromRight (22));
+            top.removeFromRight (4);
             bypass.setBounds (top.removeFromRight (22));
             top.removeFromRight (4);
             solo.setBounds (top.removeFromRight (22));
@@ -1035,6 +1049,8 @@ public:
         auto r = getLocalBounds().reduced (6, 4);
         auto top = r.removeFromTop (20);
         ms.setBounds (top.removeFromRight (34));
+        top.removeFromRight (3);
+        autoGain.setBounds (top.removeFromRight (20));
         top.removeFromRight (3);
         bypass.setBounds (top.removeFromRight (20));
         top.removeFromRight (3);
@@ -1057,7 +1073,7 @@ public:
     Context& ctx;
     int band;
     bool oneRow = false;
-    Btn solo { "S", true }, bypass { "B", true }, ms { "MS", true };
+    Btn solo { "S", true }, bypass { "B", true }, ms { "MS", true }, autoGain { "A", true };
     std::vector<Knob*> ks;
     juce::Rectangle<int> headArea, grArea;
 };
@@ -2738,7 +2754,9 @@ public:
         auto& rel = makeKnob (*this, "lim_rel", "Release", "li.rel", clMag);
         rel.textOverride = [this, &rel] { return ctx.param ("lim_rel_auto") >= 0.5f ? juce::String ("Auto") : rel.valueText(); };
         rel.onUserChange = [this] { ctx.setParam ("lim_rel_auto", 0.0f); };
-        row = { &makeKnob (*this, "lim_drive", "Drive", "li.drive", clMag), &makeKnob (*this, "lim_ceiling", "Ceiling", "li.ceil", clMag), &rel,
+        // D-050: Last Stand (the former Output Gain) sits before the Ceiling, which limits it
+        row = { &makeKnob (*this, "lim_drive", "Drive", "li.drive", clMag), &makeKnob (*this, "out_gain", "Last Stand", "li.last", clMag, true),
+                &makeKnob (*this, "lim_ceiling", "Ceiling", "li.ceil", clMag), &rel,
                 &makeKnob (*this, "lim_lookahead", "Lookahead", "li.la", clMag), &makeKnob (*this, "lim_link", "Link", "li.link", clMag) };
         // the loudness stages (D-042): spectral clipper, slow first stage, density
         for (auto [id, label, tip] : { std::tuple { "lim_clip", "Clip", "li.clip" }, { "lim_out_clip", "Out Clip", "li.oclip" }, { "lim_leveler", "Leveler", "li.lev" },
@@ -2867,284 +2885,403 @@ public:
     std::vector<Knob*> row;
 };
 
-// ---- Output with the loudness target (mockup v15) --------------------------------------------------------
-class OutputEditor final : public ModuleEditor, private juce::Timer
+// ---- Bus Comp (D-050): transfer curve, gain reduction meter with the target zone, level and GR history ----
+namespace bc
+{
+inline dsp::BusComp::Settings settingsOf (Context& ctx)
+{
+    dsp::BusComp::Settings s;
+    s.model = juce::roundToInt (ctx.param ("bus_model"));
+    s.thresholdDb = ctx.param ("bus_thr");
+    s.ratio = ctx.param ("bus_ratio_v");
+    s.mediumKnee = ctx.param ("bus_knee") >= 0.5f;
+    s.autoMakeup = ctx.param ("bus_makeup_auto") >= 0.5f;
+    s.makeupDb = ctx.param ("bus_makeup");
+    return s;
+}
+/** Output level of the static curve as the compressor applies it (Punch: ratio x 1.2). */
+inline double curveOut (const dsp::BusComp::Settings& s, double inDb)
+{
+    const double ratio = s.model == 1 ? s.ratio * 1.2 : s.ratio;
+    return inDb + dsp::compressorGainDb (inDb, s.thresholdDb, ratio, dsp::BusComp::kneeDb (s)) + dsp::BusComp::makeupDb (s);
+}
+constexpr float lo = -48.0f; // bottom of the level scales
+} // namespace bc
+
+/** Transfer curve: input level across, output level up; the dot is the level the compressor hears now. */
+class BcCurve final : public juce::Component
 {
 public:
-    explicit OutputEditor (Context& c) : ModuleEditor (c, 9, "final gain, dither and the loudness target"), target (c, "out_target", false)
+    explicit BcCurve (Context& c) : ctx (c) { setTip (*this, "t:Transfer curve\nInput level across, output level up. The dashed line is no change. Above the yellow threshold the curve bends: that is the compression. The dot is the level the compressor hears now; its trail shows the last second."); }
+    void push (float levelDb)
     {
-        dither.attach (ctx.apvts, "out_dither");
-        setTip (dither, "c:out.dither");
-        bits.attach (ctx.apvts, "out_bits");
-        setTip (bits, "t:Bit depth\nThe word length the dither is made for.");
-        quality.attach (ctx.apvts, "quality");
-        setTip (quality, "t:Quality\nOversampling: Auto (2x in real time, 4x offline), Normal (2x), High (4x).");
-        addRight (quality, 124);
-        addRight (bits, 84);
-        addRight (dither, 122);
-        box = &own (std::make_unique<Painter>());
-        box->setInterceptsMouseClicks (false, false);
-        box->draw = [this] (juce::Graphics& g, juce::Rectangle<int> r) { paintBox (g, r); };
-        addAndMakeVisible (target);
-        setTip (target, "c:out.target");
-        presets.onChange = [this] (int i)
+        trail[(size_t) pos] = levelDb;
+        pos = (pos + 1) % (int) trail.size();
+    }
+    void paint (juce::Graphics& g) override
+    {
+        drawSectionBox (g, getLocalBounds());
+        auto r = getLocalBounds().reduced (10, 6);
+        auto head = r.removeFromTop (18);
+        g.setColour (col::text);
+        g.setFont (semibold (13.0f));
+        g.drawText (tr ("Transfer curve"), head, juce::Justification::centredLeft);
+        const auto s = bc::settingsOf (ctx);
+        g.setColour (col::text3);
+        g.setFont (font (12.0f));
+        const auto dot = juce::String (juce::CharPointer_UTF8 (" \xc2\xb7 "));
+        g.drawText (juce::String (s.model == 1 ? s.ratio * 1.2f : s.ratio, 1) + ":1" + dot + (s.mediumKnee ? "medium knee" : "soft knee"), head, juce::Justification::centredRight);
+        r.removeFromTop (4);
+        auto plot = r.withTrimmedLeft (26).withTrimmedBottom (14).toFloat();
+        const float side = std::min (plot.getWidth(), plot.getHeight());
+        plot = plot.withSizeKeepingCentre (side, side).withX (plot.getX());
+        if (side < 30.0f)
+            return;
+        const auto xOf = [&] (double db) { return plot.getX() + (float) ((db - bc::lo) / -bc::lo) * plot.getWidth(); };
+        const auto yOf = [&] (double db) { return plot.getBottom() - (float) juce::jlimit (0.0, 1.0, (db - bc::lo) / -bc::lo) * plot.getHeight(); };
+        g.setColour (col::sunk);
+        g.fillRect (plot);
+        g.setFont (font (11.5f));
+        for (float db = bc::lo; db <= 0.0f; db += 12.0f)
         {
-            static const float values[] = { -14.0f, -11.0f, -9.0f, -8.0f, -6.0f, -5.0f };
-            ctx.setParam ("out_target", values[juce::jlimit (0, 5, i)]);
-        };
-        setTip (presets, "c:out.presets");
-        addAndMakeVisible (presets);
-        for (auto* b : { &reach, &stopBtn, &undoBtn })
-            addChildComponent (*b);
-        reach.setVisible (true);
-        reach.accent = true;
-        setTip (reach, "c:out.reach");
-        reach.onClick = [this] { start(); };
-        stopBtn.onClick = [this] { stopSearch(); finish ("Stopped. Undo restores the Inflator and the Limiter.", false); };
-        undoBtn.onClick = [this] { undo(); };
-        row = { &makeKnob (*this, "out_gain", "Gain", "out.gain", col::orange, true) };
-        startTimerHz (10);
+            g.setColour (col::line);
+            g.drawVerticalLine ((int) xOf (db), plot.getY(), plot.getBottom());
+            g.drawHorizontalLine ((int) yOf (db), plot.getX(), plot.getRight());
+            g.setColour (col::text3);
+            g.drawText (db == 0.0f ? juce::String ("0") : fmtMinus (db, 0), juce::Rectangle<float> (plot.getX() - 28.0f, yOf (db) - 7.0f, 24.0f, 14.0f), juce::Justification::centredRight);
+            g.drawText (db == 0.0f ? juce::String ("0") : fmtMinus (db, 0), juce::Rectangle<float> (xOf (db) - 14.0f, plot.getBottom() + 1.0f, 28.0f, 13.0f), juce::Justification::centred);
+        }
+        // knee zone and threshold
+        const double knee = dsp::BusComp::kneeDb (s);
+        g.setColour (col::yellow.withAlpha (0.08f));
+        g.fillRect (juce::Rectangle<float>::leftTopRightBottom (xOf (s.thresholdDb - knee * 0.5), plot.getY(), xOf (s.thresholdDb + knee * 0.5), plot.getBottom()));
+        {
+            juce::Path t, dashed;
+            t.startNewSubPath (xOf (s.thresholdDb), plot.getY());
+            t.lineTo (xOf (s.thresholdDb), plot.getBottom());
+            const float dashes[] = { 4.0f, 3.0f };
+            juce::PathStrokeType (1.2f).createDashedStroke (dashed, t, dashes, 2);
+            g.setColour (col::yellow);
+            g.fillPath (dashed);
+        }
+        // no change
+        {
+            juce::Path d, dashed;
+            d.startNewSubPath (plot.getX(), plot.getBottom());
+            d.lineTo (plot.getRight(), plot.getY());
+            const float dashes[] = { 3.0f, 3.0f };
+            juce::PathStrokeType (1.0f).createDashedStroke (dashed, d, dashes, 2);
+            g.setColour (col::text3);
+            g.fillPath (dashed);
+        }
+        // the curve; the area between it and the no-change line is the compression
+        juce::Path c, area;
+        for (int i = 0; i <= 96; ++i)
+        {
+            const double in = bc::lo + (-bc::lo) * i / 96.0;
+            const juce::Point<float> pt (xOf (in), yOf (bc::curveOut (s, in)));
+            i == 0 ? c.startNewSubPath (pt) : c.lineTo (pt);
+        }
+        area = c;
+        for (int i = 96; i >= 0; --i)
+        {
+            const double in = bc::lo + (-bc::lo) * i / 96.0;
+            area.lineTo (xOf (in), yOf (in + dsp::BusComp::makeupDb (s)));
+        }
+        area.closeSubPath();
+        g.setColour (col::orange.withAlpha (0.16f));
+        g.fillPath (area);
+        g.setColour (col::orange);
+        g.strokePath (c, juce::PathStrokeType (2.0f));
+        // trail and live dot
+        const bool on = ctx.param ("bus_on") >= 0.5f;
+        if (on)
+        {
+            const int n = (int) trail.size();
+            for (int i = 0; i < n; ++i)
+            {
+                const float v = trail[(size_t) ((pos + i) % n)];
+                if (v <= bc::lo)
+                    continue;
+                const float a = 0.08f + 0.35f * i / (float) n;
+                g.setColour (col::text.withAlpha (a));
+                g.fillEllipse (juce::Rectangle<float> (4.0f, 4.0f).withCentre ({ xOf (v), yOf (bc::curveOut (s, v)) }));
+            }
+            const float now = trail[(size_t) ((pos + n - 1) % n)];
+            if (now > bc::lo)
+            {
+                const juce::Point<float> pt (xOf (now), yOf (bc::curveOut (s, now)));
+                g.setColour (col::text);
+                g.fillEllipse (juce::Rectangle<float> (9.0f, 9.0f).withCentre (pt));
+                g.setColour (col::orange);
+                g.drawEllipse (juce::Rectangle<float> (9.0f, 9.0f).withCentre (pt), 1.5f);
+            }
+        }
+        g.setColour (col::text3);
+        g.setFont (font (11.5f));
+        g.drawText ("in", juce::Rectangle<float> (plot.getRight() - 20.0f, plot.getBottom() - 16.0f, 18.0f, 14.0f), juce::Justification::centredRight);
+        g.drawText ("out", juce::Rectangle<float> (plot.getX() + 3.0f, plot.getY() + 2.0f, 24.0f, 14.0f), juce::Justification::centredLeft);
+        g.setColour (col::yellow);
+        g.drawText ("Thr " + fmtMinus (s.thresholdDb, 0), juce::Rectangle<float> (xOf (s.thresholdDb) + 3.0f, plot.getY() + 2.0f, 60.0f, 14.0f), juce::Justification::centredLeft);
     }
-    ~OutputEditor() override
+    Context& ctx;
+    std::array<float, 30> trail = [] { std::array<float, 30> t {}; t.fill (bc::lo); return t; }();
+    int pos = 0;
+};
+
+/** Gain reduction meter with the zones of the mastering table: 0.5-4 dB useful, 1-2.5 dB typical. */
+class BcMeter final : public juce::Component
+{
+public:
+    explicit BcMeter (Context& c) : ctx (c) { setTip (*this, "t:Gain reduction\nHow much the compressor turns the mix down now. Green: the useful zone 0.5-4 dB; bright green: the typical 1-2.5 dB for glue. Red: more than 4 dB, the mix loses punch. The line is the highest value of the last 3 s."); }
+    void push (float grDb)
     {
-        stopTimer();
-        if (state == State::running && search == nullptr)
-            ctx.engine.cancelCapture();
-        search.reset();
+        gr = std::max (0.0f, -grDb);
+        const double now = juce::Time::getMillisecondCounterHiRes();
+        if (gr >= hold || now - holdAt > 3000.0)
+        {
+            hold = gr;
+            holdAt = now;
+        }
     }
-    int naturalHeight (int) const override { return headH + 8 + 116 + 8 + knobH + 8; }
+    void paint (juce::Graphics& g) override
+    {
+        drawSectionBox (g, getLocalBounds());
+        auto r = getLocalBounds().reduced (8, 6);
+        auto head = r.removeFromTop (18);
+        g.setColour (col::text);
+        g.setFont (semibold (13.0f));
+        g.drawText ("GR", head, juce::Justification::centred);
+        auto num = r.removeFromBottom (22);
+        r.removeFromBottom (4);
+        constexpr float range = 6.0f;
+        auto bar = r.withSizeKeepingCentre (16, r.getHeight()).toFloat();
+        const auto yOf = [&] (float db) { return bar.getY() + juce::jlimit (0.0f, 1.0f, db / range) * bar.getHeight(); };
+        g.setColour (col::sunk);
+        g.fillRoundedRectangle (bar, 3.0f);
+        g.setColour (col::ok.withAlpha (0.18f));
+        g.fillRect (juce::Rectangle<float>::leftTopRightBottom (bar.getX(), yOf (0.5f), bar.getRight(), yOf (4.0f)));
+        g.setColour (col::ok.withAlpha (0.35f));
+        g.fillRect (juce::Rectangle<float>::leftTopRightBottom (bar.getX(), yOf (1.0f), bar.getRight(), yOf (2.5f)));
+        g.setColour (col::bad.withAlpha (0.18f));
+        g.fillRect (juce::Rectangle<float>::leftTopRightBottom (bar.getX(), yOf (4.0f), bar.getRight(), bar.getBottom()));
+        const bool on = ctx.param ("bus_on") >= 0.5f;
+        const juce::Colour c = ! on ? col::text3 : (gr > 4.0f ? col::bad : (gr >= 0.5f ? col::ok : col::orange));
+        if (on && gr > 0.02f)
+        {
+            g.setColour (c);
+            g.fillRoundedRectangle (bar.withBottom (yOf (gr)).reduced (3.0f, 0.0f), 2.0f);
+            g.setColour (col::text);
+            g.fillRect (bar.getX() - 3.0f, yOf (hold) - 1.0f, bar.getWidth() + 6.0f, 2.0f);
+        }
+        g.setFont (font (11.5f));
+        g.setColour (col::text3);
+        for (float db : { 0.0f, 2.0f, 4.0f, 6.0f })
+            g.drawText (db == 0.0f ? juce::String ("0") : fmtMinus (-db, 0), juce::Rectangle<float> (bar.getRight() + 3.0f, yOf (db) - 7.0f, 22.0f, 14.0f), juce::Justification::centredLeft);
+        g.setColour (c);
+        g.setFont (font (14.0f, true));
+        g.drawText (on ? fmtMinus (-gr, 1) : juce::String ("off"), num, juce::Justification::centred);
+    }
+    Context& ctx;
+    float gr = 0.0f, hold = 0.0f;
+    double holdAt = 0.0;
+};
+
+/** The last 10 s: the level the compressor hears against the threshold, and the gain reduction. */
+class BcHistory final : public juce::Component
+{
+public:
+    explicit BcHistory (Context& c) : ctx (c)
+    {
+        level.fill (bc::lo);
+        setTip (*this, "t:History, last 10 s\nBlue: the level the compressor hears. Yellow: the threshold. Orange from the top: the gain reduction (right scale). Where blue goes over yellow, the compressor works. The green band is the typical 1-2.5 dB.");
+    }
+    void push (float levelDb, float grDb)
+    {
+        level[(size_t) pos] = std::max (bc::lo, levelDb);
+        gr[(size_t) pos] = std::max (0.0f, -grDb);
+        pos = (pos + 1) % (int) level.size();
+    }
+    void paint (juce::Graphics& g) override
+    {
+        drawSectionBox (g, getLocalBounds());
+        auto r = getLocalBounds().reduced (10, 6);
+        auto head = r.removeFromTop (18);
+        g.setColour (col::text);
+        g.setFont (semibold (13.0f));
+        g.drawText (tr ("Level and gain reduction, last 10 s"), head, juce::Justification::centredLeft);
+        g.setFont (font (12.0f));
+        const auto legend = [&] (juce::Colour c, const juce::String& t, int w)
+        {
+            auto a = head.removeFromRight (w);
+            g.setColour (c);
+            g.fillRect (a.removeFromLeft (10).withSizeKeepingCentre (10, 3));
+            g.setColour (col::text3);
+            g.drawText (t, a.withTrimmedLeft (4), juce::Justification::centredLeft);
+        };
+        legend (col::orange, "GR", 40);
+        legend (col::yellow, "Threshold", 82);
+        legend (col::blue, "Level", 56);
+        r.removeFromTop (4);
+        auto plot = r.withTrimmedRight (30).withTrimmedLeft (26).toFloat();
+        if (plot.getHeight() < 24.0f)
+            return;
+        g.setColour (col::sunk);
+        g.fillRect (plot);
+        const auto yLevel = [&] (float db) { return plot.getBottom() - juce::jlimit (0.0f, 1.0f, (db - bc::lo) / -bc::lo) * plot.getHeight(); };
+        constexpr float grRange = 6.0f;
+        const float grH = plot.getHeight() * 0.5f;
+        const auto yGr = [&] (float db) { return plot.getY() + juce::jlimit (0.0f, 1.0f, db / grRange) * grH; };
+        // typical zone of the gain reduction
+        g.setColour (col::ok.withAlpha (0.12f));
+        g.fillRect (juce::Rectangle<float>::leftTopRightBottom (plot.getX(), yGr (1.0f), plot.getRight(), yGr (2.5f)));
+        g.setFont (font (11.5f));
+        for (float db = bc::lo; db <= 0.0f; db += 12.0f)
+        {
+            g.setColour (col::line);
+            g.drawHorizontalLine ((int) yLevel (db), plot.getX(), plot.getRight());
+            g.setColour (col::text3);
+            g.drawText (db == 0.0f ? juce::String ("0") : fmtMinus (db, 0), juce::Rectangle<float> (plot.getX() - 28.0f, yLevel (db) - 7.0f, 24.0f, 14.0f), juce::Justification::centredRight);
+        }
+        for (float db : { 0.0f, 2.0f, 4.0f, 6.0f })
+        {
+            g.setColour (col::orange.withAlpha (0.8f));
+            g.drawText (db == 0.0f ? juce::String ("0") : fmtMinus (-db, 0), juce::Rectangle<float> (plot.getRight() + 3.0f, yGr (db) - 7.0f, 26.0f, 14.0f), juce::Justification::centredLeft);
+        }
+        const int n = (int) level.size();
+        const auto xOf = [&] (int i) { return plot.getX() + plot.getWidth() * i / (n - 1.0f); };
+        // threshold
+        const float thr = ctx.param ("bus_thr");
+        {
+            juce::Path t, dashed;
+            t.startNewSubPath (plot.getX(), yLevel (thr));
+            t.lineTo (plot.getRight(), yLevel (thr));
+            const float dashes[] = { 5.0f, 4.0f };
+            juce::PathStrokeType (1.2f).createDashedStroke (dashed, t, dashes, 2);
+            g.setColour (col::yellow);
+            g.fillPath (dashed);
+        }
+        // level
+        juce::Path lv;
+        for (int i = 0; i < n; ++i)
+        {
+            const juce::Point<float> pt (xOf (i), yLevel (level[(size_t) ((pos + i) % n)]));
+            i == 0 ? lv.startNewSubPath (pt) : lv.lineTo (pt);
+        }
+        g.setColour (col::blue);
+        g.strokePath (lv, juce::PathStrokeType (1.4f));
+        // gain reduction from the top
+        juce::Path a, edge;
+        a.startNewSubPath (plot.getX(), plot.getY());
+        for (int i = 0; i < n; ++i)
+        {
+            const juce::Point<float> pt (xOf (i), yGr (gr[(size_t) ((pos + i) % n)]));
+            a.lineTo (pt);
+            i == 0 ? edge.startNewSubPath (pt) : edge.lineTo (pt);
+        }
+        a.lineTo (plot.getRight(), plot.getY());
+        a.closeSubPath();
+        g.setColour (col::orange.withAlpha (0.35f));
+        g.fillPath (a);
+        g.setColour (col::orange);
+        g.strokePath (edge, juce::PathStrokeType (1.3f));
+        g.setColour (col::ok.withAlpha (0.8f));
+        g.setFont (font (11.5f));
+        g.drawText (tr ("typical GR 1-2.5 dB"), juce::Rectangle<float> (plot.getX() + 4.0f, yGr (1.0f), 140.0f, yGr (2.5f) - yGr (1.0f)), juce::Justification::centredLeft);
+    }
+    Context& ctx;
+    std::array<float, 300> level {}, gr {};
+    int pos = 0;
+};
+
+class BusCompEditor final : public ModuleEditor
+{
+public:
+    explicit BusCompEditor (Context& c) : ModuleEditor (c, 4, "glue compressor for the whole mix"), curve (c), meter (c), hist (c)
+    {
+        for (auto [id, label, tip] : { std::tuple { "bus_thr", "Thresh", "bc.thr" }, { "bus_ratio_v", "Ratio", "bc.ratio" }, { "bus_att", "Attack", "bc.attack" },
+                                       { "bus_rel", "Release", "bc.release" }, { "bus_makeup", "Makeup", "bc.makeup" }, { "bus_sc_hpf", "SC HPF", "bc.schpf" },
+                                       { "bus_mix", "Mix", "bc.mix" }, { "bus_detect", "Peak/RMS", "bc.detect" }, { "bus_link", "Link", "bc.link" } })
+            row.push_back (&makeKnob (*this, id, label, tip, col::orange));
+        auto& chain = ctx.proc.getChain();
+        row[0]->meterLevel = [this, &chain]
+        {
+            if (ctx.param ("bus_on") < 0.5f)
+                return noSignal();
+            const float v = chain.getBusComp().detectorLevelDb();
+            return v <= -99.0f ? noSignal() : v;
+        };
+        auto* rel = row[3];
+        rel->textOverride = [this, rel] { return ctx.param ("bus_rel_auto") >= 0.5f ? juce::String ("Auto") : rel->valueText(); };
+        rel->onUserChange = [this] { ctx.setParam ("bus_rel_auto", 0.0f); };
+        auto* mk = row[4];
+        mk->textOverride = [this, mk]
+        {
+            if (ctx.param ("bus_makeup_auto") < 0.5f)
+                return mk->valueText();
+            return "Auto " + fmtSigned (dsp::BusComp::makeupDb (bc::settingsOf (ctx)), 1);
+        };
+        mk->onUserChange = [this] { ctx.setParam ("bus_makeup_auto", 0.0f); };
+        for (auto [b, id, text, tip, w] : { std::tuple { &makeupAuto, "bus_makeup_auto", "Auto makeup", "t:Auto makeup\nRaises the output by about the average gain reduction (up to 4 dB).", 98 },
+                                            { &relAuto, "bus_rel_auto", "Auto release", "t:Auto release\nThe compressor sets the release time from the music.", 98 } })
+        {
+            juce::ignoreUnused (text);
+            b->attach (ctx.apvts, id);
+            setTip (*b, tip);
+            addRight (*b, w);
+        }
+        knee.setClickingTogglesState (false);
+        knee.onClick = [this] { ctx.setParam ("bus_knee", ctx.param ("bus_knee") >= 0.5f ? 0.0f : 1.0f); };
+        setTip (knee, "t:Knee\nSoft: the compression starts gently around the threshold (6 dB). Medium: a firmer start (3 dB).");
+        addRight (knee, 84);
+        model.attach (ctx.apvts, "bus_model");
+        setTip (model, "c:bc.model");
+        addRight (model, 110);
+        for (auto* comp : { (juce::Component*) &curve, (juce::Component*) &meter, (juce::Component*) &hist })
+            addAndMakeVisible (*comp);
+    }
+
+    int naturalHeight (int) const override { return compact ? headH + 16 + knobH + 8 + 110 + 8 : headH + 16 + knobH + 8 + 190 + 8; }
 
     void update() override
     {
         ModuleEditor::update();
-        static const float values[] = { -14.0f, -11.0f, -9.0f, -8.0f, -6.0f, -5.0f };
-        int sel = -1;
-        for (int i = 0; i < 6; ++i)
-            if (std::abs (ctx.param ("out_target") - values[i]) < 0.05f)
-                sel = i;
-        if (sel >= 0)
-            presets.setSelected (sel, false);
-        box->repaint();
-        repaint (tpArea);
+        knee.setButtonText (ctx.param ("bus_knee") >= 0.5f ? "Medium knee" : "Soft knee");
+        knee.setToggleState (ctx.param ("bus_knee") < 0.5f, juce::dontSendNotification);
+        const auto& bus = ctx.proc.getChain().getBusComp();
+        const bool on = ctx.param ("bus_on") >= 0.5f;
+        const float lv = on ? bus.detectorLevelDb() : bc::lo;
+        const float gr = on ? bus.gainReductionDb() : 0.0f;
+        curve.push (lv);
+        meter.push (gr);
+        hist.push (lv, gr);
+        curve.repaint();
+        meter.repaint();
+        hist.repaint();
     }
 
-    void layoutBody (juce::Rectangle<int> r) override
+    void layoutBody (juce::Rectangle<int> body) override
     {
-        auto b = r.removeFromTop (116);
-        box->setBounds (b);
-        auto in = b.reduced (10, 6);
-        in.removeFromTop (24);
-        auto line = in.removeFromTop (26);
-        targetLabel = line.removeFromLeft (46);
-        target.setBounds (line.removeFromLeft (92).withSizeKeepingCentre (92, 22));
-        line.removeFromLeft (10);
-        presets.setBounds (line.removeFromLeft (220).withSizeKeepingCentre (220, 24));
-        line.removeFromLeft (12);
-        auto btn = line.removeFromRight (106).withSizeKeepingCentre (106, 24);
-        reach.setBounds (btn);
-        stopBtn.setBounds (btn.withSizeKeepingCentre (60, 24).withX (btn.getRight() - 60));
-        undoBtn.setBounds (btn.withSizeKeepingCentre (60, 24).withX (btn.getRight() - 60));
-        statusArea = line.withTrimmedRight (8);
-        in.removeFromTop (6);
-        noteArea = in;
-        r.removeFromTop (8);
-        auto kr = r.removeFromTop (knobH);
-        tpArea = kr.withTrimmedLeft (layoutKnobRow (kr, row) + 12).withWidth (240);
-    }
-
-    void paint (juce::Graphics& g) override
-    {
-        ModuleEditor::paint (g);
-        g.setColour (col::text3);
-        g.setFont (font (12.5f));
-        g.drawText ("Out true peak", tpArea.withWidth (100), juce::Justification::centredLeft);
-        const auto tp = ctx.out().truePeak;
-        g.setColour (tp <= ctx.param ("lim_ceiling") ? col::ok : col::bad);
-        g.setFont (font (12.5f, true));
-        g.drawText (fmtLufs (tp) + " dBTP", tpArea.withTrimmedLeft (100), juce::Justification::centredLeft);
-    }
-
-private:
-    void paintBox (juce::Graphics& g, juce::Rectangle<int> r)
-    {
-        drawSectionBox (g, r.withPosition (0, 0));
-        auto in = r.withPosition (0, 0).reduced (10, 6);
-        auto title = in.removeFromTop (24);
-        g.setColour (col::text);
-        g.setFont (semibold (13.0f));
-        g.drawText ("Loudness target", title.removeFromLeft (124), juce::Justification::centredLeft);
-        g.setColour (col::text3);
-        g.setFont (font (12.5f));
-        g.drawText (tr ("the plugin finds the cleanest way to reach it"), title, juce::Justification::centredLeft, true);
-        const auto local = [&] (juce::Rectangle<int> a) { return a - box->getPosition(); };
-        g.drawText ("Target", local (targetLabel), juce::Justification::centredLeft);
-        juce::String text = status;
-        juce::Colour c = col::text2;
-        if (state == State::idle && text.isEmpty())
+        layoutKnobRow (body.removeFromTop (knobH), row);
+        body.removeFromTop (8);
+        auto g = body.removeFromTop (compact ? 110 : 190);
+        curve.setVisible (! compact);
+        if (! compact)
         {
-            text = tr ("Play the song, then press:");
-            c = col::text3;
+            curve.setBounds (g.removeFromLeft (std::min (260, g.getWidth() / 3)));
+            g.removeFromLeft (8);
         }
-        if (state == State::running && noSignal > 1.5)
-            text = tr ("Waiting for audio. Start playback.");
-        if (state == State::done && reached)
-            c = col::ok;
-        g.setColour (c);
-        g.setFont (font (12.5f, state == State::running));
-        g.drawText (text, local (statusArea), state == State::idle && status.isEmpty() ? juce::Justification::centredRight : juce::Justification::centredLeft, true);
-        g.setColour (col::text3);
-        g.setFont (font (12.0f));
-        g.drawFittedText (tr ("12 s of the song are recorded, then a copy of the chain tries the Inflator, Clip, Leveler, Density and Soften with the Drive that reaches the target, and keeps the mix with the least distortion and pumping. True peak stays at the Ceiling."),
-                          local (noteArea), juce::Justification::topLeft, 2);
+        meter.setBounds (g.removeFromLeft (70));
+        g.removeFromLeft (8);
+        hist.setBounds (g);
     }
 
-    enum class State
-    {
-        idle,
-        running,
-        done
-    };
-
-    // Reach target with a distortion budget (D-042): 12 s of the song are recorded on the analysis
-    // thread, then LoudnessSearch tries the loudness stages on a copy of the chain in the background
-    static constexpr const char* touched[] = { "clip_on", "infl_effect", "lim_on", "lim_drive", "lim_ceiling", "lim_clip", "lim_density", "lim_soften", "lim_leveler",
-                                               "lim_mode", "lim_adapt_gain", "lim_out_clip" };
-    void start()
-    {
-        snapshot.clear();
-        for (const auto* id : touched)
-            snapshot[id] = ctx.param (id);
-        ctx.monitoring.referenceActive = false;
-        ctx.monitoring.refPlaying = false;
-        ctx.engine.startCapture (12.0);
-        state = State::running;
-        reached = false;
-        lastCapture = 0.0;
-        noSignal = 0.0;
-        startedAt = juce::Time::getMillisecondCounterHiRes();
-        status = tr ("Recording the song");
-        showButtons();
-    }
-    void stopSearch()
-    {
-        if (search != nullptr)
-        {
-            search->signalThreadShouldExit();
-            search.reset();
-        }
-        else
-            ctx.engine.cancelCapture();
-    }
-    void finish (const juce::String& msg, bool ok)
-    {
-        state = State::done;
-        reached = ok;
-        status = msg;
-        showButtons();
-    }
-    void undo()
-    {
-        for (const auto& [id, v] : snapshot)
-            ctx.setParam (id, v);
-        snapshot.clear();
-        state = State::idle;
-        status.clear();
-        showButtons();
-        if (ctx.notify)
-            ctx.notify ("The Inflator and the Limiter are back.");
-    }
-    void showButtons()
-    {
-        reach.setVisible (state != State::running && (state == State::idle || snapshot.empty()));
-        stopBtn.setVisible (state == State::running);
-        undoBtn.setVisible (state == State::done && ! snapshot.empty());
-        box->repaint();
-    }
-    juce::String clock() const
-    {
-        const int t = juce::roundToInt ((juce::Time::getMillisecondCounterHiRes() - startedAt) / 1000.0);
-        return juce::String (t / 60) + ":" + juce::String (t % 60).paddedLeft ('0', 2);
-    }
-    void timerCallback() override
-    {
-        if (state != State::running)
-            return;
-        const auto dot = juce::String (juce::CharPointer_UTF8 (" \xc2\xb7 "));
-        if (search == nullptr)
-        {
-            const double p = ctx.engine.captureProgress();
-            noSignal = p > lastCapture ? 0.0 : noSignal + 0.1;
-            lastCapture = p;
-            status = tr ("Recording the song") + " " + juce::String (juce::roundToInt (p * 12.0)) + " / 12 s";
-            if (p >= 1.0)
-            {
-                auto rec = ctx.engine.takeCapture();
-                if (rec.getNumSamples() == 0)
-                    return;
-                const double fs = ctx.engine.getSampleRate();
-                const int length = (int) (8.0 * fs), pre = (int) fs;
-                const int win = AutoMatchStrip::loudestWindow (rec, length);
-                const int from = std::max (0, win - pre);
-                const int n = std::min (rec.getNumSamples() - from, length + (win - from));
-                juce::AudioBuffer<float> excerpt (2, n);
-                for (int c = 0; c < 2; ++c)
-                    excerpt.copyFrom (c, 0, rec, std::min (c, rec.getNumChannels() - 1), from, n);
-                automatch::ParamMap current;
-                for (auto* prm : ctx.proc.getParameters())
-                    if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (prm))
-                        current[rp->paramID] = rp->convertFrom0to1 (rp->getValue());
-                const int threads = (int) std::max (1u, std::thread::hardware_concurrency()) - 2;
-                search = std::make_unique<automatch::LoudnessSearch> (fs, current, std::move (excerpt), win - from, ctx.param ("out_target"), threads);
-                search->startThread (juce::Thread::Priority::low);
-                noSignal = 0.0;
-            }
-            return;
-        }
-        auto& sr = *search;
-        if (! sr.done.load())
-        {
-            if (! sr.isThreadRunning())
-            {
-                search.reset();
-                finish ("Stopped. Undo restores the Inflator and the Limiter.", false);
-                return;
-            }
-            const int ev = sr.evals.load(), planned = std::max (1, sr.plannedEvals.load());
-            status = tr ("Trying the loudness stages:") + " " + juce::String (std::min (100, 100 * ev / planned)) + "%";
-            return;
-        }
-        for (const auto& [id, v] : sr.result)
-            ctx.setParam (id, v);
-        const auto r = sr.result;
-        const auto v = [&r] (const char* id) { const auto it = r.find (id); return it != r.end() ? it->second : 0.0f; };
-        juce::String msg = (sr.reached ? "Reached " : "Stopped at ") + fmtMinus (sr.reachedLufs) + " LUFS in " + clock() + dot + "Inflator "
-                         + juce::String (juce::roundToInt (v ("infl_effect"))) + "%" + dot + "Clip " + juce::String (v ("lim_clip"), 1) + " dB" + dot + "Leveler "
-                         + juce::String (juce::roundToInt (v ("lim_leveler"))) + "%" + dot + "Density " + juce::String (juce::roundToInt (v ("lim_density"))) + "%";
-        if (v ("lim_soften") > 0.5f)
-            msg << dot << "Soften " << juce::roundToInt (v ("lim_soften")) << "%";
-        msg << dot << "Drive " << fmtSigned (v ("lim_drive")) << " dB";
-        if (! sr.reached)
-            msg << ". " << tr ("The target cannot be reached cleanly: this is the loudest result.");
-        const bool ok = sr.reached;
-        search.reset();
-        finish (msg, ok);
-    }
-
-    ValueField target;
-    Segmented presets { { juce::String (juce::CharPointer_UTF8 ("\xe2\x88\x92")) + "14", juce::String (juce::CharPointer_UTF8 ("\xe2\x88\x92")) + "11",
-                          juce::String (juce::CharPointer_UTF8 ("\xe2\x88\x92")) + "9", juce::String (juce::CharPointer_UTF8 ("\xe2\x88\x92")) + "8",
-                          juce::String (juce::CharPointer_UTF8 ("\xe2\x88\x92")) + "6", juce::String (juce::CharPointer_UTF8 ("\xe2\x88\x92")) + "5" } };
-    Btn reach { "Reach target" }, stopBtn { "Stop" }, undoBtn { "Undo" };
-    Dropdown dither, bits, quality;
-    Painter* box = nullptr;
     std::vector<Knob*> row;
-    juce::Rectangle<int> targetLabel, statusArea, noteArea, tpArea;
-    State state = State::idle;
-    bool reached = false;
-    juce::String status;
-    std::map<juce::String, float> snapshot;
-    double noSignal = 0.0, startedAt = 0.0, lastCapture = 0.0;
-    std::unique_ptr<automatch::LoudnessSearch> search;
+    Btn makeupAuto { "Auto makeup", true }, relAuto { "Auto release", true }, knee { "Soft knee", true };
+    Segmented model { juce::StringArray { "VCA", "Punch" } };
+    BcCurve curve;
+    BcMeter meter;
+    BcHistory hist;
 };
 
 // ---- Stereo (mockup v12) ---------------------------------------------------------------------------------
@@ -3442,7 +3579,6 @@ public:
 // ==================================================================================================
 std::unique_ptr<ModuleEditor> createModuleEditor (Context& ctx, int index)
 {
-    const auto& chain = ctx.proc.getChain();
     switch (index)
     {
         case 1: return std::make_unique<EqEditor> (ctx);
@@ -3452,11 +3588,11 @@ std::unique_ptr<ModuleEditor> createModuleEditor (Context& ctx, int index)
         case 6: return std::make_unique<StereoEditor> (ctx);
         case 7: return std::make_unique<InflatorEditor> (ctx);
         case 8: return std::make_unique<LimiterEditor> (ctx);
-        case 9: return std::make_unique<OutputEditor> (ctx);
+        case 4: return std::make_unique<BusCompEditor> (ctx);
         default: break;
     }
     std::unique_ptr<GenericEditor> e;
-    const auto magenta = col::magenta, orange = col::orange, blue = col::blue;
+    const auto orange = col::orange;
     switch (index)
     {
         case 0:
@@ -3468,40 +3604,6 @@ std::unique_ptr<ModuleEditor> createModuleEditor (Context& ctx, int index)
             e->toggle ("HPF + DC block", "hpf_on", "t:Subsonic HPF\nTurns the subsonic filter on and off. The 5 Hz DC blocker is always on.", 118);
             e->toggle (juce::String (juce::CharPointer_UTF8 ("\xc3\x98 R")), "in_pol_r", "c:in.polR", 44);
             e->toggle (juce::String (juce::CharPointer_UTF8 ("\xc3\x98 L")), "in_pol_l", "c:in.polL", 44);
-            break;
-        }
-        case 4:
-        {
-            e = std::make_unique<GenericEditor> (ctx, 4, "glue compressor for the whole mix", orange,
-                                                 std::vector<KSpec> { { "bus_thr", "Thresh", "bc.thr" }, { "bus_ratio_v", "Ratio", "bc.ratio" }, { "bus_att", "Attack", "bc.attack" },
-                                                                      { "bus_rel", "Release", "bc.release" }, { "bus_makeup", "Makeup", "bc.makeup" }, { "bus_sc_hpf", "SC HPF", "bc.schpf" },
-                                                                      { "bus_mix", "Mix", "bc.mix" }, { "bus_detect", "Peak/RMS", "bc.detect" }, { "bus_link", "Link", "bc.link" } });
-            auto* ed = e.get();
-            e->knob ("bus_thr")->meterLevel = [ed, &chain]
-            {
-                if (ed->ctx.param ("bus_on") < 0.5f)
-                    return noSignal();
-                const float v = chain.getBusComp().detectorLevelDb();
-                return v <= -99.0f ? noSignal() : v;
-            };
-            auto* rel = e->knob ("bus_rel");
-            rel->textOverride = [ed, rel] { return ed->ctx.param ("bus_rel_auto") >= 0.5f ? juce::String ("Auto") : rel->valueText(); };
-            rel->onUserChange = [ed] { ed->ctx.setParam ("bus_rel_auto", 0.0f); };
-            auto* mk = e->knob ("bus_makeup");
-            mk->textOverride = [ed, mk] { return ed->ctx.param ("bus_makeup_auto") >= 0.5f ? juce::String ("Auto") : mk->valueText(); };
-            mk->onUserChange = [ed] { ed->ctx.setParam ("bus_makeup_auto", 0.0f); };
-            e->toggle ("Auto makeup", "bus_makeup_auto", "t:Auto makeup\nRaises the output by the average gain reduction.", 98);
-            e->toggle ("Auto release", "bus_rel_auto", "t:Auto release\nThe compressor sets the release time from the music.", 98);
-            auto& knee = e->toggle ("Soft knee", nullptr, "t:Soft knee\nOn: soft knee, gentle start of compression. Off: medium knee, a firmer start.", 84);
-            knee.setClickingTogglesState (false);
-            knee.onClick = [ed] { ed->ctx.setParam ("bus_knee", ed->ctx.param ("bus_knee") >= 0.5f ? 0.0f : 1.0f); };
-            auto* kneePtr = &knee;
-            e->onUpdate = [ed, kneePtr] { kneePtr->setToggleState (ed->ctx.param ("bus_knee") < 0.5f, juce::dontSendNotification); };
-            auto& model = e->own (std::make_unique<Segmented> (juce::StringArray { "VCA", "Punch" }));
-            model.attach (ctx.apvts, "bus_model");
-            setTip (model, "c:bc.model");
-            e->addRight (model, 110);
-            e->history ([&chain] { return chain.getBusComp().gainReductionDb(); }, 6.0f, "typical: 1-2.5 dB");
             break;
         }
         default: break;

@@ -201,6 +201,16 @@ public:
         quality.addItem (2, "Normal (2x)", true, q == 1);
         quality.addItem (3, "High (4x)", true, q == 2);
         m.addSubMenu ("Quality", quality);
+        // D-050: the dither moved here from the Output card; it is the last stage of the chain
+        juce::PopupMenu dither;
+        const int d = juce::roundToInt (ctx.param ("out_dither")), bitsNow = juce::roundToInt (ctx.param ("out_bits"));
+        dither.addItem (50, "Off", true, d == 0);
+        dither.addItem (51, "TPDF", true, d == 1);
+        dither.addItem (52, "Noise-shaped", true, d == 2);
+        dither.addSeparator();
+        dither.addItem (55, "16 bit", true, bitsNow == 0);
+        dither.addItem (56, "24 bit", true, bitsNow == 1);
+        m.addSubMenu ("Dither (only for a 16-bit export)", dither);
         m.addItem (10, "Reset analysis on transport start", true, ctx.proc.resetOnPlay.load());
         // moved here from the right click of the buttons 1-6 (D-041)
         juce::PopupMenu refMatch;
@@ -219,6 +229,10 @@ public:
         {
             if (r >= 1 && r <= 3)
                 ctx.setParam ("quality", (float) (r - 1));
+            else if (r >= 50 && r <= 52)
+                ctx.setParam ("out_dither", (float) (r - 50));
+            else if (r == 55 || r == 56)
+                ctx.setParam ("out_bits", (float) (r - 55));
             else if (r >= 40 && r <= 42)
             {
                 ctx.monitoring.refMatchMode = r - 40;

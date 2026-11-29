@@ -96,6 +96,12 @@ public:
     }
 
     float getLatencyInSamples() const noexcept { return uncompensated + fractionalDelay; }
+
+    /** The buffer at the top rate, to be filled before processSamplesDown() without an up pass. */
+    juce::dsp::AudioBlock<float> topBuffer (size_t numSamplesBefore) noexcept
+    {
+        return juce::dsp::AudioBlock<float> (stages.back()->buffer).getSubBlock (0, numSamplesBefore * (size_t) factorOversampling);
+    }
     size_t getOversamplingFactor() const noexcept { return (size_t) factorOversampling; }
 
     juce::dsp::AudioBlock<float> processSamplesUp (const juce::dsp::AudioBlock<float>& input) noexcept
@@ -284,6 +290,9 @@ public:
     {
         return os[(size_t) current]->processSamplesUp (block);
     }
+
+    /** The top-rate buffer of the current factor, to fill before down() without up(). */
+    juce::dsp::AudioBlock<float> topBuffer (size_t numSamplesBefore) noexcept { return os[(size_t) current]->topBuffer (numSamplesBefore); }
 
     void down (juce::dsp::AudioBlock<float>& block) noexcept
     {

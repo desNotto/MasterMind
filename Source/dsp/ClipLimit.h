@@ -75,6 +75,9 @@ public:
         // output clipper (D-044, after the clipper stage of Elevate): the limiter lets the peaks up to
         // this many dB over the ceiling, a soft clipper at 4x shaves them back to the ceiling
         float outClipDb = 0.0f;
+        // D-050 Last Stand: gain after the limiter, followed by a final true-peak stage at the
+        // Ceiling, so the gain can never push the output over the Ceiling (was the Output Gain)
+        float lastStandDb = 0.0f;
     } settings;
 
     void prepare (const Context& ctx) override;
@@ -143,6 +146,8 @@ private:
     double processPipe (Pipe& p, double required, const Coeffs& k) const noexcept;
 
     void processCore (float* const* det, float* const* app, float* const* out, int numSamples, bool applyDrive) noexcept;
+    void processMain (float* left, float* right, int numSamples) noexcept;
+    void processLastStand (float* left, float* right, int numSamples) noexcept;
     /** Drive, the slow first stage and the spectral clipper into `driven` (D-042). */
     float preStages (const float* left, const float* right, int numSamples) noexcept;
 
@@ -164,6 +169,15 @@ private:
     int activeBands = 0;
     bool nested = false;
     std::atomic<int> latencyCache { 0 };
+
+    // D-050 Last Stand: gain, then a short true-peak stage while the gain is above 0 dB; below it a
+    // delay line of the same length replaces the stage, switching crossfades (like the tail above)
+    std::unique_ptr<Limiter> lastStage;
+    DelayLine lastBypass;
+    std::array<std::vector<float>, 2> lastProc;
+    Ramp lastGain;
+    enum class LastState { off, warming, fadeIn, on, fadeOut } lastState = LastState::off;
+    int lastCount = 0;
 
     double fs = 48000.0;
     int maxBlock = 512, lookahead = 96, maxLookahead = 480, maxHold = 2400, sampleIndex = 0;

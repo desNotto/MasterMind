@@ -5,3 +5,6 @@ the rework without a mockup ("макет не нужен"); the drawing is uncha
 the old five bands. Only the text tables changed: `KTIPS` (bc.*, new bc.makeup, mb.ratio,
 mb.attack, mb.release), `MBBAND` and `MBREC` (four bands: Sub, Low-mid, High-mid, Air).
 `tools/gen_tooltips.py` reads this file.
+
+Also (D-050): `li.last` for the Last Stand knob of the Limiter (the former Output Gain).
+Also (D-050): `am.go` for the one Auto match mode (the mode switch `am.mode` is no longer used).

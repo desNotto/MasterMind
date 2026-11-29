@@ -59,6 +59,11 @@ public:
 
     bool isModuleOn (int id) const noexcept { return slots[(size_t) id].on; }
 
+    /** D-050 solo listen: true when the last process() call has a soloed band to play; soloOut()
+        holds it, aligned with the chain output. The chain output itself stays the whole mix. */
+    bool soloActive() const noexcept { return soloOn; }
+    const juce::AudioBuffer<float>& soloOut() const noexcept { return soloBuf; }
+
     const DynamicEq& getEq() const noexcept { return eqModule; }
     const Multiband& getMultiband() const noexcept { return mbModule; }
     const LowEnd& getLowEnd() const noexcept { return lowEndModule; }
@@ -116,6 +121,9 @@ private:
     std::array<Slot, numModules> slots;
     std::array<TruePeakDetector, 2> preLimTp;
     juce::AudioBuffer<float> dry;
+    juce::AudioBuffer<float> soloBuf;
+    DelayLine soloDelay;
+    bool soloOn = false;
     double fs = 48000.0;
     int maxBlock = 512;
     bool offlineMode = false;

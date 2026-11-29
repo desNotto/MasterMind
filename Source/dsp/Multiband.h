@@ -24,6 +24,7 @@ public:
         int mode = 0; // stereo, mid/side
         bool solo = false, bypass = false;
         float trimDb = 0.0f;
+        bool autoGain = false; // D-050: the average reduction (about 1 s) is given back; Makeup adds on top
     };
 
     struct Settings
@@ -37,10 +38,18 @@ public:
     void reset() override;
     void process (float* left, float* right, int numSamples) noexcept override;
     int latency() const noexcept override { return settings.linearPhase ? firLength / 2 : 0; }
+    bool soloTap (const float*& left, const float*& right) const noexcept override
+    {
+        left = tap.getReadPointer (0);
+        right = tap.getReadPointer (1);
+        return tapActive;
+    }
 
     float gainReductionDb (int band) const noexcept { return grMeters[(size_t) band].get(); }
     /** Highest detector level of the last block in dB (the level the threshold acts on); -100 when bypassed. */
     float bandLevelDb (int band) const noexcept { return levelMeters[(size_t) band].get(); }
+    /** The auto gain of a band in dB (>= 0; 0 when Auto Gain is off). */
+    float autoGainDb (int band) const noexcept { return autoMeters[(size_t) band].get(); }
 
     /** Builds linear-phase crossover kernels (allocates; worker thread only). */
     void buildLinearPhase (const Settings& snapshot);
@@ -71,10 +80,12 @@ private:
         Ramp makeup, trim, mix;
     };
     std::array<BandDyn, numBands> dyn;
-    std::array<Meter, numBands> grMeters, levelMeters;
+    std::array<Meter, numBands> grMeters, levelMeters, autoMeters;
 
     juce::AudioBuffer<float> bandBuf; // [ch * numBands + band]
     juce::AudioBuffer<float> scratch;
+    juce::AudioBuffer<float> tap; // D-050: the soloed bands of the last block
+    bool tapActive = false;
     std::array<juce::dsp::Convolution, 2 * numXo> conv; // [ch * numXo + k] low-pass k
     DelayLine linDelay;
 };

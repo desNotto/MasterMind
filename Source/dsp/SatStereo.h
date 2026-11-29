@@ -31,7 +31,17 @@ public:
     void process (float* left, float* right, int numSamples) noexcept override;
     int latency() const noexcept override { return os.latency(); }
 
-    void setHighQuality (bool high) noexcept { os.setUseHigh (high); }
+    void setHighQuality (bool high) noexcept
+    {
+        os.setUseHigh (high);
+        osTap.setUseHigh (high);
+    }
+    bool soloTap (const float*& left, const float*& right) const noexcept override
+    {
+        left = tap.getReadPointer (0);
+        right = tap.getReadPointer (1);
+        return tapActive;
+    }
 
     static double shape (int type, double x, double bias) noexcept;
     /** D-049: the part of shape() that depends only on the bias (it is subtracted so that 0 stays 0);
@@ -48,6 +58,11 @@ private:
     double fs = 48000.0;
     int maxBlock = 512;
     DualOversampler os;
+    // D-050 solo listen: the soloed bands at the top rate, brought down by a second oversampler
+    DualOversampler osTap;
+    juce::AudioBuffer<float> tap;
+    std::array<Biquad, 2> tapDc;
+    bool tapActive = false;
     double lastRate = 0.0;
     // D-049: both channels side by side (bit-exact with one filter set per channel)
     std::array<StereoLinkwitzRiley, numBands - 1> split;
@@ -56,7 +71,7 @@ private:
     std::array<Biquad, 2> dc;
     struct BandRamp
     {
-        Ramp drive, mix, out, bias, level; // level: solo/mute gain, ramped (no clicks)
+        Ramp drive, mix, out, bias, level, solo; // level: mute gain, solo: solo-listen gain, ramped (no clicks)
     };
     std::array<BandRamp, numBands> ramps;
     std::array<Meter, numBands> peakMeters;

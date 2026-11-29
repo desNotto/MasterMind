@@ -47,12 +47,18 @@ void Saturation::prepare (const Context& ctx)
     fs = ctx.sampleRate;
     maxBlock = ctx.maxBlock;
     os.prepare (1, 2, maxBlock); // 2x normal, 4x high
+    osTap.prepare (1, 2, maxBlock);
+    tap.setSize (2, maxBlock, false, true, false);
     reset();
 }
 
 void Saturation::reset()
 {
     os.reset();
+    osTap.reset();
+    tapActive = false;
+    for (auto& d : tapDc)
+        d.reset();
     lastRate = 0.0;
     for (auto& x : split)
         x.reset();
@@ -71,7 +77,8 @@ void Saturation::reset()
         ramps[(size_t) b].mix.reset (s.mix);
         ramps[(size_t) b].out.reset (dbToGain (s.outDb));
         ramps[(size_t) b].bias.reset (s.bias);
-        ramps[(size_t) b].level.reset ((s.mute || (anySolo && ! s.solo)) ? 0.0 : 1.0);
+        ramps[(size_t) b].level.reset (s.mute ? 0.0 : 1.0);
+        ramps[(size_t) b].solo.reset ((s.mute || ! s.solo) ? 0.0 : 1.0);
     }
 }
 
@@ -83,6 +90,8 @@ void Saturation::updateSplit (double rate) noexcept
         for (int j = k + 1; j < numBands - 1; ++j)
             split[(size_t) j].makeAllpass (ap[(size_t) k][(size_t) j]);
     for (auto& d : dc)
+        d.setCoeffs (Coeffs::highpass1 (rate, 5.0));
+    for (auto& d : tapDc)
         d.setCoeffs (Coeffs::highpass1 (rate, 5.0));
     lastRate = rate;
 }
@@ -109,9 +118,29 @@ void Saturation::process (float* left, float* right, int numSamples) noexcept
         ramps[(size_t) b].mix.setTarget (s.mix, n);
         ramps[(size_t) b].out.setTarget (dbToGain (s.outDb), n);
         ramps[(size_t) b].bias.setTarget (s.bias * 0.5, n);
-        ramps[(size_t) b].level.setTarget ((s.mute || (anySolo && ! s.solo)) ? 0.0 : 1.0, n);
+        // D-050: solo does not change the output (the analysis hears the mix); it feeds the solo tap
+        ramps[(size_t) b].level.setTarget (s.mute ? 0.0 : 1.0, n);
+        ramps[(size_t) b].solo.setTarget ((s.mute || ! s.solo) ? 0.0 : 1.0, n);
     }
 
+    // D-050 solo listen: the soloed bands are summed into the top-rate buffer of the tap oversampler
+    float* tapUp[2] = { nullptr, nullptr };
+    float** tapUpPtr = nullptr;
+    const bool wantTap = anySolo && numSamples <= tap.getNumSamples();
+    if (wantTap && ! tapActive)
+    {
+        osTap.reset();
+        for (auto& d : tapDc)
+            d.reset();
+    }
+    juce::dsp::AudioBlock<float> tapTop;
+    if (wantTap)
+    {
+        tapTop = osTap.topBuffer ((size_t) numSamples);
+        tapUp[0] = tapTop.getChannelPointer (0);
+        tapUp[1] = tapTop.getChannelPointer (1);
+        tapUpPtr = tapUp;
+    }
     // D-049: the bias offset of each band is computed once per sample for both channels, and only
     // when the bias or the type changed (bit-exact with shape())
     std::array<double, numBands> offset {}, offsetBias {};
@@ -119,7 +148,7 @@ void Saturation::process (float* left, float* right, int numSamples) noexcept
     offsetType.fill (-1);
     for (int i = 0; i < n; ++i)
     {
-        std::array<double, numBands> drive {}, mixv {}, out {}, bias {}, level {};
+        std::array<double, numBands> drive {}, mixv {}, out {}, bias {}, level {}, soloLv {};
         for (int b = 0; b < numBands; ++b)
         {
             drive[(size_t) b] = ramps[(size_t) b].drive.next();
@@ -127,6 +156,7 @@ void Saturation::process (float* left, float* right, int numSamples) noexcept
             out[(size_t) b] = ramps[(size_t) b].out.next();
             bias[(size_t) b] = ramps[(size_t) b].bias.next();
             level[(size_t) b] = ramps[(size_t) b].level.next();
+            soloLv[(size_t) b] = ramps[(size_t) b].solo.next();
             const int type = settings.bands[(size_t) b].type;
             if (type != offsetType[(size_t) b] || bias[(size_t) b] != offsetBias[(size_t) b])
             {
@@ -183,7 +213,7 @@ void Saturation::process (float* left, float* right, int numSamples) noexcept
         {
             float* d = upBlock.getChannelPointer ((size_t) c);
             const auto& bands = bandsLR[(size_t) c];
-            double sum = 0.0;
+            double sum = 0.0, soloSum = 0.0;
             for (int b = 0; b < numBands; ++b)
             {
                 const int type = settings.bands[(size_t) b].type;
@@ -191,12 +221,24 @@ void Saturation::process (float* left, float* right, int numSamples) noexcept
                 peaks[(size_t) b] = std::max (peaks[(size_t) b], std::abs (x));
                 // drive into the shaper, then divide by the drive so the level stays comparable
                 const double wet = shapeWith (type, x * drive[(size_t) b], bias[(size_t) b], offset[(size_t) b]) / drive[(size_t) b];
-                sum += (x + mixv[(size_t) b] * (wet - x)) * out[(size_t) b] * level[(size_t) b];
+                const double y = (x + mixv[(size_t) b] * (wet - x)) * out[(size_t) b];
+                sum += y * level[(size_t) b];
+                if (tapUpPtr != nullptr)
+                    soloSum += y * soloLv[(size_t) b];
             }
             d[i] = (float) dc[(size_t) c].process (sum);
+            if (tapUpPtr != nullptr)
+                tapUp[c][i] = (float) tapDc[(size_t) c].process (soloSum);
         }
     }
     os.down (block);
+    if (wantTap)
+    {
+        float* tch[2] = { tap.getWritePointer (0), tap.getWritePointer (1) };
+        juce::dsp::AudioBlock<float> tapBlock (tch, 2, (size_t) numSamples);
+        osTap.down (tapBlock);
+    }
+    tapActive = wantTap;
     for (int b = 0; b < numBands; ++b)
         peakMeters[(size_t) b].set ((float) peaks[(size_t) b]);
 }

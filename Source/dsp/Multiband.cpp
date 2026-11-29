@@ -26,6 +26,7 @@ void Multiband::prepare (const Context& ctx)
     firLength = firLengthFor (fs);
     bandBuf.setSize (2 * numBands, maxBlock, false, true, false);
     scratch.setSize (3, maxBlock, false, true, false);
+    tap.setSize (2, maxBlock, false, true, false);
     const juce::dsp::ProcessSpec spec { fs, (juce::uint32) maxBlock, 1 };
     for (auto& c : conv)
         c.prepare (spec);
@@ -134,7 +135,11 @@ void Multiband::process (float* left, float* right, int numSamples) noexcept
         auto& d = dyn[(size_t) b];
         for (auto& sm : d.smooth)
             sm.setTimes (s.attackMs, s.releaseMs, s.releaseAuto);
-        d.makeup.setTarget (dbToGain (s.makeupDb), 1200);
+        // D-050: auto gain gives back the average reduction of the band (both channels), Makeup
+        // adds or removes level on top
+        const double autoDb = s.autoGain && ! s.bypass ? std::max (0.0, -0.5 * (d.smooth[0].average() + d.smooth[1].average())) : 0.0;
+        autoMeters[(size_t) b].set ((float) autoDb);
+        d.makeup.setTarget (dbToGain (s.makeupDb + autoDb), 1200);
         d.trim.setTarget (dbToGain (s.trimDb), 1200);
         d.mix.setTarget (s.mix, 1200);
     }
@@ -186,19 +191,31 @@ void Multiband::process (float* left, float* right, int numSamples) noexcept
         bool anySolo = false;
         for (const auto& b : settings.bands)
             anySolo = anySolo || b.solo;
+        // D-050: the output is always the sum of all bands; the soloed bands go to the solo tap
+        const bool tapOk = anySolo && start + len <= tap.getNumSamples();
         for (int i = 0; i < len; ++i)
         {
-            double sl = 0.0, sr = 0.0;
+            double sl = 0.0, sr = 0.0, tl = 0.0, tr = 0.0;
             for (int b = 0; b < numBands; ++b)
             {
-                if (anySolo && ! settings.bands[(size_t) b].solo)
-                    continue;
-                sl += bandBuf.getSample (b, i);
-                sr += bandBuf.getSample (numBands + b, i);
+                const double xl = bandBuf.getSample (b, i), xr = bandBuf.getSample (numBands + b, i);
+                sl += xl;
+                sr += xr;
+                if (settings.bands[(size_t) b].solo)
+                {
+                    tl += xl;
+                    tr += xr;
+                }
             }
             l[i] = (float) sl;
             r[i] = (float) sr;
+            if (tapOk)
+            {
+                tap.setSample (0, start + i, (float) tl);
+                tap.setSample (1, start + i, (float) tr);
+            }
         }
+        tapActive = tapOk;
     }
 }
 

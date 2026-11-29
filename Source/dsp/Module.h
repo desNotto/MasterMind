@@ -1,5 +1,7 @@
 #pragma once
 
+#include <juce_core/juce_core.h>
+
 #include "dsp/Dynamics.h"
 #include "dsp/Filters.h"
 
@@ -25,6 +27,15 @@ public:
 
     /** Processing latency in samples for the current structural settings. */
     virtual int latency() const noexcept { return 0; }
+
+    /** D-050 solo listen: while a band is soloed, the module output stays the whole signal (so the
+        analysis and the later modules hear the mix) and the soloed band of the last block is here,
+        aligned with the module output. The chain plays it instead of its output. */
+    virtual bool soloTap (const float*& left, const float*& right) const noexcept
+    {
+        juce::ignoreUnused (left, right);
+        return false;
+    }
 };
 
 /** Sub-block length for coefficient updates of smoothly changing filters. */

@@ -9,6 +9,7 @@
 #include "analysis/TapAnalyzer.h"
 #include "dsp/Oversampler.h"
 #include "dsp/SatStereo.h"
+#include "dsp/TruePeak.h"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -330,4 +331,102 @@ TEST_CASE ("Saturation shape with a cached offset is bit-exact with the D-047 fo
             for (double x = -4.0; x <= 4.0; x += 0.0137)
                 same = same && mm::dsp::Saturation::shape (type, x, bias) == old (type, x, bias);
     CHECK (same);
+}
+
+TEST_CASE ("Last Stand: a gain after the limiter never lifts the true peak over the Ceiling (D-050)", "[dsp][limiter]")
+{
+    const double fs = 48000.0;
+    for (float lastStand : { 0.0f, 3.0f, 6.0f, 12.0f })
+    {
+        Host h;
+        for (auto* id : { "in_on", "eq_on", "mb_on", "lem_on", "bus_on", "sat_on", "st_on", "clip_on" })
+            h.set (id, 0.0f);
+        h.set ("lim_on", 1.0f);
+        h.set ("lim_drive", 6.0f);
+        h.set ("lim_ceiling", -1.0f);
+        h.set ("out_gain", lastStand);
+        auto out = metalMix (fs, 6.0);
+        h.chain.prepare (fs, 512, false);
+        mmtest::runChain (h, out, 512);
+        mm::dsp::TruePeakDetector tp[2];
+        float peak = 0.0f;
+        for (int i = (int) fs; i < out.getNumSamples(); ++i) // after the stage has faded in
+            for (int c = 0; c < 2; ++c)
+                peak = std::max (peak, tp[c].process (out.getSample (c, i)));
+        const double peakDb = 20.0 * std::log10 (peak);
+        std::printf ("Last Stand %+.0f dB: true peak %.2f dBTP\n", lastStand, peakDb);
+        CHECK (peakDb <= -1.0 + 0.1);
+    }
+}
+
+TEST_CASE ("Multiband Auto Gain gives a band back its average reduction (D-050)", "[dsp][multiband]")
+{
+    const double fs = 48000.0;
+    double level[2] {};
+    for (int autoGain = 0; autoGain < 2; ++autoGain)
+    {
+        Host h;
+        for (auto* id : { "in_on", "eq_on", "lem_on", "bus_on", "sat_on", "st_on", "clip_on", "lim_on" })
+            h.set (id, 0.0f);
+        h.set ("mb_on", 1.0f);
+        for (int b = 1; b <= mm::params::mbBands; ++b)
+            h.set (mm::params::mb (b, "thr"), 0.0f);
+        h.set (mm::params::mb (3, "thr"), -30.0f);
+        h.set (mm::params::mb (3, "auto_gain"), (float) autoGain);
+        juce::AudioBuffer<float> x (2, (int) (fs * 6.0));
+        for (int i = 0; i < x.getNumSamples(); ++i)
+            for (int c = 0; c < 2; ++c)
+                x.setSample (c, i, (float) (0.5 * std::sin (twoPiD * 1000.0 * i / fs)));
+        h.chain.prepare (fs, 512, false);
+        mmtest::runChain (h, x, 512);
+        double sum = 0.0;
+        const int from = (int) (fs * 4.0);
+        for (int i = from; i < x.getNumSamples(); ++i)
+            sum += (double) x.getSample (0, i) * x.getSample (0, i);
+        level[autoGain] = 10.0 * std::log10 (sum / (x.getNumSamples() - from)) - 10.0 * std::log10 (0.125); // vs the input RMS
+    }
+    std::printf ("band level change: %.2f dB without auto gain, %.2f dB with\n", level[0], level[1]);
+    CHECK (level[0] < -3.0);
+    CHECK (std::abs (level[1]) < 1.0);
+}
+
+TEST_CASE ("Solo in Multiband and Saturation is heard but the chain output (the analysis) stays the mix (D-050)", "[dsp][solo]")
+{
+    const double fs = 48000.0;
+    const auto mix = metalMix (fs, 3.0);
+    for (const char* soloId : { "mb_b1_solo", "sat_b4_solo" })
+    {
+        juce::AudioBuffer<float> outs[2];
+        double soloEnergy = 0.0, soloLow = 0.0;
+        for (int withSolo = 0; withSolo < 2; ++withSolo)
+        {
+            Host h;
+            typicalSettings (h);
+            h.set ("mb_on", 1.0f);
+            h.set ("sat_on", 1.0f);
+            h.set (soloId, (float) withSolo);
+            auto out = mix;
+            h.chain.prepare (fs, 512, false);
+            for (int s = 0; s < out.getNumSamples(); s += 512)
+            {
+                const int n = std::min (512, out.getNumSamples() - s);
+                float* ch[2] = { out.getWritePointer (0) + s, out.getWritePointer (1) + s };
+                juce::AudioBuffer<float> view (ch, 2, n);
+                h.chain.process (view);
+                CHECK (h.chain.soloActive() == (withSolo == 1));
+                if (withSolo == 1)
+                    for (int i = 0; i < n; ++i)
+                        soloEnergy += (double) h.chain.soloOut().getSample (0, i) * h.chain.soloOut().getSample (0, i);
+            }
+            outs[withSolo] = out;
+            juce::ignoreUnused (soloLow);
+        }
+        bool same = true;
+        for (int c = 0; c < 2; ++c)
+            for (int i = 0; i < mix.getNumSamples(); ++i)
+                same = same && outs[0].getSample (c, i) == outs[1].getSample (c, i);
+        INFO (soloId);
+        CHECK (same);              // the chain output (what the analysis hears) does not change
+        CHECK (soloEnergy > 1.0); // the solo signal is there
+    }
 }

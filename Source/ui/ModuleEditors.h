@@ -14,7 +14,8 @@ struct ModuleInfo
     const char* name;
     const char* onParam;
 };
-const std::array<ModuleInfo, 10>& moduleList();
+inline constexpr int numModuleCards = 9; // D-050: Input ... Limiter (no Output card)
+const std::array<ModuleInfo, numModuleCards>& moduleList();
 
 /** Module bar (mockup v5): ten tiles with an on/off LED, a status line and a gain reduction bar.
     A click on a tile selects the module shown in the editor below. */

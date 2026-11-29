@@ -7,10 +7,17 @@
 
 namespace mm::ui
 {
-/** Auto match strip at the top of the Eyes tab (mockup v18, D-040). Three modes: Fast (formulas),
-    Hybrid (formulas, then a short search) and Precise (a long search). Every mode records about 12 s
-    of the playing song, then works on a private copy of the chain in the background; the song may
-    stop after the recording. Undo restores every parameter. */
+/** Auto match strip at the top of the Eyes tab (mockup v18, D-040; one mode since D-050). It records
+    about 12 s of the playing song, then searches on private copies of the chain in the background
+    and verifies the result against the current settings; the song may stop after the recording.
+    Undo restores every parameter. */
+class MatchButton final : public juce::Button
+{
+public:
+    MatchButton() : juce::Button ("Auto match") { setMouseCursor (juce::MouseCursor::PointingHandCursor); }
+    void paintButton (juce::Graphics& g, bool over, bool down) override;
+};
+
 class AutoMatchStrip final : public juce::Component, private juce::Timer
 {
 public:
@@ -44,17 +51,15 @@ private:
     juce::String referenceText() const;
     double referenceLufs() const;
     automatch::Target buildTarget() const;
-    automatch::Mode mode() const { return (automatch::Mode) modeSel.getSelected(); }
     int chip() const; // the running chip, -1 when idle
     double progress();
     juce::String clockText (double seconds) const;
 
     Context& ctx;
-    Btn go { "Auto match" }, undoBtn { "Undo" }, stopBtn { "Stop" };
-    Segmented modeSel { { "Fast", "Hybrid", "Precise" } };
+    MatchButton go;
+    Btn undoBtn { "Undo" }, stopBtn { "Stop" };
     Phase phase = Phase::idle;
     std::unique_ptr<automatch::Matcher> matcher;
-    automatch::Mode runMode = automatch::Mode::hybrid;
     double startedAt = 0.0, runStartedAt = 0.0, shownProgress = 0.0, lastCapture = 0.0, captureStill = 0.0;
     bool failed = false;
     juce::String status;

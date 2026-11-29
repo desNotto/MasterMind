@@ -30,7 +30,7 @@ struct ParamPtrsImpl
     std::array<EqBand, 10> eqb {};
     A mbType;
     std::array<A, Multiband::numXo> mbXo {};
-    struct MbBand { A thr, ratio, att, rel, relAuto, knee, makeup, mix, link, mode, solo, bypass, trim; };
+    struct MbBand { A thr, ratio, att, rel, relAuto, knee, makeup, mix, link, mode, solo, bypass, trim, autoGain; };
     std::array<MbBand, Multiband::numBands> mbb {};
     A monoOn, monoFreq, monoSlope, monoAmount, rotOn, rotFreq, rotAngle, trOn, trAmount, trMix;
     A busModel, busThr, busRatio, busAtt, busRel, busRelAuto, busKnee, busSc, busMix, busDetect, busLink, busMakeup, busMakeupDb;
@@ -98,6 +98,7 @@ ParamPtrsImpl resolve (const params::Raw& r)
         m.solo = r.get (mb (b, "solo"));
         m.bypass = r.get (mb (b, "bypass"));
         m.trim = r.get (mb (b, "trim"));
+        m.autoGain = r.get (mb (b, "auto_gain"));
     }
     p.monoOn = r.get ("lem_mono_on");
     p.monoFreq = r.get ("lem_mono_freq");
@@ -220,6 +221,7 @@ Multiband::Settings mbFrom (const ParamPtrsImpl& p)
         d.solo = bv (m.solo);
         d.bypass = bv (m.bypass);
         d.trimDb = v (m.trim);
+        d.autoGain = bv (m.autoGain);
     }
     return s;
 }
@@ -257,7 +259,8 @@ MasterChain::MasterChain (juce::AudioProcessorValueTreeState& state) : apvts (st
     for (int i = 0; i < numModules; ++i)
     {
         slots[(size_t) i].module = mods[i];
-        slots[(size_t) i].onParam = raw.get (onIds[i]);
+        // D-050: the Output stage (dither only) has no card any more and is always on
+        slots[(size_t) i].onParam = i == output ? nullptr : raw.get (onIds[i]);
     }
     ptrs = std::make_unique<ParamPtrs>();
     static_cast<ParamPtrsImpl&> (*ptrs) = resolve (raw);
@@ -371,9 +374,10 @@ void MasterChain::readSettings() noexcept
     li.soften = v (q.limSoft) * 0.01f;
     li.density = v (q.limDens) * 0.01f;
     li.outClipDb = v (q.limOutClip);
+    li.lastStandDb = v (q.outGain); // D-050: the Output Gain is the Last Stand of the Limiter
 
     auto& out = outputModule.settings;
-    out.gainDb = v (q.outGain);
+    out.gainDb = 0.0f;
     out.dither = iv (q.outDither);
     out.bits = iv (q.outBits);
 
@@ -391,9 +395,12 @@ void MasterChain::prepare (double sampleRate, int maxBlockSize, bool offline)
     offlineMode = offline;
     fadeStep = 1.0 / (0.02 * fs);
     dry.setSize (2, maxBlock, false, true, false);
+    soloBuf.setSize (2, maxBlock, false, true, false);
+    soloDelay.prepare (2, (int) (0.5 * fs) + 1);
+    soloOn = false;
 
     for (auto& s : slots)
-        s.on = s.onParam->load() >= 0.5f;
+        s.on = s.onParam == nullptr || s.onParam->load() >= 0.5f;
     readSettings();
 
     const Context ctx { fs, maxBlock };
@@ -414,6 +421,8 @@ void MasterChain::reset()
         s.module->reset();
         s.bypass.reset();
     }
+    soloDelay.reset();
+    soloOn = false;
 }
 
 int MasterChain::latencySamples() const noexcept
@@ -472,11 +481,13 @@ bool MasterChain::process (juce::AudioBuffer<float>& buffer) noexcept
     float* l = buffer.getWritePointer (0);
     float* r = buffer.getNumChannels() > 1 ? buffer.getWritePointer (1) : buffer.getWritePointer (0);
 
+    int soloFrom = -1;
     for (int start = 0; start < total; start += maxBlock)
     {
         const int n = std::min (maxBlock, total - start);
         float* bl = l + start;
         float* br = r + start;
+        soloFrom = -1;
 
         for (size_t si = 0; si < slots.size(); ++si)
         {
@@ -492,7 +503,7 @@ bool MasterChain::process (juce::AudioBuffer<float>& buffer) noexcept
                 preLimiterSampleOvers.fetch_add (sampleOvers, std::memory_order_relaxed);
                 preLimiterTpOvers.fetch_add (tpOvers, std::memory_order_relaxed);
             }
-            const bool want = s.onParam->load (std::memory_order_relaxed) >= 0.5f;
+            const bool want = s.onParam == nullptr || s.onParam->load (std::memory_order_relaxed) >= 0.5f;
             if (want && ! s.on && s.fade <= 0.0)
                 s.module->reset(); // start clean, fade in from the delayed dry signal
             s.on = want;
@@ -513,6 +524,17 @@ bool MasterChain::process (juce::AudioBuffer<float>& buffer) noexcept
             s.bypass.process (d, 2, n);
 
             s.module->process (bl, br, n);
+            // D-050: a module with a soloed band hands the solo signal over; the last one wins
+            if (const float* tl = nullptr; total <= maxBlock)
+            {
+                const float* tr = nullptr;
+                if (s.module->soloTap (tl, tr))
+                {
+                    std::copy (tl, tl + n, soloBuf.getWritePointer (0));
+                    std::copy (tr, tr + n, soloBuf.getWritePointer (1));
+                    soloFrom = (int) si;
+                }
+            }
 
             if (fading)
             {
@@ -527,6 +549,21 @@ bool MasterChain::process (juce::AudioBuffer<float>& buffer) noexcept
             }
         }
     }
+
+    // the solo signal is delayed by the latency of the modules after its source, so it lines up
+    // with the chain output
+    if (soloFrom >= 0)
+    {
+        int later = 0;
+        for (size_t si = (size_t) soloFrom + 1; si < slots.size(); ++si)
+            later += slots[si].module->latency();
+        if (! soloOn)
+            soloDelay.reset();
+        soloDelay.setDelay (std::min (later, (int) (0.5 * fs)));
+        float* io[2] = { soloBuf.getWritePointer (0), soloBuf.getWritePointer (1) };
+        soloDelay.process (io, 2, total);
+    }
+    soloOn = soloFrom >= 0;
 
     return true;
 }

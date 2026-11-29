@@ -83,6 +83,8 @@ public:
     }
 
     double value() const noexcept { return state; }
+    /** The reduction averaged over about 1 s (dB, <= 0). */
+    double average() const noexcept { return avg; }
 
 private:
     double fs = 48000.0, att = 0.0, rel = 0.0, relMs = 100.0, state = 0.0, avg = 0.0, avgCoeff = 0.0;

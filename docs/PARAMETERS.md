@@ -279,8 +279,8 @@ Generated from `Source/state/Parameters.cpp`. The IDs are frozen since M1 (spec 
 | `lim_ceiling` | Limiter Ceiling | −3.0 dBTP to 0.0 dBTP | −1.0 dBTP | yes |
 | `lim_link` | Limiter Stereo Link | 0% to 100% | 100% | yes |
 | `lim_transient` | Limiter Transients | 0% to 100% | 0% | yes |
-| `out_on` | Output On | Off / On | On | yes |
-| `out_gain` | Output Gain | −12.0 dB to 12.0 dB | 0.0 dB | yes |
+| `out_on` | Output On (unused) | Off / On | On | yes |
+| `out_gain` | Limiter Last Stand | −12.0 dB to 12.0 dB | 0.0 dB | yes |
 | `out_dither` | Dither | Off, TPDF, Noise-shaped | Off | yes |
 | `out_bits` | Dither Bits | 16 bit, 24 bit | 24 bit | yes |
 | `sat_b1_solo` | Saturation Sub Solo | Off / On | Off | yes |
@@ -290,7 +290,7 @@ Generated from `Source/state/Parameters.cpp`. The IDs are frozen since M1 (spec 
 | `sat_b3_solo` | Saturation Low-mid Solo | Off / On | Off | yes |
 | `sat_b3_mute` | Saturation Low-mid Mute | Off / On | Off | yes |
 | `clip_drive` | Clipper Drive | 0.0 dB to 24.0 dB | 0.0 dB | yes |
-| `out_target` | Output Target Loudness | −30.0 LUFS to −3.0 LUFS | −9.0 LUFS | no |
+| `out_target` | Output Target Loudness (unused) | −30.0 LUFS to −3.0 LUFS | −9.0 LUFS | no |
 | `infl_input` | Inflator Input | −6.0 dB to 12.0 dB | 0.0 dB | yes |
 | `infl_effect` | Inflator Effect | 0% to 100% | 30% | yes |
 | `infl_curve` | Inflator Curve | -50.0 to 50.0 | 0.00 | yes |
@@ -329,3 +329,7 @@ Generated from `Source/state/Parameters.cpp`. The IDs are frozen since M1 (spec 
 | `sat_b6_mute` | Saturation Air Mute | Off / On | Off | yes |
 | `bus_ratio_v` | Bus Comp Ratio | 1.2:1 to 4.0:1 | 2.0:1 | yes |
 | `bus_makeup` | Bus Comp Makeup | 0.0 dB to 4.0 dB | 0.0 dB | yes |
+| `mb_b1_auto_gain` | MB 1 Auto Gain | Off / On | Off | yes |
+| `mb_b2_auto_gain` | MB 2 Auto Gain | Off / On | Off | yes |
+| `mb_b3_auto_gain` | MB 3 Auto Gain | Off / On | Off | yes |
+| `mb_b4_auto_gain` | MB 4 Auto Gain | Off / On | Off | yes |

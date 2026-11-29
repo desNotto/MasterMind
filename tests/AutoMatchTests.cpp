@@ -58,6 +58,7 @@ automatch::Target targetFrom (const juce::AudioBuffer<float>& ref, double fs)
     t.harshness = a.harshnessDb();
     t.hasHarshness = true;
     t.ceiling = -1.0;
+    t.spectrum = reference::normalisedSpectrum (a); // one reference: the +-1.5 dB corridor
     return t;
 }
 
@@ -97,9 +98,11 @@ struct Run
     double startCost, endCost, lufs, targetLufs, seconds;
     int evals;
     automatch::ParamMap result;
+    double userCost = 0.0, finalCost = 0.0;
+    bool keptCurrent = false;
 };
 
-Run runMode (automatch::Mode mode, double seconds, bool thinMix = false)
+Run runMatch (double seconds, bool thinMix = false, int generations = 6, const automatch::ParamMap* userOverride = nullptr, automatch::Matcher** keep = nullptr)
 {
     const double fs = 48000.0;
     // default: a dark, quieter, very dynamic mix against a brighter, louder, denser reference;
@@ -107,14 +110,15 @@ Run runMode (automatch::Mode mode, double seconds, bool thinMix = false)
     const auto mix = thinMix ? makeSignal (fs, seconds, 0.35f, 1.0f, 0.3f, 0.5f, 7u) : makeSignal (fs, seconds, 1.6f, 0.5f, 0.2f, 0.8f, 7u);
     const auto ref = thinMix ? makeSignal (fs, seconds, 2.2f, 0.8f, 0.5f, 0.5f, 99u) : makeSignal (fs, seconds, 1.0f, 1.0f, 0.5f, 0.4f, 99u);
     const auto target = targetFrom (ref, fs);
-    const auto current = defaults();
+    const auto current = userOverride != nullptr ? *userOverride : defaults();
     analysis::TapAnalyzer in;
     in.setLightweight (true);
     in.prepare (fs, 13);
     in.process (mix.getReadPointer (0), mix.getReadPointer (1), mix.getNumSamples());
     const auto fixed = automatch::fixedSetup (current, in.loudness().integrated());
     const auto t0 = std::chrono::steady_clock::now();
-    automatch::Matcher m (mode, fs, current, fixed, mix, (int) (0.5 * fs), target, 8);
+    automatch::Matcher m (fs, current, fixed, mix, (int) (0.5 * fs), target, 8, generations);
+    juce::ignoreUnused (keep);
     m.startThread();
     while (! m.done.load() && m.isThreadRunning())
         juce::Thread::sleep (20);
@@ -123,25 +127,44 @@ Run runMode (automatch::Mode mode, double seconds, bool thinMix = false)
     REQUIRE (m.done.load());
     juce::String knobs;
     for (const auto& d : automatch::dims())
-        knobs << d.id << "=" << m.result[d.id] << " ";
+        if (const auto it = m.result.find (d.id); it != m.result.end())
+            knobs << d.id << "=" << it->second << " ";
     UNSCOPED_INFO ("knobs " << knobs << " neutral lufs " << m.neutralFeatures.lufs << " tp " << m.finalFeatures.truePeak);
-    return { m.startCost.load(), m.bestCost.load(), m.finalFeatures.lufs, target.lufs, sec, m.evals.load(), m.result };
+    return { m.startCost.load(), m.bestCost.load(), m.finalFeatures.lufs, target.lufs, sec, m.evals.load(), m.result, m.userCost, m.finalCost, m.keptCurrent };
 }
 } // namespace
 
-TEST_CASE ("Auto match Fast moves the mix towards the reference", "[automatch]")
+TEST_CASE ("Auto match moves the mix towards the reference and verifies it (D-050)", "[automatch]")
 {
-    const auto r = runMode (automatch::Mode::fast, 4.5);
+    const auto r = runMatch (4.5);
     INFO ("start " << r.startCost << " end " << r.endCost << " lufs " << r.lufs << " target " << r.targetLufs << " time " << r.seconds << " s, " << r.evals << " passes");
     CHECK (r.endCost < 0.5 * r.startCost);
     CHECK (std::abs (r.lufs - r.targetLufs) < 1.0);
+    CHECK (! r.keptCurrent);
+    CHECK (r.finalCost < 0.9 * r.userCost);
+}
+
+TEST_CASE ("Auto match keeps settings that are already the match (D-050)", "[automatch]")
+{
+    // a first match, then a second one that starts from its result: nothing clearly better exists,
+    // so the verification keeps the current settings (or changes them only a little)
+    const auto first = runMatch (4.5);
+    REQUIRE (! first.result.empty());
+    auto user = defaults();
+    for (const auto& [id, v] : first.result)
+        user[id] = v;
+    const auto second = runMatch (4.5, false, 3, &user);
+    INFO ("user cost " << second.userCost << " final " << second.finalCost);
+    CHECK ((second.keptCurrent || second.finalCost <= second.userCost));
+    if (second.keptCurrent)
+        CHECK (second.result.empty());
 }
 
 TEST_CASE ("Auto match lifts a thin low end gently", "[automatch]")
 {
     // the reference has far more low end: the EQ may lift Sub and Bass by 3 dB at most, the rest
     // comes from harmonics, the low bands stay static and the low end is cleaned (D-041, D-043)
-    auto r = runMode (automatch::Mode::fast, 4.5, true);
+    auto r = runMatch (4.5, true);
     INFO ("start " << r.startCost << " end " << r.endCost);
     CHECK (r.result["eq_b1_gain"] <= 3.0f);
     CHECK (r.result["eq_b2_gain"] <= 3.0f);
@@ -153,14 +176,11 @@ TEST_CASE ("Auto match lifts a thin low end gently", "[automatch]")
     CHECK (r.endCost < r.startCost);
 }
 
-TEST_CASE ("Auto match modes: time and distance", "[.bench]")
+TEST_CASE ("Auto match: time and distance", "[.bench]")
 {
-    for (auto mode : { automatch::Mode::fast, automatch::Mode::hybrid, automatch::Mode::precise })
-    {
-        const auto r = runMode (mode, 8.5);
-        WARN ("mode " << (int) mode << ": distance " << r.startCost << " -> " << r.endCost << ", LUFS " << r.lufs << " (target " << r.targetLufs << "), "
+    const auto r = runMatch (8.5, false, 18);
+    WARN ("distance " << r.startCost << " -> " << r.endCost << " (current settings " << r.userCost << "), LUFS " << r.lufs << " (target " << r.targetLufs << "), "
                       << r.evals << " passes in " << r.seconds << " s");
-    }
 }
 
 TEST_CASE ("Phase Auto finds the angle that makes the low band symmetric", "[automatch][phase]")
@@ -218,28 +238,3 @@ TEST_CASE ("Reference metrics region: only that part of the song is analysed", "
     CHECK (std::abs (region->durationSeconds - 5.0) < 0.1);
 }
 
-TEST_CASE ("Reach target finds a clean way to the target loudness", "[automatch][reach]")
-{
-    const double fs = 48000.0;
-    const auto mix = makeSignal (fs, 4.5, 1.0f, 1.0f, 0.3f, 0.6f, 11u);
-    auto current = defaults();
-    current["lim_on"] = 1.0f;
-    analysis::TapAnalyzer in;
-    in.setLightweight (true);
-    in.prepare (fs, 13);
-    in.process (mix.getReadPointer (0), mix.getReadPointer (1), mix.getNumSamples());
-    const double target = in.loudness().integrated() + 8.0;
-    const auto t0 = std::chrono::steady_clock::now();
-    automatch::LoudnessSearch s (fs, current, mix, (int) (0.5 * fs), target, 8);
-    s.startThread();
-    while (! s.done.load() && s.isThreadRunning())
-        juce::Thread::sleep (20);
-    s.waitForThreadToExit (-1);
-    const double sec = std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();
-    REQUIRE (s.done.load());
-    INFO ("target " << target << " reached " << s.reachedLufs << " in " << sec << " s, " << s.evals.load() << " passes; Drive " << s.result["lim_drive"]
-                    << " Clip " << s.result["lim_clip"] << " Inflator " << s.result["infl_effect"] << " artefacts " << s.artefacts);
-    CHECK (s.reached);
-    CHECK (std::abs (s.reachedLufs - target) <= 0.3);
-    CHECK (s.result.count ("lim_drive") == 1);
-}

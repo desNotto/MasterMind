@@ -2,6 +2,7 @@
 
 #include "analysis/TapAnalyzer.h"
 #include "dsp/MasterChain.h"
+#include "reference/TrackAnalysis.h"
 #include "state/Parameters.h"
 
 #include <algorithm>
@@ -51,6 +52,42 @@ std::array<double, 6> tonalDeviation (const std::array<double, 6>& ours, const s
 /** The six tonal crest factors folded onto the four Multiband bands (D-048: 20-120, 120-650,
     650-5500 Hz and above; the tonal edges are 60, 150, 500, 2000, 6000 Hz). */
 std::array<double, params::mbBands> crestMb (const std::array<double, 6>& c) { return { 0.5 * (c[0] + c[1]), c[2], 0.5 * (c[3] + c[4]), c[5] }; }
+/** D-050: distance of the fine spectrum in 1/3-octave bands from 31.5 Hz to 16 kHz (close to the
+    bands of the ear), outside the corridor of the reference set only (a dead band), weighted so that
+    the sum is comparable with six tonal bands. */
+double spectrumDistance (const Features& f, const Target& t)
+{
+    const auto& fr = reference::spectrumFreqs();
+    if (t.spectrum.size() != fr.size() || f.spectrum.size() != fr.size())
+        return 0.0;
+    const bool corridor = t.low.size() == fr.size() && t.high.size() == fr.size();
+    double c = 0.0;
+    int groups = 0;
+    for (double lo = 28.0; lo < 16000.0; lo *= std::pow (2.0, 1.0 / 3.0))
+    {
+        const double hi = lo * std::pow (2.0, 1.0 / 3.0);
+        double ours = 0.0, ref = 0.0, l = 0.0, h = 0.0;
+        int n = 0;
+        for (size_t i = 0; i < fr.size(); ++i)
+            if (fr[i] >= lo && fr[i] < hi)
+            {
+                ours += f.spectrum[i];
+                ref += t.spectrum[i];
+                l += corridor ? t.low[i] : t.spectrum[i] - 1.5f;
+                h += corridor ? t.high[i] : t.spectrum[i] + 1.5f;
+                ++n;
+            }
+        if (n == 0)
+            continue;
+        ours /= n, ref /= n, l /= n, h /= n;
+        // at least +-1 dB of dead band, also with one reference
+        const double up = std::max (h, ref + 1.0), down = std::min (l, ref - 1.0);
+        const double out = ours > up ? ours - up : (ours < down ? ours - down : 0.0);
+        c += sq (out / 1.0);
+        ++groups;
+    }
+    return groups > 0 ? 6.0 * c / groups : 0.0;
+}
 } // namespace
 
 const std::vector<Dim>& dims()
@@ -132,6 +169,10 @@ double cost (const Features& f, const Target& t, const std::vector<double>& x, c
             c += sq (std::max (0.0, t.crest[b] - f.crest[b] - 0.5));
     // pumping: the limiter gain reduction moving with the bass
     c += 0.8 * sq (std::max (0.0, f.grStd - 1.0) / 0.5);
+    // D-050: heavy limiting and clipping distort the bass and the attacks
+    c += 0.3 * sq (std::max (0.0, f.grMean - 4.0) / 2.0);
+    c += 0.2 * sq (std::max (0.0, f.clipDb - 2.0) / 2.0);
+    c += spectrumDistance (f, t);
     for (size_t i = 0; i < x.size() && i < prior.size(); ++i)
         c += priorWeight * sq ((x[i] - prior[i]) / 0.5);
     return c;
@@ -169,7 +210,7 @@ ParamMap fixedSetup (const ParamMap& current, double inputLufs)
         // the typical ratio, attack and release of each band (D-048)
         for (const auto* field : { "ratio", "att", "rel" })
             p[params::mb (b, field)] = params::find (params::mb (b, field))->defaultValue;
-        for (auto [field, v] : { std::pair { "rel_auto", 1.0f }, { "knee", 6.0f }, { "makeup", 0.0f },
+        for (auto [field, v] : { std::pair { "rel_auto", 1.0f }, { "knee", 6.0f }, { "makeup", 0.0f }, { "auto_gain", 0.0f },
                                  { "mix", 100.0f }, { "link", 100.0f }, { "mode", 0.0f }, { "solo", 0.0f }, { "bypass", 0.0f }, { "trim", 0.0f } })
             p[params::mb (b, field)] = v;
     }
@@ -325,35 +366,30 @@ Features Twin::run (const ParamMap& knobs, const juce::AudioBuffer<float>& audio
     f.truePeak = a.loudness().truePeakDb();
     f.harshness = a.harshnessDb();
     f.lowCorr = a.lowBelowMono().correlation;
+    f.spectrum = reference::normalisedSpectrum (a);
     return f;
 }
 
 // ---- Matcher -----------------------------------------------------------------------------------------------
-int Matcher::plannedEvaluations (Mode m)
+int Matcher::plannedEvaluations (int gens)
 {
-    // neutral + formula and corrections + search + final check
-    switch (m)
-    {
-        case Mode::fast: return 1 + 4 + 3;
-        case Mode::hybrid: return 1 + 4 + 12 * 10 + 1 + 4 + 3;
-        case Mode::precise: return 1 + 16 * 22 + 1 + 4 + 3;
-    }
-    return 1;
+    // neutral + current + start point and corrections + search + corrections + final check
+    return 1 + 1 + 4 + 16 * gens + 4 + 4;
 }
 
-Matcher::Matcher (Mode m, double sampleRate, const ParamMap& current, const ParamMap& fixed, juce::AudioBuffer<float> excerpt, int pre, Target t, int threads)
-    : juce::Thread ("MasterMind Auto match"), mode (m), fs (sampleRate), base (current), audio (std::move (excerpt)), preroll (pre), target (t)
+Matcher::Matcher (double sampleRate, const ParamMap& current, const ParamMap& fixed, juce::AudioBuffer<float> excerpt, int pre, Target t, int threads, int gens)
+    : juce::Thread ("MasterMind Auto match"), fs (sampleRate), base (current), user (current), audio (std::move (excerpt)), preroll (pre), searchGenerations (std::max (1, gens)),
+      target (std::move (t))
 {
     for (const auto& [id, v] : fixed)
         base[id] = v;
     for (const auto& d : dims())
         base[d.id] = d.neutral;
-    // every pass runs the user's limiter setting, so the search and the final check agree
     const int n = std::clamp (threads, 1, 8);
     for (int i = 0; i < n; ++i)
         twins.push_back (std::make_unique<Twin> (fs, base));
     twins.push_back (std::make_unique<Twin> (fs, base)); // the last one: final check with the real settings
-    plannedEvals = plannedEvaluations (m);
+    plannedEvals = plannedEvaluations (searchGenerations);
     // the knobs the result sets: the fixed setup plus every dimension
     result = fixed;
 }
@@ -552,12 +588,17 @@ void Matcher::run()
     ParamMap searchBase = base;
     const auto neutralUnit = toUnit (searchBase);
 
-    // 1. neutral pass: the measurements for the formulas and the conditional fixes
+    // 1. analyse: the neutral pass (for the start point) and the user's current settings (for the check)
     stage = 1;
     neutralFeatures = eval (0, searchBase);
     const auto& f0 = neutralFeatures;
     if (threadShouldExit())
         return;
+    userFeatures = eval (0, user);
+    {
+        const auto xu = toUnit (user);
+        userCost = cost (userFeatures, target, xu, xu, 0.0);
+    }
     ParamMap fixes;
     if (target.hasHarshness && f0.harshness - target.harshness > 1.5)
         for (auto [id, v] : { std::pair { "rs_on", 1.0f }, { "rs_low", 2000.0f }, { "rs_high", 8000.0f }, { "rs_depth", 4.0f } })
@@ -585,69 +626,40 @@ void Matcher::run()
         }
     };
 
-    if (mode == Mode::fast || mode == Mode::hybrid)
+    // 2. start point from the measured distributions, then correction passes on the twin
+    auto p = formula (searchBase, f0);
+    for (int i = 0; i < 4 && ! threadShouldExit(); ++i)
     {
-        // 2. formulas, then correction passes on the twin (Matchering does several RMS passes too)
-        auto p = formula (searchBase, f0);
-        const int passes = 4;
-        for (int i = 0; i < passes && ! threadShouldExit(); ++i)
-        {
-            stage = 1;
-            const auto f = eval (0, p);
-            consider (p, f);
-            correct (p, f, mbTargetGr);
-        }
+        const auto f = eval (0, p);
+        consider (p, f);
+        correct (p, f, mbTargetGr);
     }
     if (threadShouldExit())
         return;
 
-    if (mode != Mode::fast)
+    // 3. search around the start point, then two correction passes from the best result
+    stage = 2;
     {
-        // 3. search: Precise from neutral (Drive seeded from the loudness gap), Hybrid around the formula
-        stage = 2;
-        std::vector<double> start, prior;
-        double sigma, priorWeight;
-        int lambda, generations;
-        if (mode == Mode::precise)
-        {
-            auto seed = searchBase;
-            seed["lim_drive"] = (float) std::clamp (target.lufs - f0.lufs, 0.0, 24.0);
-            start = toUnit (seed);
-            prior = start;
-            sigma = 0.22;
-            priorWeight = 0.15;
-            lambda = 16;
-            generations = 22;
-        }
-        else
-        {
-            start = toUnit (best);
-            prior = start;
-            sigma = 0.07;
-            priorWeight = 0.4;
-            lambda = 12;
-            generations = 10;
-        }
+        const auto start = toUnit (best);
         double sc = 1.0e30;
-        const auto x = search (start, sigma, lambda, generations, prior, priorWeight, searchBase, sc);
+        const auto x = search (start, 0.12, 16, searchGenerations, start, 0.25, searchBase, sc);
         if (threadShouldExit())
             return;
-        ParamMap p = searchBase;
-        fromUnit (x, p);
-        auto f = eval (0, p);
-        consider (p, f);
-        // two correction passes from the search result (tonal balance and loudness)
+        ParamMap q = searchBase;
+        fromUnit (x, q);
+        auto f = eval (0, q);
+        consider (q, f);
         for (int i = 0; i < 2 && ! threadShouldExit(); ++i)
         {
-            p = best;
-            const auto fb = eval (0, p);
-            correct (p, fb, mbTargetGr);
-            f = eval (0, p);
-            consider (p, f);
+            q = best;
+            const auto fb = eval (0, q);
+            correct (q, fb, mbTargetGr);
+            f = eval (0, q);
+            consider (q, f);
         }
     }
 
-    // 4. final check with the user's limiter setting: one loudness correction
+    // 4. verify with the user's limiter setting: loudness by the secant method, then the comparison
     stage = 3;
     ParamMap fin = base;
     for (const auto& d : dims())
@@ -655,7 +667,6 @@ void Matcher::run()
     auto& last = twins.back();
     finalFeatures = last->run (fin, audio, preroll);
     ++evals;
-    // loudness: Drive by the secant method (a limiter that works hard gives less than 1 LU per dB)
     double slope = 0.9;
     for (int pass = 0; pass < 3 && std::abs (finalFeatures.lufs - target.lufs) > 0.2 && ! threadShouldExit(); ++pass)
     {
@@ -674,140 +685,13 @@ void Matcher::run()
     for (const auto& d : dims())
         result[d.id] = rounded[d.id];
     const auto xf = toUnit (fin);
-    bestCost = (float) cost (finalFeatures, target, xf, xf, 0.0);
+    finalCost = cost (finalFeatures, target, xf, xf, 0.0);
+    bestCost = (float) finalCost;
+    // the result must be clearly closer to the reference than what the user has now
+    keptCurrent = finalCost > 0.9 * userCost;
+    if (keptCurrent)
+        result.clear();
     stage = 4;
-    done = true;
-}
-// ---- LoudnessSearch ------------------------------------------------------------------------------------------
-double LoudnessSearch::artefactCost (const Features& f, const ParamMap& p)
-{
-    const auto v = [&p] (const char* id) { const auto it = p.find (id); return it != p.end() ? (double) it->second : 0.0; };
-    return sq (f.grMean / 4.0)                  // heavy limiting: distortion of the bass and the attacks
-           + sq (f.grStd / 1.0)                 // pumping
-           + 0.7 * sq (f.clipDb / 3.0)          // clipping
-           + 0.5 * sq (v ("infl_effect") / 50.0) // density of the Inflator
-           + 0.5 * sq (v ("lim_soften") / 50.0)  // softer drums
-           + 0.3 * sq (v ("lim_density") / 100.0);
-}
-
-LoudnessSearch::LoudnessSearch (double sampleRate, const ParamMap& current, juce::AudioBuffer<float> excerpt, int pre, double targetLufs, int threads)
-    : juce::Thread ("MasterMind Reach target"), fs (sampleRate), base (current), audio (std::move (excerpt)), preroll (pre), target (targetLufs)
-{
-    for (auto [id, v] : { std::pair { "clip_on", 1.0f }, { "lim_on", 1.0f } })
-        base[id] = v;
-    base["lim_ceiling"] = std::min (base.count ("lim_ceiling") > 0 ? base["lim_ceiling"] : -1.0f, -1.0f);
-    const int n = std::clamp (threads, 1, 8);
-    for (int i = 0; i < n; ++i)
-        twins.push_back (std::make_unique<Twin> (fs, base));
-}
-
-LoudnessSearch::~LoudnessSearch() { stopThread (10000); }
-
-LoudnessSearch::Outcome LoudnessSearch::solve (int worker, const Candidate& c)
-{
-    Outcome o;
-    o.p = base;
-    o.p["infl_effect"] = c.infl;
-    o.p["lim_clip"] = c.clip;
-    o.p["lim_density"] = c.density;
-    o.p["lim_soften"] = c.soften;
-    o.p["lim_leveler"] = c.leveler;
-    if (c.mode >= 0)
-        o.p["lim_mode"] = (float) c.mode;
-    if (c.adaptGain >= 0.0f)
-        o.p["lim_adapt_gain"] = c.adaptGain;
-    o.p["lim_out_clip"] = c.outClip;
-    // Drive by the secant method, from the current Drive
-    float d = std::clamp (base.count ("lim_drive") > 0 ? base["lim_drive"] : 0.0f, 0.0f, 24.0f);
-    double slope = 0.8, lastL = 0.0;
-    float lastD = -1.0f;
-    for (int it = 0; it < 4 && ! threadShouldExit(); ++it)
-    {
-        o.p["lim_drive"] = d;
-        o.f = twins[(size_t) worker]->run (o.p, audio, preroll);
-        ++evals;
-        const double err = target - o.f.lufs;
-        if (std::abs (err) <= 0.25)
-        {
-            o.ok = true;
-            break;
-        }
-        if (lastD >= 0.0f && std::abs (d - lastD) > 0.05f)
-            slope = std::clamp ((o.f.lufs - lastL) / (double) (d - lastD), 0.15, 1.2);
-        lastD = d;
-        lastL = o.f.lufs;
-        const float next = (float) std::clamp (std::round ((d + err / slope) * 10.0) / 10.0, 0.0, 24.0);
-        if (std::abs (next - d) < 0.05f)
-            break; // at a limit of the Drive
-        d = next;
-    }
-    return o;
-}
-
-void LoudnessSearch::run()
-{
-    const bool bands = base.count ("lim_bands") > 0 && base["lim_bands"] > 0.5f;
-    std::vector<Candidate> cands = {
-        { 0, 0, 0, 0, 0 },   { 20, 0, 0, 0, 0 },   { 40, 0, 0, 0, 0 },   { 0, 3, 0, 0, 0 },    { 0, 6, 0, 0, 0 },
-        { 20, 3, 0, 0, 50 }, { 20, 6, 0, 0, 50 },  { 0, 3, 50, 0, 50 },  { 20, 3, 50, 0, 50 }, { 40, 3, 0, 0, 50 },
-        { 40, 6, 50, 0, 50 },
-    };
-    // the loud end (D-043): Aggressive mode, more Clip
-    for (const Candidate c : { Candidate { 20, 6, 50, 0, 50, 2 }, Candidate { 20, 9, 100, 0, 50, 2 }, Candidate { 40, 9, 100, 0, 50, 2 } })
-        cands.push_back (c);
-    if (bands) // Soften and the band Adaptive Gain work with the band limiter only
-        for (const Candidate c : { Candidate { 20, 3, 0, 30, 50 }, Candidate { 20, 6, 50, 30, 50 }, Candidate { 0, 6, 50, 30, 50 },
-                                   Candidate { 20, 6, 50, 30, 50, 2, 12.0f }, Candidate { 20, 9, 100, 40, 60, 2, 12.0f },
-                                   // measured against Elevate (D-044): Clip 2, Output Clip 2, Density 100, Aggressive, AG 12
-                                   Candidate { 0, 2, 100, 0, 0, 2, 12.0f, 2.0f }, Candidate { 20, 2, 100, 0, 0, 2, 12.0f, 2.0f },
-                                   Candidate { 0, 2, 60, 0, 50, 2, 12.0f, 1.0f }, Candidate { 0, 0, 100, 0, 0, 2, 12.0f, 3.0f } })
-            cands.push_back (c);
-    plannedEvals = (int) cands.size() * 3;
-    std::vector<Outcome> out (cands.size());
-    std::vector<std::thread> pool;
-    const int workers = (int) twins.size();
-    for (int w = 0; w < workers; ++w)
-        pool.emplace_back ([&, w]
-        {
-            for (size_t i = (size_t) w; i < cands.size(); i += (size_t) workers)
-                if (! threadShouldExit())
-                    out[i] = solve (w, cands[i]);
-        });
-    for (auto& t : pool)
-        t.join();
-    if (threadShouldExit())
-        return;
-    // the cleanest candidate that reaches the target; without one, the loudest
-    int best = -1;
-    double bestCost = 1.0e30, bestLufs = -1.0e30;
-    for (size_t i = 0; i < out.size(); ++i)
-    {
-        if (out[i].ok)
-        {
-            const double c = artefactCost (out[i].f, out[i].p);
-            if (best < 0 || ! out[(size_t) best].ok || c < bestCost)
-            {
-                best = (int) i;
-                bestCost = c;
-            }
-        }
-        else if ((best < 0 || ! out[(size_t) best].ok) && out[i].f.lufs > bestLufs)
-        {
-            best = (int) i;
-            bestLufs = out[i].f.lufs;
-        }
-    }
-    if (best >= 0)
-    {
-        const auto& o = out[(size_t) best];
-        for (const auto* id : { "clip_on", "lim_on", "lim_ceiling", "infl_effect", "lim_clip", "lim_density", "lim_soften", "lim_leveler", "lim_drive",
-                                "lim_mode", "lim_adapt_gain", "lim_out_clip" })
-            if (o.p.count (id) > 0)
-                result[id] = o.p.at (id);
-        reachedLufs = o.f.lufs;
-        reached = o.ok;
-        artefacts = artefactCost (o.f, o.p);
-    }
     done = true;
 }
 } // namespace mm::automatch

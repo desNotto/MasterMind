@@ -66,7 +66,7 @@ MasterView::MasterView (Context& c) : ctx (c), spectrum (c, false), bar (c), ton
         addAndMakeVisible (comp);
     addChildComponent (editorView);
     editorView.setScrollBarsShown (true, false);
-    for (int i = 0; i < 10; ++i)
+    for (int i = 0; i < numModuleCards; ++i)
     {
         editors.push_back (createModuleEditor (ctx, i));
         addChildComponent (*editors.back());
@@ -91,13 +91,13 @@ void MasterView::setMode (Mode m)
 
 void MasterView::selectModule (int index)
 {
-    ctx.selectedModule = juce::jlimit (0, 9, index);
+    ctx.selectedModule = juce::jlimit (0, numModuleCards - 1, index);
     update();
 }
 
 void MasterView::placeEditor (juce::Rectangle<int> area)
 {
-    const int sel = juce::jlimit (0, 9, ctx.selectedModule);
+    const int sel = juce::jlimit (0, numModuleCards - 1, ctx.selectedModule);
     auto& ed = *editors[(size_t) sel];
     for (size_t i = 0; i < editors.size(); ++i)
         if ((int) i != sel)
@@ -173,8 +173,8 @@ void MasterView::paint (juce::Graphics& g)
     if (caretArea.isEmpty())
         return;
     // caret under the selected tile
-    const float w = (bar.getWidth() - 6.0f * 9.0f) / 10.0f;
-    const float cx = bar.getX() + ctx.selectedModule * (w + 6.0f) + w / 2.0f;
+    const float w = (bar.getWidth() - 6.0f * (numModuleCards - 1)) / (float) numModuleCards;
+    const float cx = bar.getX() + juce::jlimit (0, numModuleCards - 1, ctx.selectedModule) * (w + 6.0f) + w / 2.0f;
     juce::Path p;
     p.addTriangle (cx - 7.0f, (float) caretArea.getY(), cx + 7.0f, (float) caretArea.getY(), cx, (float) caretArea.getY() + 7.0f);
     g.setColour (col::orange);

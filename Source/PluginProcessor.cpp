@@ -208,6 +208,13 @@ void MasterMindProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         engine.push (inCopy.getReadPointer (0), inCopy.getReadPointer (1), chans[0], chans[1],
                      chain.clipperReductionDb(), chain.limiterTrace(), n);
 
+        // D-050: a soloed band is heard, the analysis above heard the whole mix
+        if (ok && chain.soloActive())
+        {
+            std::copy (chain.soloOut().getReadPointer (0), chain.soloOut().getReadPointer (0) + n, chans[0]);
+            std::copy (chain.soloOut().getReadPointer (1), chain.soloOut().getReadPointer (1) + n, chans[1]);
+        }
+
         // input aligned with the chain output, for loudness-matched bypass and delta listen
         delayedIn.copyFrom (0, 0, inCopy, 0, 0, n);
         delayedIn.copyFrom (1, 0, inCopy, 1, 0, n);
