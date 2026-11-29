@@ -386,7 +386,21 @@ void Knob::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDeta
 {
     const float dir = (w.deltaY > 0 ? 1.0f : -1.0f) * (w.isReversed ? -1.0f : 1.0f);
     attachment->beginGesture();
-    if (step() > 0.0f && param != nullptr)
+    if (spec != nullptr && ! spec->snapValues.empty() && param != nullptr)
+    {
+        // a parameter with its own values (D-052): one notch, one value
+        const auto& vals = spec->snapValues;
+        const float now = param->convertFrom0to1 (valueNorm());
+        size_t i = 0;
+        for (size_t k = 1; k < vals.size(); ++k)
+            if (std::abs (vals[k] - now) < std::abs (vals[i] - now))
+                i = k;
+        const int j = juce::jlimit (0, (int) vals.size() - 1, (int) i + (dir > 0.0f ? 1 : -1));
+        attachment->setValueAsPartOfGesture (vals[(size_t) j]);
+        if (onUserChange)
+            onUserChange();
+    }
+    else if (step() > 0.0f && param != nullptr)
     {
         // a wheel notch moves about 2 % of the travel, rounded to the step, and never less than one
         // step; Shift moves exactly one step

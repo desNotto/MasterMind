@@ -36,7 +36,7 @@ public:
     struct Settings
     {
         int bandSet = 2;          // 0: 8 bands, 1: 16 bands, 2: 26 bands
-        float adaptGainDb = 6.0f; // how far one band may move away from the others
+        float adaptGainDb = 3.0f; // how far one band may move away from the others (D-052: cap = 1 x this)
         float adaptSpeed = 0.7f;  // 0: equal time constants, 1: low bands slow, high bands fast
         float emphasis = 0.0f;    // attack emphasis 0..1 (up to +6 dB)
         float adaptTrans = 0.5f;  // 0: one emphasis for all bands, 1: every band on its own

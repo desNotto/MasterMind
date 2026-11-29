@@ -530,3 +530,71 @@ TEST_CASE ("Pultec EQ: dB per knob position (table)", "[.bench]")
                      *std::min_element (la.begin(), la.end()), *std::max_element (hb.begin(), hb.end()), *std::min_element (ha.begin(), ha.end()));
     }
 }
+
+TEST_CASE ("Bus Comp ratio takes only 1.2, 1.5, 2, 3 and 4 (D-052)", "[state][buscomp]")
+{
+    Host h;
+    auto* prm = h.apvts.getParameter ("bus_ratio_v");
+    REQUIRE (prm != nullptr);
+    const float allowed[] = { 1.2f, 1.5f, 2.0f, 3.0f, 4.0f };
+    for (int i = 0; i <= 100; ++i)
+    {
+        prm->setValueNotifyingHost ((float) i / 100.0f);
+        const float v = h.get ("bus_ratio_v");
+        bool ok = false;
+        for (float a : allowed)
+            ok = ok || std::abs (v - a) < 1.0e-4f;
+        INFO ("normalised " << i / 100.0 << " gives " << v);
+        CHECK (ok);
+    }
+    h.set ("bus_ratio_v", 1.8f);
+    CHECK (h.get ("bus_ratio_v") == Approx (2.0f));
+    h.set ("bus_ratio_v", 3.4f);
+    CHECK (h.get ("bus_ratio_v") == Approx (3.0f));
+    CHECK (prm->getText (prm->convertTo0to1 (2.0f), 20) == "2:1");
+    CHECK (prm->getText (prm->convertTo0to1 (1.2f), 20) == "1.2:1");
+}
+
+TEST_CASE ("Low-End Mono solo is heard, the chain output stays the mix (D-052)", "[dsp][solo]")
+{
+    const double fs = 48000.0;
+    const auto mix = metalMix (fs, 3.0);
+    juce::AudioBuffer<float> outs[2];
+    double lowTap = 0.0, highTap = 0.0;
+    for (int withSolo = 0; withSolo < 2; ++withSolo)
+    {
+        Host h;
+        h.set ("lem_on", 1.0f);
+        h.set ("lem_mono_freq", 120.0f);
+        h.set ("lem_mono_solo", (float) withSolo);
+        auto out = mix;
+        h.chain.prepare (fs, 512, false);
+        for (int st = 0; st < out.getNumSamples(); st += 512)
+        {
+            const int n = std::min (512, out.getNumSamples() - st);
+            float* ch[2] = { out.getWritePointer (0) + st, out.getWritePointer (1) + st };
+            juce::AudioBuffer<float> view (ch, 2, n);
+            h.chain.process (view);
+            CHECK (h.chain.soloActive() == (withSolo == 1));
+            if (withSolo == 1 && st > (int) fs)
+            {
+                // the solo has the low end, not the cymbals: compare energy of the tap with its own
+                // first difference (high frequencies make the difference large)
+                const float* t = h.chain.soloOut().getReadPointer (0);
+                for (int i = 1; i < n; ++i)
+                {
+                    lowTap += (double) t[i] * t[i];
+                    highTap += (double) (t[i] - t[i - 1]) * (t[i] - t[i - 1]);
+                }
+            }
+        }
+        outs[withSolo] = out;
+    }
+    bool same = true;
+    for (int c = 0; c < 2; ++c)
+        for (int i = 0; i < mix.getNumSamples(); ++i)
+            same = same && outs[0].getSample (c, i) == outs[1].getSample (c, i);
+    CHECK (same);
+    CHECK (lowTap > 1.0);
+    CHECK (highTap < 0.01 * lowTap); // mostly below 120 Hz
+}

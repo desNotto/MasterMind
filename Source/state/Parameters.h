@@ -50,6 +50,9 @@ struct Spec
     float step = 0.0f;
     Unit unit = Unit::none;
     juce::StringArray choices;
+    /** D-052: when not empty, the parameter takes only these values (sorted), the whole travel
+        steps through them evenly; for the host, the knobs and saved states alike. */
+    std::vector<float> snapValues;
     bool automatable = true;
 };
 

@@ -151,7 +151,7 @@ Generated from `Source/state/Parameters.cpp`. The IDs are frozen since M1 (spec 
 | `mb_xo3_freq` | Crossover 3 | 30 Hz to 16.0 kHz | 5.50 kHz | yes |
 | `mb_xo4_freq` | Crossover 4 (unused) | 30 Hz to 16.0 kHz | 5.50 kHz | yes |
 | `mb_b1_thr` | MB 1 Threshold | −60.0 dB to 0.0 dB | −20.0 dB | yes |
-| `mb_b1_ratio` | MB 1 Ratio | 1.5:1 to 2.0:1 | 1.8:1 | yes |
+| `mb_b1_ratio` | MB 1 Ratio | 1.5:1 to 2:1 | 1.8:1 | yes |
 | `mb_b1_att` | MB 1 Attack | 30 ms to 70 ms | 50 ms | yes |
 | `mb_b1_rel` | MB 1 Release | 150 ms to 300 ms | 200 ms | yes |
 | `mb_b1_rel_auto` | MB 1 Release Auto | Off / On | On | yes |
@@ -203,7 +203,7 @@ Generated from `Source/state/Parameters.cpp`. The IDs are frozen since M1 (spec 
 | `mb_b4_bypass` | MB 4 Bypass | Off / On | Off | yes |
 | `mb_b4_trim` | MB 4 Gain Trim | −12.0 dB to 12.0 dB | 0.0 dB | yes |
 | `mb_b5_thr` | MB 5 (unused) Threshold | −60.0 dB to 0.0 dB | −20.0 dB | yes |
-| `mb_b5_ratio` | MB 5 (unused) Ratio | 1.0:1 to 10:1 | 1.5:1 | yes |
+| `mb_b5_ratio` | MB 5 (unused) Ratio | 1:1 to 10:1 | 1.5:1 | yes |
 | `mb_b5_att` | MB 5 (unused) Attack | 0.5 ms to 200 ms | 20 ms | yes |
 | `mb_b5_rel` | MB 5 (unused) Release | 10 ms to 1.00 s | 200 ms | yes |
 | `mb_b5_rel_auto` | MB 5 (unused) Release Auto | Off / On | Off | yes |
@@ -298,7 +298,7 @@ Generated from `Source/state/Parameters.cpp`. The IDs are frozen since M1 (spec 
 | `infl_clip` | Inflator Clip 0 dB | Off / On | On | yes |
 | `infl_split` | Inflator Band Split | Off / On | Off | yes |
 | `lim_bands` | Limiter Bands | Classic, 8, 16, 26 | 26 | no |
-| `lim_adapt_gain` | Limiter Adaptive Gain | 0.0 dB to 12.0 dB | 6.0 dB | yes |
+| `lim_adapt_gain` | Limiter Adaptive Gain | 0.0 dB to 12.0 dB | 3.0 dB | yes |
 | `lim_adapt_speed` | Limiter Adaptive Speed | 0% to 100% | 70% | yes |
 | `lim_adapt_trans` | Limiter Adaptive Transients | 0% to 100% | 50% | yes |
 | `lim_clip` | Limiter Clip | 0.0 dB to 9.0 dB | 0.0 dB | yes |
@@ -327,7 +327,7 @@ Generated from `Source/state/Parameters.cpp`. The IDs are frozen since M1 (spec 
 | `sat_b6_out` | Saturation Air Output | −12.0 dB to 12.0 dB | 0.0 dB | yes |
 | `sat_b6_solo` | Saturation Air Solo | Off / On | Off | yes |
 | `sat_b6_mute` | Saturation Air Mute | Off / On | Off | yes |
-| `bus_ratio_v` | Bus Comp Ratio | 1.2:1 to 4.0:1 | 2.0:1 | yes |
+| `bus_ratio_v` | Bus Comp Ratio | 1.2:1 to 4:1 | 2:1 | yes |
 | `bus_makeup` | Bus Comp Makeup | 0.0 dB to 4.0 dB | 0.0 dB | yes |
 | `mb_b1_auto_gain` | MB 1 Auto Gain | Off / On | Off | yes |
 | `mb_b2_auto_gain` | MB 2 Auto Gain | Off / On | Off | yes |
@@ -342,3 +342,4 @@ Generated from `Source/state/Parameters.cpp`. The IDs are frozen since M1 (spec 
 | `pq_hi_atten_freq` | Pultec High Atten Freq | 5 kHz, 10 kHz, 20 kHz | 20 kHz | yes |
 | `pq_hi_atten` | Pultec High Atten | 0.00 to 10.0 | 0.00 | yes |
 | `pq_out` | Pultec Output | −12.0 dB to 12.0 dB | 0.0 dB | yes |
+| `lem_mono_solo` | Low-End Mono Solo | Off / On | Off | no |

@@ -169,7 +169,8 @@ TEST_CASE ("Auto match lifts a thin low end gently", "[automatch]")
     CHECK (r.result["pq_lo_boost"] <= 4.0f); // about +3 dB at most by the Pultec (D-051)
     CHECK (r.result["lem_tr_amount"] > 0.0f);
     CHECK (r.result["pq_lo_freq"] == 2.0f);
-    CHECK (r.result["hpf_freq"] == 30.0f);
+    CHECK (r.result.count ("hpf_freq") == 0); // D-052: the Input module is left alone
+    CHECK (r.result.count ("in_trim") == 0);
     CHECK (r.result["lem_mono_on"] == 1.0f);
     CHECK (r.endCost < r.startCost);
 }

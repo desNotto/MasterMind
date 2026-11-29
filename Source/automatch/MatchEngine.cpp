@@ -188,11 +188,8 @@ double cost (const Features& f, const Target& t, const std::vector<double>& x, c
 ParamMap fixedSetup (const ParamMap& current, double inputLufs)
 {
     ParamMap p;
-    p["in_on"] = 1.0f;
-    p["hpf_on"] = 1.0f;
-    p["hpf_freq"] = 30.0f; // clean low end: no energy below 30 Hz (D-041)
-    p["hpf_slope"] = 1.0f;
-    p["in_trim"] = inputLufs > -70.0 ? std::clamp (std::round ((-16.0f - (float) inputLufs) * 2.0f) / 2.0f, -12.0f, 12.0f) : 0.0f;
+    // D-052: the Input module (trim, polarity, subsonic filter) stays as the user set it
+    juce::ignoreUnused (inputLufs);
     // the Pultec (D-051): the frequencies the match works with; the four knobs are search knobs
     for (auto [id, v] : { std::pair { "eq_on", 1.0f }, { "pq_lo_freq", 2.0f }, { "pq_hi_freq", 4.0f }, { "pq_hi_bw", 5.0f }, { "pq_hi_atten_freq", 2.0f },
                           { "pq_out", 0.0f } })

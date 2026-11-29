@@ -244,7 +244,7 @@ std::vector<Spec> build()
     v.push_back (b ("infl_split", "Inflator Band Split", false));
     // spectral Limiter (mockup v16, D-037); the band count changes the latency, so it is not automatable
     v.push_back (c ("lim_bands", "Limiter Bands", choice::limBands, 3, false));
-    v.push_back (f ("lim_adapt_gain", "Limiter Adaptive Gain", 0.0f, 12.0f, 6.0f, Unit::dB, 0.0f, 0.1f));
+    v.push_back (f ("lim_adapt_gain", "Limiter Adaptive Gain", 0.0f, 12.0f, 3.0f, Unit::dB, 0.0f, 0.1f)); // D-052: default 3 (was 6)
     v.push_back (f ("lim_adapt_speed", "Limiter Adaptive Speed", 0.0f, 100.0f, 70.0f, Unit::percent, 0.0f, 1.0f));
     v.push_back (f ("lim_adapt_trans", "Limiter Adaptive Transients", 0.0f, 100.0f, 50.0f, Unit::percent, 0.0f, 1.0f));
     // D-042: spectral clipper, slow first stage (leveler), transient softening
@@ -269,6 +269,7 @@ std::vector<Spec> build()
 
     // D-048: Bus Comp continuous ratio and manual makeup, appended
     v.push_back (f ("bus_ratio_v", "Bus Comp Ratio", 1.2f, 4.0f, 2.0f, Unit::ratio));
+    v.back().snapValues = { 1.2f, 1.5f, 2.0f, 3.0f, 4.0f }; // D-052: only the glue ratios
     v.push_back (f ("bus_makeup", "Bus Comp Makeup", 0.0f, 4.0f, 0.0f, Unit::dB));
 
     // D-050: Multiband auto gain per band (the band gets back its average gain reduction), appended
@@ -285,6 +286,10 @@ std::vector<Spec> build()
     v.push_back (c ("pq_hi_atten_freq", "Pultec High Atten Freq", choice::pqHiAttenFreq, 2));
     v.push_back (f ("pq_hi_atten", "Pultec High Atten", 0.0f, 10.0f, 0.0f, Unit::none));
     v.push_back (f ("pq_out", "Pultec Output", -12.0f, 12.0f, 0.0f, Unit::dB));
+
+    // D-052: listen to the band below the Mono frequency of the Low-End (ears only), appended
+    v.push_back (b ("lem_mono_solo", "Low-End Mono Solo", false));
+    v.back().automatable = false;
     return v;
 }
 } // namespace
@@ -340,7 +345,10 @@ juce::String formatWith (const Spec& spec, float value, int decimals)
                 return juce::String (value / 1000.0f, 2) + " s";
             return juce::String (value, decimals >= 0 ? decimals : (value < 10.0f ? 1 : 0)) + " ms";
         case Unit::percent: return juce::String (juce::roundToInt (value)) + "%";
-        case Unit::ratio: return juce::String (value, decimals >= 0 ? decimals : (value < 10.0f ? 1 : 0)) + ":1";
+        case Unit::ratio:
+            if (decimals < 0 && std::abs (value - std::round (value)) < 0.01f)
+                return juce::String (juce::roundToInt (value)) + ":1"; // 2:1, not 2.0:1
+            return juce::String (value, decimals >= 0 ? decimals : (value < 10.0f ? 1 : 0)) + ":1";
         case Unit::degrees: return juce::String (juce::roundToInt (value)) + juce::String (juce::CharPointer_UTF8 ("\xc2\xb0"));
         case Unit::none: break;
     }
@@ -353,8 +361,8 @@ juce::String formatValue (const Spec& spec, float value) { return formatWith (sp
 
 float knobStep (const Spec& spec)
 {
-    if (spec.kind != Kind::floating)
-        return 0.0f;
+    if (spec.kind != Kind::floating || ! spec.snapValues.empty())
+        return 0.0f; // a parameter with its own values steps through them (D-052)
     switch (spec.unit)
     {
         case Unit::ratio:
@@ -405,6 +413,25 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
                 juce::NormalisableRange<float> range (s.minValue, s.maxValue, s.step);
                 if (s.centre > 0.0f)
                     range.setSkewForCentre (s.centre);
+                if (! s.snapValues.empty())
+                {
+                    // the travel steps evenly through the allowed values (D-052)
+                    const auto vals = s.snapValues;
+                    const auto nearest = [vals] (float v)
+                    {
+                        size_t best = 0;
+                        for (size_t i = 1; i < vals.size(); ++i)
+                            if (std::abs (vals[i] - v) < std::abs (vals[best] - v))
+                                best = i;
+                        return best;
+                    };
+                    const float last = (float) std::max<size_t> (1, vals.size() - 1);
+                    range = juce::NormalisableRange<float> (
+                        s.minValue, s.maxValue,
+                        [vals, last] (float, float, float n) { return vals[(size_t) juce::jlimit (0, (int) vals.size() - 1, juce::roundToInt (n * last))]; },
+                        [nearest, last] (float, float, float v) { return (float) nearest (v) / last; },
+                        [vals, nearest] (float, float, float v) { return vals[nearest (v)]; });
+                }
 
                 const Spec* specPtr = &s;
                 layout.add (std::make_unique<juce::AudioParameterFloat> (

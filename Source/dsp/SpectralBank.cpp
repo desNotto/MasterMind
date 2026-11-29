@@ -331,7 +331,9 @@ void SpectralBank::computeGains (GainState& st, const float* el, const float* es
             // over its slow level) or a dominant band; a steady band (a held note) is left alone
             const double hit = std::clamp (attackDb[(size_t) b] / 3.0, 0.0, 1.0);
             const double weight = std::max (0.6 * hit, std::clamp ((dom - 0.1) / 0.9, 0.0, 1.0));
-            const double cap = 3.0 * ag * (1.0 + 0.5 * masked[(size_t) b]);
+            // D-052: a band may go at most Adaptive Gain dB (half as much again when it is masked)
+            // below the rest; the former 3 x AG let the low band drop by 9 dB and more on every kick
+            const double cap = ag * (1.0 + 0.5 * masked[(size_t) b]);
             st.limDelay[(size_t) st.emphPos][(size_t) b] = (float) (std::min (cap, frameNeedDb) * weight);
         }
     }

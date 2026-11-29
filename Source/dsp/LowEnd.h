@@ -2,6 +2,8 @@
 
 #include "dsp/Module.h"
 
+#include <juce_audio_basics/juce_audio_basics.h>
+
 #include <array>
 
 namespace mm::dsp
@@ -20,6 +22,7 @@ public:
         float rotFreq = 80.0f, rotAngle = 0.0f;
         bool trOn = false;
         float trAmount = 0.0f, trMix = 0.5f; // mix: 0 = 2nd only, 1 = 3rd only
+        bool monoSolo = false; // D-052: listen to the band below the Mono frequency (ears only)
     } settings;
 
     void prepare (const Context& ctx) override;
@@ -28,6 +31,13 @@ public:
 
     /** Translator harmonic level relative to the low band, dB (UI meter). */
     float translatorLevelDb() const noexcept { return trMeter.get(); }
+
+    bool soloTap (const float*& left, const float*& right) const noexcept override
+    {
+        left = tap.getReadPointer (0);
+        right = tap.getReadPointer (1);
+        return tapActive;
+    }
 
 private:
     void updateMono (double f) noexcept;
@@ -67,5 +77,10 @@ private:
     Envelope trEnv;
     Ramp trAmount;
     Meter trMeter;
+    // D-052 Mono solo: the output below the Mono frequency (same slope), heard instead of the chain
+    // output while the analysis hears the whole mix (D-050)
+    std::array<LinkwitzRiley, 2> soloSplit;
+    juce::AudioBuffer<float> tap;
+    bool tapActive = false;
 };
 } // namespace mm::dsp

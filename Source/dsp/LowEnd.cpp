@@ -11,6 +11,7 @@ void LowEnd::prepare (const Context& ctx)
     const Coeffs hp[] = { Coeffs::highpass (fs, 55.0, 0.71), Coeffs::highpass (fs, 55.0, 0.71) };
     trHighpass.setSections (hp, 2);
     trEnv.setup (fs, 5.0, 80.0);
+    tap.setSize (2, std::max (1, ctx.maxBlock), false, true, false);
     reset();
 }
 
@@ -29,6 +30,9 @@ void LowEnd::reset()
         for (auto& s : ch)
             s.reset();
     rotWasOn = settings.rotOn;
+    for (auto& sp : soloSplit)
+        sp.reset();
+    tapActive = false;
     trBand.reset();
     trHighpass.reset();
     trEnv.reset();
@@ -42,6 +46,8 @@ void LowEnd::updateMono (double f) noexcept
     monoSlope = std::clamp (settings.monoSlope, 0, 2);
     sideSplit.setup (orders[monoSlope], fs, f);
     sideSplit.makeAllpass (midAllpass);
+    for (auto& sp : soloSplit)
+        sp.setup (orders[monoSlope], fs, f);
 }
 
 void LowEnd::updateRotator (double f, double angleDeg) noexcept
@@ -73,6 +79,10 @@ void LowEnd::process (float* left, float* right, int numSamples) noexcept
                 s.reset();
     rotWasOn = settings.rotOn;
 
+    const bool wantTap = settings.monoSolo && numSamples <= tap.getNumSamples();
+    if (wantTap && ! tapActive)
+        for (auto& sp : soloSplit)
+            sp.reset();
     double harmPeak = 0.0, lowPeak = 0.0;
     for (int start = 0; start < numSamples; start += controlBlock)
     {
@@ -124,8 +134,17 @@ void LowEnd::process (float* left, float* right, int numSamples) noexcept
 
             left[i] = (float) (m + s);
             right[i] = (float) (m - s);
+            if (wantTap)
+            {
+                double lo, hi;
+                soloSplit[0].process (left[i], lo, hi);
+                tap.setSample (0, i, (float) lo);
+                soloSplit[1].process (right[i], lo, hi);
+                tap.setSample (1, i, (float) lo);
+            }
         }
     }
+    tapActive = wantTap;
     trMeter.set (lowPeak > 0.0 ? (float) gainToDb (harmPeak / lowPeak) : -100.0f);
 }
 } // namespace mm::dsp

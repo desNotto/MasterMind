@@ -935,7 +935,8 @@ TEST_CASE ("Knob steps: whole numbers except ratios, the true peak ceiling and s
     using namespace mm::params;
     CHECK (knobStep (*find ("bus_att")) == 1.0f);
     CHECK (knobStep (*find ("lim_lookahead")) == 1.0f);
-    CHECK (knobStep (*find ("bus_ratio_v")) == Approx (0.1f));
+    CHECK (knobStep (*find ("mb_b1_ratio")) == Approx (0.1f));
+    CHECK (knobStep (*find ("bus_ratio_v")) == 0.0f); // D-052: steps through its own five values
     CHECK (knobStep (*find ("lim_ceiling")) == Approx (0.1f));
     CHECK (knobStep (*find ("eq_b3_q")) == Approx (0.1f));
     CHECK (knobStep (*find ("bus_on")) == 0.0f);

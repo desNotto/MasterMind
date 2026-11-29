@@ -30,7 +30,7 @@ struct ParamPtrsImpl
     std::array<A, Multiband::numXo> mbXo {};
     struct MbBand { A thr, ratio, att, rel, relAuto, knee, makeup, mix, link, mode, solo, bypass, trim, autoGain; };
     std::array<MbBand, Multiband::numBands> mbb {};
-    A monoOn, monoFreq, monoSlope, monoAmount, rotOn, rotFreq, rotAngle, trOn, trAmount, trMix;
+    A monoOn, monoFreq, monoSlope, monoAmount, monoSolo, rotOn, rotFreq, rotAngle, trOn, trAmount, trMix;
     A busModel, busThr, busRatio, busAtt, busRel, busRelAuto, busKnee, busSc, busMix, busDetect, busLink, busMakeup, busMakeupDb;
     struct SatBand { A drive, type, bias, mix, out, solo, mute; };
     std::array<SatBand, params::satBands> satb {};
@@ -85,6 +85,7 @@ ParamPtrsImpl resolve (const params::Raw& r)
     p.monoFreq = r.get ("lem_mono_freq");
     p.monoSlope = r.get ("lem_mono_slope");
     p.monoAmount = r.get ("lem_mono_amount");
+    p.monoSolo = r.get ("lem_mono_solo");
     p.rotOn = r.get ("lem_rot_on");
     p.rotFreq = r.get ("lem_rot_freq");
     p.rotAngle = r.get ("lem_rot_angle");
@@ -254,6 +255,7 @@ void MasterChain::readSettings() noexcept
     le.monoFreq = v (q.monoFreq);
     le.monoSlope = iv (q.monoSlope);
     le.monoAmount = v (q.monoAmount) * 0.01f;
+    le.monoSolo = bv (q.monoSolo);
     le.rotOn = bv (q.rotOn);
     le.rotFreq = v (q.rotFreq);
     le.rotAngle = v (q.rotAngle);

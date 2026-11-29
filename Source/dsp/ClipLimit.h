@@ -66,7 +66,7 @@ public:
         int mode = 1; // Transparent, Balanced, Aggressive
         float driveDb = 0.0f, ceilingDb = -1.0f, link = 1.0f, transient = 0.0f;
         int bands = 0;             // 0 Classic, 1: 8, 2: 16, 3: 26 bands (D-037, structural)
-        float adaptGainDb = 6.0f, adaptSpeed = 0.7f, adaptTrans = 0.5f;
+        float adaptGainDb = 3.0f, adaptSpeed = 0.7f, adaptTrans = 0.5f;
         // D-042: spectral clipper before the limiter (dB off the band peaks), slow first stage
         // (0..1: share of up to 3 dB of reduction), transient softening of the bands (0..1)
         float clipDb = 0.0f, leveler = 0.0f, soften = 0.0f;
