@@ -27,7 +27,8 @@ const BandMap bandMap[6] = {
     { 5, 0, 3500.0f, 0.9f },   // Presence: bell
     { 10, 0, 8000.0f, 0.71f }, // Air: band 10 high shelf
 };
-constexpr int dimEq0 = 0, dimMb0 = 6, dimBus = 11, dimInfl = 12, dimDrive = 13, dimMidW = 14, dimHighW = 15, dimTrans = 16, dimSatLow = 17;
+constexpr int dimEq0 = 0, dimMb0 = 6, dimBus = dimMb0 + params::mbBands, dimInfl = dimBus + 1, dimDrive = dimInfl + 1, dimMidW = dimDrive + 1,
+              dimHighW = dimMidW + 1, dimTrans = dimHighW + 1, dimSatLow = dimTrans + 1;
 constexpr float maxLowBoostDb = 3.0f; // Sub and Bass: at most +3 dB by EQ, the rest by harmonics (D-041)
 
 double sq (double v) { return v * v; }
@@ -47,8 +48,9 @@ std::array<double, 6> tonalDeviation (const std::array<double, 6>& ours, const s
     return d;
 }
 
-/** The six tonal crest factors folded onto the five Multiband bands. */
-std::array<double, 5> crest5 (const std::array<double, 6>& c) { return { c[0], c[1], 0.5 * (c[2] + c[3]), c[4], c[5] }; }
+/** The six tonal crest factors folded onto the four Multiband bands (D-048: 20-120, 120-650,
+    650-5500 Hz and above; the tonal edges are 60, 150, 500, 2000, 6000 Hz). */
+std::array<double, params::mbBands> crestMb (const std::array<double, 6>& c) { return { 0.5 * (c[0] + c[1]), c[2], 0.5 * (c[3] + c[4]), c[5] }; }
 } // namespace
 
 const std::vector<Dim>& dims()
@@ -58,7 +60,7 @@ const std::vector<Dim>& dims()
         for (const auto& m : bandMap)
             // mastering moves: Sub and Bass up to +3 dB, Low-mid (mud) up to +2 dB, the rest +-4 dB
             v.push_back ({ params::eq (m.band, "gain"), m.band <= 2 ? -6.0f : -4.0f, m.band <= 2 ? maxLowBoostDb : (m.band == 3 ? 2.0f : 4.0f), 0.0f });
-        for (int b = 1; b <= 5; ++b)
+        for (int b = 1; b <= params::mbBands; ++b)
             v.push_back ({ params::mb (b, "thr"), -40.0f, 0.0f, 0.0f });
         v.push_back ({ "bus_thr", -30.0f, 0.0f, 0.0f });
         v.push_back ({ "infl_effect", 0.0f, 60.0f, 0.0f });
@@ -162,12 +164,17 @@ ParamMap fixedSetup (const ParamMap& current, double inputLufs)
         p[id] = v;
     p["mb_on"] = 1.0f;
     p["mb_xover_type"] = 0.0f;
-    for (int b = 1; b <= 5; ++b)
-        for (auto [field, v] : { std::pair { "ratio", 2.0f }, { "att", 20.0f }, { "rel", 200.0f }, { "rel_auto", 1.0f }, { "knee", 6.0f }, { "makeup", 0.0f },
+    for (int b = 1; b <= params::mbBands; ++b)
+    {
+        // the typical ratio, attack and release of each band (D-048)
+        for (const auto* field : { "ratio", "att", "rel" })
+            p[params::mb (b, field)] = params::find (params::mb (b, field))->defaultValue;
+        for (auto [field, v] : { std::pair { "rel_auto", 1.0f }, { "knee", 6.0f }, { "makeup", 0.0f },
                                  { "mix", 100.0f }, { "link", 100.0f }, { "mode", 0.0f }, { "solo", 0.0f }, { "bypass", 0.0f }, { "trim", 0.0f } })
             p[params::mb (b, field)] = v;
-    for (auto [id, v] : { std::pair { "bus_on", 1.0f }, { "bus_model", 0.0f }, { "bus_ratio", 1.0f }, { "bus_att", 10.0f }, { "bus_rel_auto", 1.0f },
-                          { "bus_knee", 0.0f }, { "bus_sc_hpf", 100.0f }, { "bus_mix", 100.0f }, { "bus_makeup_auto", 0.0f },
+    }
+    for (auto [id, v] : { std::pair { "bus_on", 1.0f }, { "bus_model", 0.0f }, { "bus_ratio_v", 2.0f }, { "bus_att", 25.0f }, { "bus_rel_auto", 1.0f },
+                          { "bus_knee", 0.0f }, { "bus_sc_hpf", 90.0f }, { "bus_mix", 100.0f }, { "bus_makeup_auto", 0.0f }, { "bus_makeup", 0.0f },
                           { "sat_on", 1.0f }, { "clip_on", 1.0f }, { "infl_input", 0.0f }, { "infl_curve", 0.0f },
                           { "infl_output", 0.0f }, { "infl_clip", 1.0f }, { "infl_split", 0.0f },
                           { "st_on", 1.0f }, { "st_guard_on", 1.0f }, { "st_guard_thr", 0.0f }, { "st_ms_balance", 0.0f }, { "st_split_freq", 4500.0f },
@@ -267,7 +274,7 @@ Features Twin::run (const ParamMap& knobs, const juce::AudioBuffer<float>& audio
         {
             h.analyzer.process (chans[0], chans[1], len);
             const auto& mb = h.chain.getMultiband();
-            for (int b = 0; b < 5; ++b)
+            for (int b = 0; b < params::mbBands; ++b)
             {
                 f.mbLevel[(size_t) b] += std::max (-100.0f, mb.bandLevelDb (b));
                 f.mbGr[(size_t) b] += -mb.gainReductionDb (b);
@@ -289,7 +296,7 @@ Features Twin::run (const ParamMap& knobs, const juce::AudioBuffer<float>& audio
     }
     if (meterBlocks > 0)
     {
-        for (int b = 0; b < 5; ++b)
+        for (int b = 0; b < params::mbBands; ++b)
         {
             f.mbLevel[(size_t) b] /= meterBlocks;
             f.mbGr[(size_t) b] /= meterBlocks;
@@ -397,11 +404,11 @@ ParamMap Matcher::formula (const ParamMap& start, const Features& f0)
     double excess = 0.0;
     if (target.hasCrest)
     {
-        const auto ours = crest5 (f0.crest), refs = crest5 (target.crest);
-        for (size_t b = 0; b < 5; ++b)
+        const auto ours = crestMb (f0.crest), refs = crestMb (target.crest);
+        for (size_t b = 0; b < (size_t) params::mbBands; ++b)
         {
             const double e = ours[b] - refs[b];
-            excess += e / 5.0;
+            excess += e / params::mbBands;
             mbTargetGr[b] = e > 0.5 ? std::clamp (e, 0.5, 4.0) : 0.0;
             p[dims()[(size_t) dimMb0 + b].id] = mbTargetGr[b] > 0.0 ? (float) std::clamp (f0.mbLevel[b] - 2.0 * mbTargetGr[b], -40.0, 0.0) : 0.0f;
         }
@@ -424,7 +431,7 @@ ParamMap Matcher::formula (const ParamMap& start, const Features& f0)
     return p;
 }
 
-void Matcher::correct (ParamMap& p, const Features& f, const std::array<double, 5>& targetGr)
+void Matcher::correct (ParamMap& p, const Features& f, const std::array<double, params::mbBands>& targetGr)
 {
     const auto dev = tonalDeviation (f.tonal, target.tonal);
     for (size_t b = 0; b < 6; ++b)
@@ -433,7 +440,7 @@ void Matcher::correct (ParamMap& p, const Features& f, const std::array<double, 
         auto& g = p[d.id];
         g = std::clamp (std::round ((g - 0.85f * (float) dev[b]) * 10.0f) / 10.0f, d.lo, d.hi);
     }
-    for (size_t b = 0; b < 5; ++b)
+    for (size_t b = 0; b < (size_t) params::mbBands; ++b)
         if (targetGr[b] > 0.0)
         {
             auto& thr = p[dims()[(size_t) dimMb0 + b].id];

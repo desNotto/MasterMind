@@ -1,5 +1,7 @@
 #pragma once
 
+#include "state/Parameters.h"
+
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include <array>
@@ -35,7 +37,7 @@ struct Features
     std::array<double, 4> width {};
     double lufs = -100.0, truePeak = -100.0, harshness = 0.0, lowCorr = 1.0;
     // module meters averaged over the excerpt (for the formulas)
-    std::array<double, 5> mbLevel {}, mbGr {};
+    std::array<double, params::mbBands> mbLevel {}, mbGr {};
     double busLevel = -100.0, busGr = 0.0;
     std::array<double, 2> eqLevel { -100.0, -100.0 }; // detector level of the dynamic EQ bands 1 and 2
     double grStd = 0.0; // pumping: standard deviation of the limiter gain reduction (10 ms means), dB
@@ -119,7 +121,7 @@ private:
     Features eval (int worker, const ParamMap& p);
     void evalBatch (std::vector<ParamMap>& ps, std::vector<Features>& out);
     ParamMap formula (const ParamMap& start, const Features& neutral);
-    void correct (ParamMap& p, const Features& f, const std::array<double, 5>& mbTargetGr);
+    void correct (ParamMap& p, const Features& f, const std::array<double, params::mbBands>& mbTargetGr);
     std::vector<double> search (const std::vector<double>& start, double sigma, int lambda, int generations, const std::vector<double>& prior, double priorWeight, ParamMap& base,
                                 double& bestOut);
 
@@ -130,7 +132,7 @@ private:
     int preroll;
     Target target;
     std::vector<std::unique_ptr<Twin>> twins;
-    std::array<double, 5> mbTargetGr {};
+    std::array<double, params::mbBands> mbTargetGr {};
 };
 
 /** Reach target with a distortion budget (D-042): every candidate mix of the loudness stages

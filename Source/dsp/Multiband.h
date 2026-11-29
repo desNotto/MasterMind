@@ -8,11 +8,13 @@
 
 namespace mm::dsp
 {
-/** 4.3 Five-band dynamics with Linkwitz-Riley or linear-phase crossovers. */
+/** 4.3 Four-band dynamics (D-048: Sub, Low-mid, High-mid, Air) with Linkwitz-Riley or
+    linear-phase crossovers. */
 class Multiband final : public Module
 {
 public:
-    static constexpr int numBands = 5;
+    static constexpr int numBands = 4;
+    static constexpr int numXo = numBands - 1;
 
     struct Band
     {
@@ -27,7 +29,7 @@ public:
     struct Settings
     {
         bool linearPhase = false;
-        std::array<float, 4> crossovers { 80.0f, 250.0f, 1500.0f, 5500.0f };
+        std::array<float, numXo> crossovers { 120.0f, 650.0f, 5500.0f };
         std::array<Band, numBands> bands;
     } settings;
 
@@ -44,10 +46,10 @@ public:
     void buildLinearPhase (const Settings& snapshot);
 
     /** Sorted crossover frequencies with a minimum spacing. */
-    static std::array<double, 4> sanitise (const std::array<float, 4>& xo, double fs);
+    static std::array<double, numXo> sanitise (const std::array<float, numXo>& xo, double fs);
 
 private:
-    void updateCrossovers (const std::array<double, 4>& xo) noexcept;
+    void updateCrossovers (const std::array<double, numXo>& xo) noexcept;
     void splitMinimumPhase (int ch, float* x, int len) noexcept;
     void splitLinearPhase (int ch, float* x, int len) noexcept;
     void compressBands (int len) noexcept;
@@ -57,11 +59,11 @@ private:
 
     struct Channel
     {
-        std::array<LinkwitzRiley, 4> xo;
-        std::array<Cascade, 6> ap; // b1: ap2,ap3,ap4 (0..2), b2: ap3,ap4 (3..4), b3: ap4 (5)
+        std::array<LinkwitzRiley, numXo> xo;
+        std::array<Cascade, 3> ap; // b1: ap2, ap3 (0..1), b2: ap3 (2)
     };
     std::array<Channel, 2> chans;
-    std::array<FreqRamp, 4> xoRamp;
+    std::array<FreqRamp, numXo> xoRamp;
 
     struct BandDyn
     {
@@ -73,7 +75,7 @@ private:
 
     juce::AudioBuffer<float> bandBuf; // [ch * numBands + band]
     juce::AudioBuffer<float> scratch;
-    std::array<juce::dsp::Convolution, 8> conv; // [ch * 4 + k] low-pass k
+    std::array<juce::dsp::Convolution, 2 * numXo> conv; // [ch * numXo + k] low-pass k
     DelayLine linDelay;
 };
 } // namespace mm::dsp

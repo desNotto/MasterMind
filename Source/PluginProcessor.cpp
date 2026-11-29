@@ -7,7 +7,7 @@ namespace
 {
 const juce::Identifier stateType { "MasterMindState" };
 const juce::Identifier stateVersionKey { "stateVersion" };
-constexpr int stateVersion = 2; // 2: six-band Saturation (D-047)
+constexpr int stateVersion = 3; // 2: six-band Saturation (D-047), 3: four-band Multiband, new Bus Comp (D-048)
 } // namespace
 
 /** Background worker: rebuilds linear-phase kernels and keeps the reported latency current. */
@@ -256,27 +256,32 @@ void MasterMindProcessor::setStateInformation (const void* data, int sizeInBytes
     if (! state.isValid())
         return;
 
-    // Version 1 is the first format with parameters; version 2 has the six-band Saturation (D-047).
-    if ((int) state.getProperty (stateVersionKey, 1) < 2)
+    // Version 1 is the first format with parameters; version 2 has the six-band Saturation (D-047);
+    // version 3 the four-band Multiband and the new Bus Comp (D-048).
+    if ((int) state.getProperty (stateVersionKey, 1) < 3)
     {
         std::map<juce::String, float> values;
         for (const auto& c : state)
             if (c.hasType ("PARAM"))
                 values[c.getProperty ("id").toString()] = (float) (double) c.getProperty ("value");
-        if (mm::params::migrateSaturation (values))
-            for (int b = 1; b <= mm::params::satBands; ++b)
-                for (const auto* f : { "drive", "type", "bias", "mix", "out", "solo", "mute" })
+        const auto before = values;
+        const bool sat = mm::params::migrateSaturation (values);
+        const bool comp = mm::params::migrateCompressors (values);
+        if (sat || comp)
+            for (const auto& [id, value] : values)
+            {
+                const auto it = before.find (id);
+                if (it != before.end() && it->second == value)
+                    continue;
+                auto node = state.getChildWithProperty ("id", id);
+                if (! node.isValid())
                 {
-                    const auto id = mm::params::sat (b, f);
-                    auto node = state.getChildWithProperty ("id", id);
-                    if (! node.isValid())
-                    {
-                        node = juce::ValueTree ("PARAM");
-                        node.setProperty ("id", id, nullptr);
-                        state.appendChild (node, nullptr);
-                    }
-                    node.setProperty ("value", values[id], nullptr);
+                    node = juce::ValueTree ("PARAM");
+                    node.setProperty ("id", id, nullptr);
+                    state.appendChild (node, nullptr);
                 }
+                node.setProperty ("value", value, nullptr);
+            }
     }
     const auto extra = state.getChildWithName ("Extra");
     if (extra.isValid())

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "state/Parameters.h"
 #include "ui/Theme.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -71,6 +72,11 @@ public:
     float valueStep = 0.0f;
     std::function<juce::String (float)> formatter;
 
+    /** D-048: the step in use (valueStep, else whole numbers or the parameter's own step) and the
+        value text without textOverride. */
+    float step() const noexcept { return valueStep > 0.0f ? valueStep : autoStep; }
+    juce::String valueText() const;
+
     /** Dial diameter (32 by default; the saturation Drive knob is larger). */
     void setDialSize (float px) { dial = px; repaint(); }
     float preferredHeight() const noexcept { return dial + 32.0f; }
@@ -92,6 +98,9 @@ private:
     juce::AudioProcessorValueTreeState& apvts;
     juce::String id, label;
     juce::RangedAudioParameter* param = nullptr;
+    const params::Spec* spec = nullptr;
+    float autoStep = 0.0f;
+    float snap (float plain) const;
     juce::Colour colour;
     bool bipolar;
     juce::Point<float> lastDrag;

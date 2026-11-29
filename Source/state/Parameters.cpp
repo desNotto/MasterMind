@@ -102,19 +102,31 @@ std::vector<Spec> build()
     v.push_back (b ("rs_delta", "Resonance Delta Listen", false));
 
     // ---- 4.3 Multiband dynamics ------------------------------------------------------------
-    static constexpr float xoDefaults[4] = { 80.0f, 250.0f, 1500.0f, 5500.0f };
+    // D-048: four bands with the ranges of the mastering table (Sub, Low-mid, High-mid, Air);
+    // crossover 4 and band 5 keep their IDs and are unused
+    static constexpr float xoDefaults[4] = { 120.0f, 650.0f, 5500.0f, 5500.0f };
+    struct MbRanges { float rLo, rHi, rDef, aLo, aHi, aDef, lLo, lHi, lDef; bool relAuto; };
+    static constexpr MbRanges mbRanges[mbBandsV1] = {
+        { 1.5f, 2.0f, 1.8f, 30.0f, 70.0f, 50.0f, 150.0f, 300.0f, 200.0f, true },  // Sub 20-120 Hz
+        { 1.3f, 1.8f, 1.5f, 20.0f, 50.0f, 35.0f, 100.0f, 200.0f, 150.0f, false }, // Low-mid to 650 Hz
+        { 1.2f, 1.5f, 1.4f, 10.0f, 30.0f, 20.0f, 50.0f, 150.0f, 100.0f, false },  // High-mid to 5.5 kHz
+        { 1.1f, 1.5f, 1.3f, 1.0f, 10.0f, 5.0f, 20.0f, 80.0f, 50.0f, false },      // Air
+        { 1.0f, 10.0f, 1.5f, 0.5f, 200.0f, 20.0f, 10.0f, 1000.0f, 200.0f, false }, // unused (old band 5)
+    };
     v.push_back (b ("mb_on", "Multiband On", false));
     v.push_back (c ("mb_xover_type", "Multiband Crossover", choice::xoverType, 0, false));
     for (int i = 1; i <= 4; ++i)
-        v.push_back (f (mbXo (i), "Crossover " + juce::String (i), 30.0f, 16000.0f, xoDefaults[i - 1], Unit::hz, 700.0f));
-    for (int band = 1; band <= mbBands; ++band)
+        v.push_back (f (mbXo (i), "Crossover " + juce::String (i) + (i > mbBands - 1 ? " (unused)" : ""), 30.0f, 16000.0f, xoDefaults[i - 1], Unit::hz, 700.0f));
+    for (int band = 1; band <= mbBandsV1; ++band)
     {
-        const auto n = "MB " + juce::String (band) + " ";
+        const auto n = "MB " + juce::String (band) + " " + (band > mbBands ? "(unused) " : "");
+        const auto& r = mbRanges[band - 1];
+        const bool old = band > mbBands;
         v.push_back (f (mb (band, "thr"), n + "Threshold", -60.0f, 0.0f, -20.0f, Unit::dB));
-        v.push_back (f (mb (band, "ratio"), n + "Ratio", 1.0f, 10.0f, 1.5f, Unit::ratio, 2.5f));
-        v.push_back (f (mb (band, "att"), n + "Attack", 0.5f, 200.0f, 20.0f, Unit::ms, 20.0f));
-        v.push_back (f (mb (band, "rel"), n + "Release", 10.0f, 1000.0f, 200.0f, Unit::ms, 150.0f));
-        v.push_back (b (mb (band, "rel_auto"), n + "Release Auto", false));
+        v.push_back (f (mb (band, "ratio"), n + "Ratio", r.rLo, r.rHi, r.rDef, Unit::ratio, old ? 2.5f : 0.0f));
+        v.push_back (f (mb (band, "att"), n + "Attack", r.aLo, r.aHi, r.aDef, Unit::ms, old ? 20.0f : 0.0f));
+        v.push_back (f (mb (band, "rel"), n + "Release", r.lLo, r.lHi, r.lDef, Unit::ms, old ? 150.0f : 0.0f));
+        v.push_back (b (mb (band, "rel_auto"), n + "Release Auto", r.relAuto));
         v.push_back (f (mb (band, "knee"), n + "Knee", 0.0f, 12.0f, 6.0f, Unit::dB));
         v.push_back (f (mb (band, "makeup"), n + "Makeup", -12.0f, 12.0f, 0.0f, Unit::dB));
         v.push_back (f (mb (band, "mix"), n + "Mix", 0.0f, 100.0f, 100.0f, Unit::percent));
@@ -142,15 +154,16 @@ std::vector<Spec> build()
     v.push_back (b ("bus_on", "Bus Comp On", false));
     v.push_back (c ("bus_model", "Bus Comp Model", choice::busModel, 0));
     v.push_back (f ("bus_thr", "Bus Comp Threshold", -40.0f, 0.0f, -12.0f, Unit::dB));
-    v.push_back (c ("bus_ratio", "Bus Comp Ratio", choice::busRatio, 1));
-    v.push_back (f ("bus_att", "Bus Comp Attack", 0.1f, 30.0f, 10.0f, Unit::ms, 5.0f));
-    v.push_back (f ("bus_rel", "Bus Comp Release", 50.0f, 1200.0f, 200.0f, Unit::ms, 250.0f));
+    // D-048: the ranges of the mastering table; the ratio moved to bus_ratio_v (appended)
+    v.push_back (c ("bus_ratio", "Bus Comp Ratio (unused)", choice::busRatio, 1));
+    v.push_back (f ("bus_att", "Bus Comp Attack", 10.0f, 50.0f, 25.0f, Unit::ms));
+    v.push_back (f ("bus_rel", "Bus Comp Release", 100.0f, 400.0f, 200.0f, Unit::ms));
     v.push_back (b ("bus_rel_auto", "Bus Comp Release Auto", true));
     v.push_back (c ("bus_knee", "Bus Comp Knee", choice::knee, 0));
-    v.push_back (f ("bus_sc_hpf", "Bus Comp SC HPF", 20.0f, 300.0f, 100.0f, Unit::hz, 90.0f));
-    v.push_back (f ("bus_mix", "Bus Comp Mix", 0.0f, 100.0f, 100.0f, Unit::percent));
+    v.push_back (f ("bus_sc_hpf", "Bus Comp SC HPF", 40.0f, 150.0f, 90.0f, Unit::hz));
+    v.push_back (f ("bus_mix", "Bus Comp Mix", 70.0f, 100.0f, 100.0f, Unit::percent));
     v.push_back (f ("bus_detect", "Bus Comp Peak/RMS", 0.0f, 100.0f, 50.0f, Unit::percent));
-    v.push_back (f ("bus_link", "Bus Comp Stereo Link", 0.0f, 100.0f, 100.0f, Unit::percent));
+    v.push_back (f ("bus_link", "Bus Comp Stereo Link", 70.0f, 100.0f, 100.0f, Unit::percent));
     v.push_back (b ("bus_makeup_auto", "Bus Comp Auto Makeup", false));
 
     // ---- 4.6 Saturation --------------------------------------------------------------------
@@ -250,6 +263,10 @@ std::vector<Spec> build()
         v.push_back (b (sat (band, "solo"), n + "Solo", false));
         v.push_back (b (sat (band, "mute"), n + "Mute", false));
     }
+
+    // D-048: Bus Comp continuous ratio and manual makeup, appended
+    v.push_back (f ("bus_ratio_v", "Bus Comp Ratio", 1.2f, 4.0f, 2.0f, Unit::ratio));
+    v.push_back (f ("bus_makeup", "Bus Comp Makeup", 0.0f, 4.0f, 0.0f, Unit::dB));
     return v;
 }
 } // namespace
@@ -275,7 +292,9 @@ const Spec* find (const juce::String& id)
     return it == index.end() ? nullptr : &all()[it->second];
 }
 
-juce::String formatValue (const Spec& spec, float value)
+namespace
+{
+juce::String formatWith (const Spec& spec, float value, int decimals)
 {
     if (spec.kind == Kind::toggle)
         return value >= 0.5f ? "On" : "Off";
@@ -290,10 +309,10 @@ juce::String formatValue (const Spec& spec, float value)
 
     switch (spec.unit)
     {
-        case Unit::dB: return signedDb (value, 1) + " dB";
-        case Unit::dBTP: return signedDb (value, 1) + " dBTP";
-        case Unit::dBFS: return signedDb (value, 1) + " dBFS";
-        case Unit::lufs: return signedDb (value, 1) + " LUFS";
+        case Unit::dB: return signedDb (value, decimals < 0 ? 1 : decimals) + " dB";
+        case Unit::dBTP: return signedDb (value, decimals < 0 ? 1 : decimals) + " dBTP";
+        case Unit::dBFS: return signedDb (value, decimals < 0 ? 1 : decimals) + " dBFS";
+        case Unit::lufs: return signedDb (value, decimals < 0 ? 1 : decimals) + " LUFS";
         case Unit::hz:
             if (value >= 1000.0f)
                 return juce::String (value / 1000.0f, value >= 10000.0f ? 1 : 2) + " kHz";
@@ -301,14 +320,42 @@ juce::String formatValue (const Spec& spec, float value)
         case Unit::ms:
             if (value >= 1000.0f)
                 return juce::String (value / 1000.0f, 2) + " s";
-            return juce::String (value, value < 10.0f ? 1 : 0) + " ms";
+            return juce::String (value, decimals >= 0 ? decimals : (value < 10.0f ? 1 : 0)) + " ms";
         case Unit::percent: return juce::String (juce::roundToInt (value)) + "%";
-        case Unit::ratio: return juce::String (value, value < 10.0f ? 1 : 0) + ":1";
+        case Unit::ratio: return juce::String (value, decimals >= 0 ? decimals : (value < 10.0f ? 1 : 0)) + ":1";
         case Unit::degrees: return juce::String (juce::roundToInt (value)) + juce::String (juce::CharPointer_UTF8 ("\xc2\xb0"));
         case Unit::none: break;
     }
 
-    return juce::String (value, std::abs (value) < 10.0f ? 2 : 1);
+    return juce::String (value, decimals >= 0 ? decimals : (std::abs (value) < 10.0f ? 2 : 1));
+}
+} // namespace
+
+juce::String formatValue (const Spec& spec, float value) { return formatWith (spec, value, -1); }
+
+float knobStep (const Spec& spec)
+{
+    if (spec.kind != Kind::floating)
+        return 0.0f;
+    switch (spec.unit)
+    {
+        case Unit::ratio:
+        case Unit::dBTP: return 0.1f;
+        case Unit::none: return spec.maxValue - spec.minValue <= 20.0f ? 0.1f : 1.0f;
+        default: return 1.0f;
+    }
+}
+
+juce::String formatStepped (const Spec& spec, float value, float step)
+{
+    if (spec.kind != Kind::floating || step <= 0.0f)
+        return formatValue (spec, value);
+    const int decimals = step >= 0.999f ? 0 : (step >= 0.0999f ? 1 : 2);
+    if (value > spec.minValue && value < spec.maxValue) // the range ends print as they are
+        value = std::round (value / step) * step;
+    else if (decimals == 0 && std::abs (value - std::round (value)) > 1.0e-3f)
+        return formatValue (spec, value); // e.g. a 0.5 ms minimum
+    return formatWith (spec, value, decimals);
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
@@ -384,6 +431,57 @@ bool migrateSaturation (std::map<juce::String, float>& values)
         for (int f = 0; f < 7; ++f)
             values[sat (b + 1, fields[f])] = old[src][f];
     }
+    return true;
+}
+
+bool migrateCompressors (std::map<juce::String, float>& values)
+{
+    if (values.count ("bus_ratio") == 0 || values.count ("bus_ratio_v") > 0)
+        return false;
+    const auto get = [&values] (const juce::String& id, float fallback) { const auto it = values.find (id); return it != values.end() ? it->second : fallback; };
+    const auto clampTo = [&values] (const juce::String& id)
+    {
+        if (const auto* s = find (id); s != nullptr && s->kind == Kind::floating)
+            if (auto it = values.find (id); it != values.end())
+                it->second = juce::jlimit (s->minValue, s->maxValue, it->second);
+    };
+
+    // Bus Comp
+    values["bus_ratio_v"] = juce::jlimit (1.2f, 4.0f, busRatioValues[juce::jlimit (0, 5, juce::roundToInt (get ("bus_ratio", 1.0f)))]);
+    for (const auto* id : { "bus_att", "bus_rel", "bus_sc_hpf", "bus_mix", "bus_link" })
+        clampTo (id);
+
+    // Multiband: five old bands to four
+    static const char* const fields[] = { "thr", "ratio", "att", "rel", "rel_auto", "knee", "makeup", "mix", "link", "mode", "solo", "bypass", "trim" };
+    constexpr int numFields = (int) std::size (fields);
+    const bool wasOn = get ("mb_on", 0.0f) >= 0.5f;
+    float oldXo[4];
+    static const float oldXoDefaults[4] = { 80.0f, 250.0f, 1500.0f, 5500.0f };
+    for (int i = 0; i < 4; ++i)
+        oldXo[i] = get (mbXo (i + 1), oldXoDefaults[i]);
+    float old[mbBandsV1][numFields];
+    for (int b = 0; b < mbBandsV1; ++b)
+        for (int f = 0; f < numFields; ++f)
+        {
+            const auto* s = find (mb (b + 1, fields[f]));
+            old[b][f] = get (mb (b + 1, fields[f]), s != nullptr ? s->defaultValue : 0.0f);
+        }
+    static const double centres[mbBands] = { 49.0, 279.0, 1891.0, 10488.0 }; // geometric centres of the new bands
+    for (int b = 0; b < mbBands; ++b)
+    {
+        int src = 0;
+        while (src < 4 && centres[b] >= oldXo[src])
+            ++src;
+        for (int f = 0; f < numFields; ++f)
+        {
+            const auto id = mb (b + 1, fields[f]);
+            const auto* s = find (id);
+            values[id] = wasOn ? old[src][f] : (s != nullptr ? s->defaultValue : old[src][f]);
+            clampTo (id);
+        }
+    }
+    for (int i = 1; i < mbBands; ++i)
+        values[mbXo (i)] = find (mbXo (i))->defaultValue;
     return true;
 }
 } // namespace mm::params

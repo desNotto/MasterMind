@@ -8,7 +8,7 @@ import re
 import sys
 
 root = pathlib.Path(__file__).resolve().parent.parent
-default = root / 'docs/mockups/m1-main-window-v22-2026-11-28/mockup.html'
+default = root / 'docs/mockups/m1-main-window-v23-2026-11-29/mockup.html'
 mockup = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else default
 src = mockup.read_text(encoding='utf-8')
 
@@ -66,7 +66,7 @@ b = src.index('\n};', a)
 mbrec = []
 for m in re.finditer(r"^\s*(\w+):\s*\[(.*)\],?\s*$", src[a:b], re.M):
     texts = re.findall(r"'([^']*)'", m.group(2))
-    assert len(texts) == 5, (m.group(1), len(texts))
+    assert len(texts) == 4, (m.group(1), len(texts))  # four Multiband bands (D-048)
     mbrec.append((m.group(1), texts))
 assert len(mbrec) == 9, len(mbrec)
 

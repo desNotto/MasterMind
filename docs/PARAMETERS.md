@@ -146,15 +146,15 @@ Generated from `Source/state/Parameters.cpp`. The IDs are frozen since M1 (spec 
 | `rs_delta` | Resonance Delta Listen | Off / On | Off | yes |
 | `mb_on` | Multiband On | Off / On | Off | yes |
 | `mb_xover_type` | Multiband Crossover | Linkwitz-Riley, Linear phase | Linkwitz-Riley | no |
-| `mb_xo1_freq` | Crossover 1 | 30 Hz to 16.0 kHz | 80 Hz | yes |
-| `mb_xo2_freq` | Crossover 2 | 30 Hz to 16.0 kHz | 250 Hz | yes |
-| `mb_xo3_freq` | Crossover 3 | 30 Hz to 16.0 kHz | 1.50 kHz | yes |
-| `mb_xo4_freq` | Crossover 4 | 30 Hz to 16.0 kHz | 5.50 kHz | yes |
+| `mb_xo1_freq` | Crossover 1 | 30 Hz to 16.0 kHz | 120 Hz | yes |
+| `mb_xo2_freq` | Crossover 2 | 30 Hz to 16.0 kHz | 650 Hz | yes |
+| `mb_xo3_freq` | Crossover 3 | 30 Hz to 16.0 kHz | 5.50 kHz | yes |
+| `mb_xo4_freq` | Crossover 4 (unused) | 30 Hz to 16.0 kHz | 5.50 kHz | yes |
 | `mb_b1_thr` | MB 1 Threshold | −60.0 dB to 0.0 dB | −20.0 dB | yes |
-| `mb_b1_ratio` | MB 1 Ratio | 1.0:1 to 10:1 | 1.5:1 | yes |
-| `mb_b1_att` | MB 1 Attack | 0.5 ms to 200 ms | 20 ms | yes |
-| `mb_b1_rel` | MB 1 Release | 10 ms to 1.00 s | 200 ms | yes |
-| `mb_b1_rel_auto` | MB 1 Release Auto | Off / On | Off | yes |
+| `mb_b1_ratio` | MB 1 Ratio | 1.5:1 to 2.0:1 | 1.8:1 | yes |
+| `mb_b1_att` | MB 1 Attack | 30 ms to 70 ms | 50 ms | yes |
+| `mb_b1_rel` | MB 1 Release | 150 ms to 300 ms | 200 ms | yes |
+| `mb_b1_rel_auto` | MB 1 Release Auto | Off / On | On | yes |
 | `mb_b1_knee` | MB 1 Knee | 0.0 dB to 12.0 dB | 6.0 dB | yes |
 | `mb_b1_makeup` | MB 1 Makeup | −12.0 dB to 12.0 dB | 0.0 dB | yes |
 | `mb_b1_mix` | MB 1 Mix | 0% to 100% | 100% | yes |
@@ -164,9 +164,9 @@ Generated from `Source/state/Parameters.cpp`. The IDs are frozen since M1 (spec 
 | `mb_b1_bypass` | MB 1 Bypass | Off / On | Off | yes |
 | `mb_b1_trim` | MB 1 Gain Trim | −12.0 dB to 12.0 dB | 0.0 dB | yes |
 | `mb_b2_thr` | MB 2 Threshold | −60.0 dB to 0.0 dB | −20.0 dB | yes |
-| `mb_b2_ratio` | MB 2 Ratio | 1.0:1 to 10:1 | 1.5:1 | yes |
-| `mb_b2_att` | MB 2 Attack | 0.5 ms to 200 ms | 20 ms | yes |
-| `mb_b2_rel` | MB 2 Release | 10 ms to 1.00 s | 200 ms | yes |
+| `mb_b2_ratio` | MB 2 Ratio | 1.3:1 to 1.8:1 | 1.5:1 | yes |
+| `mb_b2_att` | MB 2 Attack | 20 ms to 50 ms | 35 ms | yes |
+| `mb_b2_rel` | MB 2 Release | 100 ms to 200 ms | 150 ms | yes |
 | `mb_b2_rel_auto` | MB 2 Release Auto | Off / On | Off | yes |
 | `mb_b2_knee` | MB 2 Knee | 0.0 dB to 12.0 dB | 6.0 dB | yes |
 | `mb_b2_makeup` | MB 2 Makeup | −12.0 dB to 12.0 dB | 0.0 dB | yes |
@@ -177,9 +177,9 @@ Generated from `Source/state/Parameters.cpp`. The IDs are frozen since M1 (spec 
 | `mb_b2_bypass` | MB 2 Bypass | Off / On | Off | yes |
 | `mb_b2_trim` | MB 2 Gain Trim | −12.0 dB to 12.0 dB | 0.0 dB | yes |
 | `mb_b3_thr` | MB 3 Threshold | −60.0 dB to 0.0 dB | −20.0 dB | yes |
-| `mb_b3_ratio` | MB 3 Ratio | 1.0:1 to 10:1 | 1.5:1 | yes |
-| `mb_b3_att` | MB 3 Attack | 0.5 ms to 200 ms | 20 ms | yes |
-| `mb_b3_rel` | MB 3 Release | 10 ms to 1.00 s | 200 ms | yes |
+| `mb_b3_ratio` | MB 3 Ratio | 1.2:1 to 1.5:1 | 1.4:1 | yes |
+| `mb_b3_att` | MB 3 Attack | 10 ms to 30 ms | 20 ms | yes |
+| `mb_b3_rel` | MB 3 Release | 50 ms to 150 ms | 100 ms | yes |
 | `mb_b3_rel_auto` | MB 3 Release Auto | Off / On | Off | yes |
 | `mb_b3_knee` | MB 3 Knee | 0.0 dB to 12.0 dB | 6.0 dB | yes |
 | `mb_b3_makeup` | MB 3 Makeup | −12.0 dB to 12.0 dB | 0.0 dB | yes |
@@ -190,9 +190,9 @@ Generated from `Source/state/Parameters.cpp`. The IDs are frozen since M1 (spec 
 | `mb_b3_bypass` | MB 3 Bypass | Off / On | Off | yes |
 | `mb_b3_trim` | MB 3 Gain Trim | −12.0 dB to 12.0 dB | 0.0 dB | yes |
 | `mb_b4_thr` | MB 4 Threshold | −60.0 dB to 0.0 dB | −20.0 dB | yes |
-| `mb_b4_ratio` | MB 4 Ratio | 1.0:1 to 10:1 | 1.5:1 | yes |
-| `mb_b4_att` | MB 4 Attack | 0.5 ms to 200 ms | 20 ms | yes |
-| `mb_b4_rel` | MB 4 Release | 10 ms to 1.00 s | 200 ms | yes |
+| `mb_b4_ratio` | MB 4 Ratio | 1.1:1 to 1.5:1 | 1.3:1 | yes |
+| `mb_b4_att` | MB 4 Attack | 1.0 ms to 10 ms | 5.0 ms | yes |
+| `mb_b4_rel` | MB 4 Release | 20 ms to 80 ms | 50 ms | yes |
 | `mb_b4_rel_auto` | MB 4 Release Auto | Off / On | Off | yes |
 | `mb_b4_knee` | MB 4 Knee | 0.0 dB to 12.0 dB | 6.0 dB | yes |
 | `mb_b4_makeup` | MB 4 Makeup | −12.0 dB to 12.0 dB | 0.0 dB | yes |
@@ -202,19 +202,19 @@ Generated from `Source/state/Parameters.cpp`. The IDs are frozen since M1 (spec 
 | `mb_b4_solo` | MB 4 Solo | Off / On | Off | yes |
 | `mb_b4_bypass` | MB 4 Bypass | Off / On | Off | yes |
 | `mb_b4_trim` | MB 4 Gain Trim | −12.0 dB to 12.0 dB | 0.0 dB | yes |
-| `mb_b5_thr` | MB 5 Threshold | −60.0 dB to 0.0 dB | −20.0 dB | yes |
-| `mb_b5_ratio` | MB 5 Ratio | 1.0:1 to 10:1 | 1.5:1 | yes |
-| `mb_b5_att` | MB 5 Attack | 0.5 ms to 200 ms | 20 ms | yes |
-| `mb_b5_rel` | MB 5 Release | 10 ms to 1.00 s | 200 ms | yes |
-| `mb_b5_rel_auto` | MB 5 Release Auto | Off / On | Off | yes |
-| `mb_b5_knee` | MB 5 Knee | 0.0 dB to 12.0 dB | 6.0 dB | yes |
-| `mb_b5_makeup` | MB 5 Makeup | −12.0 dB to 12.0 dB | 0.0 dB | yes |
-| `mb_b5_mix` | MB 5 Mix | 0% to 100% | 100% | yes |
-| `mb_b5_link` | MB 5 Stereo Link | 0% to 100% | 100% | yes |
-| `mb_b5_mode` | MB 5 Mode | Stereo, Mid/Side | Stereo | yes |
-| `mb_b5_solo` | MB 5 Solo | Off / On | Off | yes |
-| `mb_b5_bypass` | MB 5 Bypass | Off / On | Off | yes |
-| `mb_b5_trim` | MB 5 Gain Trim | −12.0 dB to 12.0 dB | 0.0 dB | yes |
+| `mb_b5_thr` | MB 5 (unused) Threshold | −60.0 dB to 0.0 dB | −20.0 dB | yes |
+| `mb_b5_ratio` | MB 5 (unused) Ratio | 1.0:1 to 10:1 | 1.5:1 | yes |
+| `mb_b5_att` | MB 5 (unused) Attack | 0.5 ms to 200 ms | 20 ms | yes |
+| `mb_b5_rel` | MB 5 (unused) Release | 10 ms to 1.00 s | 200 ms | yes |
+| `mb_b5_rel_auto` | MB 5 (unused) Release Auto | Off / On | Off | yes |
+| `mb_b5_knee` | MB 5 (unused) Knee | 0.0 dB to 12.0 dB | 6.0 dB | yes |
+| `mb_b5_makeup` | MB 5 (unused) Makeup | −12.0 dB to 12.0 dB | 0.0 dB | yes |
+| `mb_b5_mix` | MB 5 (unused) Mix | 0% to 100% | 100% | yes |
+| `mb_b5_link` | MB 5 (unused) Stereo Link | 0% to 100% | 100% | yes |
+| `mb_b5_mode` | MB 5 (unused) Mode | Stereo, Mid/Side | Stereo | yes |
+| `mb_b5_solo` | MB 5 (unused) Solo | Off / On | Off | yes |
+| `mb_b5_bypass` | MB 5 (unused) Bypass | Off / On | Off | yes |
+| `mb_b5_trim` | MB 5 (unused) Gain Trim | −12.0 dB to 12.0 dB | 0.0 dB | yes |
 | `lem_on` | Low-End On | Off / On | Off | yes |
 | `lem_mono_on` | Mono Maker On | Off / On | On | yes |
 | `lem_mono_freq` | Mono Freq | 40 Hz to 300 Hz | 120 Hz | yes |
@@ -229,15 +229,15 @@ Generated from `Source/state/Parameters.cpp`. The IDs are frozen since M1 (spec 
 | `bus_on` | Bus Comp On | Off / On | Off | yes |
 | `bus_model` | Bus Comp Model | VCA, Punch | VCA | yes |
 | `bus_thr` | Bus Comp Threshold | −40.0 dB to 0.0 dB | −12.0 dB | yes |
-| `bus_ratio` | Bus Comp Ratio | 1.5:1, 2:1, 3:1, 4:1, 6:1, 10:1 | 2:1 | yes |
-| `bus_att` | Bus Comp Attack | 0.1 ms to 30 ms | 10 ms | yes |
-| `bus_rel` | Bus Comp Release | 50 ms to 1.20 s | 200 ms | yes |
+| `bus_ratio` | Bus Comp Ratio (unused) | 1.5:1, 2:1, 3:1, 4:1, 6:1, 10:1 | 2:1 | yes |
+| `bus_att` | Bus Comp Attack | 10 ms to 50 ms | 25 ms | yes |
+| `bus_rel` | Bus Comp Release | 100 ms to 400 ms | 200 ms | yes |
 | `bus_rel_auto` | Bus Comp Release Auto | Off / On | On | yes |
-| `bus_knee` | Bus Comp Knee | Soft, Hard | Soft | yes |
-| `bus_sc_hpf` | Bus Comp SC HPF | 20 Hz to 300 Hz | 100 Hz | yes |
-| `bus_mix` | Bus Comp Mix | 0% to 100% | 100% | yes |
+| `bus_knee` | Bus Comp Knee | Soft, Medium | Soft | yes |
+| `bus_sc_hpf` | Bus Comp SC HPF | 40 Hz to 150 Hz | 90 Hz | yes |
+| `bus_mix` | Bus Comp Mix | 70% to 100% | 100% | yes |
 | `bus_detect` | Bus Comp Peak/RMS | 0% to 100% | 50% | yes |
-| `bus_link` | Bus Comp Stereo Link | 0% to 100% | 100% | yes |
+| `bus_link` | Bus Comp Stereo Link | 70% to 100% | 100% | yes |
 | `bus_makeup_auto` | Bus Comp Auto Makeup | Off / On | Off | yes |
 | `sat_on` | Saturation On | Off / On | Off | yes |
 | `sat_xo1_freq` | Saturation Old Low/Mid | 60 Hz to 500 Hz | 150 Hz | yes |
@@ -327,3 +327,5 @@ Generated from `Source/state/Parameters.cpp`. The IDs are frozen since M1 (spec 
 | `sat_b6_out` | Saturation Air Output | −12.0 dB to 12.0 dB | 0.0 dB | yes |
 | `sat_b6_solo` | Saturation Air Solo | Off / On | Off | yes |
 | `sat_b6_mute` | Saturation Air Mute | Off / On | Off | yes |
+| `bus_ratio_v` | Bus Comp Ratio | 1.2:1 to 4.0:1 | 2.0:1 | yes |
+| `bus_makeup` | Bus Comp Makeup | 0.0 dB to 4.0 dB | 0.0 dB | yes |

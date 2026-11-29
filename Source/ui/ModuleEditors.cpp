@@ -844,11 +844,13 @@ public:
         const auto r = getLocalBounds().toFloat();
         g.setColour (col::sunk);
         g.fillRoundedRectangle (r, 6.0f);
-        static const char* names[] = { "Low", "Lo-mid", "Mid", "Hi-mid", "High" };
-        float edges[6] = { 20.0f, 0, 0, 0, 0, 20000.0f };
-        for (int i = 1; i <= 4; ++i)
+        const auto* names = params::mbBandNames;
+        float edges[params::mbBands + 1] {};
+        edges[0] = 20.0f;
+        edges[params::mbBands] = 20000.0f;
+        for (int i = 1; i < params::mbBands; ++i)
             edges[i] = ctx.param (params::mbXo (i));
-        for (int b = 0; b < 5; ++b)
+        for (int b = 0; b < params::mbBands; ++b)
         {
             const float x0 = xOf (edges[b]), x1 = xOf (edges[b + 1]);
             const float gr = std::max (0.0f, -ctx.proc.getChain().getMultiband().gainReductionDb (b));
@@ -863,7 +865,7 @@ public:
             g.setFont (font (12.0f));
             g.drawText ((gr > 0.05f ? minusSign() : juce::String()) + juce::String (gr, 1) + " dB", t, juce::Justification::centredLeft, true);
         }
-        for (int i = 1; i <= 4; ++i)
+        for (int i = 1; i < params::mbBands; ++i)
         {
             const float x = xOf (edges[i]);
             g.setColour (col::yellow);
@@ -882,7 +884,7 @@ public:
 
     int handleAt (float x) const
     {
-        for (int i = 1; i <= 4; ++i)
+        for (int i = 1; i < params::mbBands; ++i)
         {
             const float hx = xOf (ctx.param (params::mbXo (i)));
             if (x >= hx - 6.0f && x <= hx + 40.0f)
@@ -905,7 +907,7 @@ public:
         if (drag <= 0)
             return;
         const float lo = drag > 1 ? ctx.param (params::mbXo (drag - 1)) * 1.25f : 30.0f;
-        const float hi = drag < 4 ? ctx.param (params::mbXo (drag + 1)) / 1.25f : 16000.0f;
+        const float hi = drag < params::mbBands - 1 ? ctx.param (params::mbXo (drag + 1)) / 1.25f : 16000.0f;
         const float f = juce::jlimit (lo, hi, fOf (e.position.x - grab));
         auto* p = ctx.apvts.getParameter (params::mbXo (drag));
         p->setValueNotifyingHost (p->convertTo0to1 (f));
@@ -940,8 +942,8 @@ public:
                                                                               { "mix", "Mix", false }, { "link", "Link", false }, { "trim", "Trim", true } };
         for (const auto& [field, label, bi] : fields)
             ks.push_back (&mk (*this, params::mb (band, field), label, "mb." + juce::String (label).toLowerCase(), col::orange, bi));
-        // whole-number steps (mockup v12); Ratio keeps 0.5 steps so that 1.5:1 stays possible
-        static const float stepOf[] = { 1.0f, 0.5f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f };
+        // whole-number steps (mockup v12); Ratio moves in 0.1 steps inside the band range (D-048)
+        static const float stepOf[] = { 1.0f, 0.1f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f };
         for (int i = 0; i < 9; ++i)
         {
             auto* k = ks[(size_t) i];
@@ -951,7 +953,7 @@ public:
         const auto whole = [] (const char* unit) { return [unit] (float v) { return fmtMinus (v, 0) + unit; }; };
         const auto signedWhole = [] (float v) { return (std::abs (v) < 0.5f ? juce::String ("0") : fmtSigned (v, 0)) + " dB"; };
         ks[0]->formatter = whole (" dB");
-        ks[1]->formatter = [] (float v) { return (std::abs (v - std::round (v)) < 0.01f ? juce::String (juce::roundToInt (v)) : juce::String (v, 1)) + ":1"; };
+        ks[1]->formatter = [] (float v) { return juce::String (std::round (v * 10.0f) / 10.0f, 1) + ":1"; };
         ks[2]->formatter = signedWhole;
         ks[3]->formatter = whole (" ms");
         ks[5]->formatter = whole (" dB");
@@ -982,16 +984,16 @@ public:
             g.fillRoundedRectangle (r, 7.0f);
             g.setColour (isSolo ? col::yellow : col::line);
             g.drawRoundedRectangle (r, 7.0f, 1.0f);
-            static const char* names[] = { "Low", "Lo-mid", "Mid", "Hi-mid", "High" };
+            const auto* names = params::mbBandNames;
             auto t = headArea;
             g.setColour (col::text);
             g.setFont (semibold (13.0f));
             const int nw = juce::roundToInt (juce::GlyphArrangement::getStringWidth (semibold (13.0f), names[band - 1])) + 5;
             g.drawText (names[band - 1], t.removeFromLeft (nw), juce::Justification::centredLeft);
-            const float lo = band > 1 ? ctx.param (params::mbXo (band - 1)) : 0.0f, hi = band < 5 ? ctx.param (params::mbXo (band)) : 0.0f;
+            const float lo = band > 1 ? ctx.param (params::mbXo (band - 1)) : 0.0f, hi = band < params::mbBands ? ctx.param (params::mbXo (band)) : 0.0f;
             g.setColour (col::text3);
             g.setFont (font (12.0f));
-            g.drawText (band == 1 ? "<" + hzShort (hi) : (band == 5 ? ">" + hzShort (lo) : hzShort (lo) + juce::String (juce::CharPointer_UTF8 ("\xe2\x80\x93")) + hzShort (hi)), t, juce::Justification::centredLeft, true);
+            g.drawText (band == 1 ? "<" + hzShort (hi) : (band == params::mbBands ? ">" + hzShort (lo) : hzShort (lo) + juce::String (juce::CharPointer_UTF8 ("\xe2\x80\x93")) + hzShort (hi)), t, juce::Justification::centredLeft, true);
         }
         // gain reduction bar
         const float gr = std::max (0.0f, -ctx.proc.getChain().getMultiband().gainReductionDb (band - 1));
@@ -1063,11 +1065,11 @@ public:
 class MultibandEditor final : public ModuleEditor
 {
 public:
-    explicit MultibandEditor (Context& c) : ModuleEditor (c, 2, "5-band dynamics, drag the yellow handles to move the crossovers"), xo (c)
+    explicit MultibandEditor (Context& c) : ModuleEditor (c, 2, "4-band dynamics, drag the yellow handles to move the crossovers"), xo (c)
     {
         soloOff.onClick = [this]
         {
-            for (int b = 1; b <= 5; ++b)
+            for (int b = 1; b <= params::mbBands; ++b)
                 ctx.setParam (params::mb (b, "solo"), 0.0f);
         };
         setTip (soloOff, "t:Solo off\nSwitches off the solo of every band.");
@@ -1086,7 +1088,7 @@ public:
         addAndMakeVisible (xo);
         const auto mk = [this] (juce::Component& parent, const juce::String& id, const juce::String& label, const juce::String& tip, juce::Colour colour, bool bi) -> Knob&
         { return makeKnob (parent, id, label, tip, colour, bi); };
-        for (int b = 1; b <= 5; ++b)
+        for (int b = 1; b <= params::mbBands; ++b)
         {
             cols.push_back (std::make_unique<BandColumn> (ctx, b, mk));
             addAndMakeVisible (*cols.back());
@@ -1099,7 +1101,7 @@ public:
         xoType.setVisible (! compact);
         bandSel.setVisible (compact);
         xo.setVisible (! compact);
-        for (int b = 0; b < 5; ++b)
+        for (int b = 0; b < params::mbBands; ++b)
         {
             cols[(size_t) b]->oneRow = compact;
             cols[(size_t) b]->setVisible (! compact || b == compactBand);
@@ -1134,15 +1136,16 @@ public:
         xo.setBounds (r.removeFromTop (28));
         r.removeFromTop (6);
         const int gap = 8;
-        const int w = (r.getWidth() - 4 * gap) / 5;
-        for (int b = 0; b < 5; ++b)
-            cols[(size_t) b]->setBounds (r.getX() + b * (w + gap), r.getY(), b == 4 ? r.getRight() - (r.getX() + 4 * (w + gap)) : w, std::min (r.getHeight(), 234));
+        constexpr int n = params::mbBands;
+        const int w = (r.getWidth() - (n - 1) * gap) / n;
+        for (int b = 0; b < n; ++b)
+            cols[(size_t) b]->setBounds (r.getX() + b * (w + gap), r.getY(), b == n - 1 ? r.getRight() - (r.getX() + (n - 1) * (w + gap)) : w, std::min (r.getHeight(), 234));
     }
 
     XoBar xo;
     Btn soloOff { "Solo off" };
     Dropdown xoType;
-    Segmented bandSel { { "Low", "Lo-mid", "Mid", "Hi-mid", "High" } };
+    Segmented bandSel { { params::mbBandNames[0], params::mbBandNames[1], params::mbBandNames[2], params::mbBandNames[3] } };
     std::vector<std::unique_ptr<BandColumn>> cols;
     int compactBand = 0;
 };
@@ -2733,7 +2736,7 @@ public:
         for (auto* comp : { (juce::Component*) &time, (juce::Component*) &bandView, (juce::Component*) &modes })
             addAndMakeVisible (*comp);
         auto& rel = makeKnob (*this, "lim_rel", "Release", "li.rel", clMag);
-        rel.textOverride = [this, &rel] { return ctx.param ("lim_rel_auto") >= 0.5f ? juce::String ("Auto") : ctx.apvts.getParameter (rel.getParamId())->getCurrentValueAsText(); };
+        rel.textOverride = [this, &rel] { return ctx.param ("lim_rel_auto") >= 0.5f ? juce::String ("Auto") : rel.valueText(); };
         rel.onUserChange = [this] { ctx.setParam ("lim_rel_auto", 0.0f); };
         row = { &makeKnob (*this, "lim_drive", "Drive", "li.drive", clMag), &makeKnob (*this, "lim_ceiling", "Ceiling", "li.ceil", clMag), &rel,
                 &makeKnob (*this, "lim_lookahead", "Lookahead", "li.la", clMag), &makeKnob (*this, "lim_link", "Link", "li.link", clMag) };
@@ -2747,7 +2750,7 @@ public:
             if (juce::String (id) == "lim_out_clip")
                 k.textOverride = [this, &k]
                 {
-                    return ctx.param ("lim_bands") < 0.5f ? juce::String ("off") : ctx.apvts.getParameter (k.getParamId())->getCurrentValueAsText();
+                    return ctx.param ("lim_bands") < 0.5f ? juce::String ("off") : k.valueText();
                 };
             loudRow.push_back (&k);
         }
@@ -2759,7 +2762,7 @@ public:
             if (juce::String (id) != "lim_transient")
                 k.textOverride = [this, &k]
                 {
-                    return ctx.param ("lim_bands") < 0.5f ? juce::String ("off") : ctx.apvts.getParameter (k.getParamId())->getCurrentValueAsText();
+                    return ctx.param ("lim_bands") < 0.5f ? juce::String ("off") : k.valueText();
                 };
             if (juce::String (id) == "lim_adapt_speed" || juce::String (id) == "lim_adapt_trans" || juce::String (id) == "lim_soften")
                 k.valueStep = 1.0f;
@@ -3470,9 +3473,9 @@ std::unique_ptr<ModuleEditor> createModuleEditor (Context& ctx, int index)
         case 4:
         {
             e = std::make_unique<GenericEditor> (ctx, 4, "glue compressor for the whole mix", orange,
-                                                 std::vector<KSpec> { { "bus_thr", "Thresh", "bc.thr" }, { "bus_ratio", "Ratio", "bc.ratio" }, { "bus_att", "Attack", "bc.attack" },
-                                                                      { "bus_rel", "Release", "bc.release" }, { "bus_sc_hpf", "SC HPF", "bc.schpf" }, { "bus_mix", "Mix", "bc.mix" },
-                                                                      { "bus_detect", "Peak/RMS", "bc.detect" }, { "bus_link", "Link", "bc.link" } });
+                                                 std::vector<KSpec> { { "bus_thr", "Thresh", "bc.thr" }, { "bus_ratio_v", "Ratio", "bc.ratio" }, { "bus_att", "Attack", "bc.attack" },
+                                                                      { "bus_rel", "Release", "bc.release" }, { "bus_makeup", "Makeup", "bc.makeup" }, { "bus_sc_hpf", "SC HPF", "bc.schpf" },
+                                                                      { "bus_mix", "Mix", "bc.mix" }, { "bus_detect", "Peak/RMS", "bc.detect" }, { "bus_link", "Link", "bc.link" } });
             auto* ed = e.get();
             e->knob ("bus_thr")->meterLevel = [ed, &chain]
             {
@@ -3482,11 +3485,14 @@ std::unique_ptr<ModuleEditor> createModuleEditor (Context& ctx, int index)
                 return v <= -99.0f ? noSignal() : v;
             };
             auto* rel = e->knob ("bus_rel");
-            rel->textOverride = [ed, rel] { return ed->ctx.param ("bus_rel_auto") >= 0.5f ? juce::String ("Auto") : ed->ctx.apvts.getParameter (rel->getParamId())->getCurrentValueAsText(); };
+            rel->textOverride = [ed, rel] { return ed->ctx.param ("bus_rel_auto") >= 0.5f ? juce::String ("Auto") : rel->valueText(); };
             rel->onUserChange = [ed] { ed->ctx.setParam ("bus_rel_auto", 0.0f); };
+            auto* mk = e->knob ("bus_makeup");
+            mk->textOverride = [ed, mk] { return ed->ctx.param ("bus_makeup_auto") >= 0.5f ? juce::String ("Auto") : mk->valueText(); };
+            mk->onUserChange = [ed] { ed->ctx.setParam ("bus_makeup_auto", 0.0f); };
             e->toggle ("Auto makeup", "bus_makeup_auto", "t:Auto makeup\nRaises the output by the average gain reduction.", 98);
             e->toggle ("Auto release", "bus_rel_auto", "t:Auto release\nThe compressor sets the release time from the music.", 98);
-            auto& knee = e->toggle ("Soft knee", nullptr, "t:Soft knee\nOn: soft knee, gentle start of compression. Off: hard knee.", 84);
+            auto& knee = e->toggle ("Soft knee", nullptr, "t:Soft knee\nOn: soft knee, gentle start of compression. Off: medium knee, a firmer start.", 84);
             knee.setClickingTogglesState (false);
             knee.onClick = [ed] { ed->ctx.setParam ("bus_knee", ed->ctx.param ("bus_knee") >= 0.5f ? 0.0f : 1.0f); };
             auto* kneePtr = &knee;
@@ -3495,7 +3501,7 @@ std::unique_ptr<ModuleEditor> createModuleEditor (Context& ctx, int index)
             model.attach (ctx.apvts, "bus_model");
             setTip (model, "c:bc.model");
             e->addRight (model, 110);
-            e->history ([&chain] { return chain.getBusComp().gainReductionDb(); }, 6.0f, "typical: 1-2 dB");
+            e->history ([&chain] { return chain.getBusComp().gainReductionDb(); }, 6.0f, "typical: 1-2.5 dB");
             break;
         }
         default: break;

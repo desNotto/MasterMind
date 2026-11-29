@@ -149,8 +149,8 @@ TEST_CASE ("An impulse comes out exactly at the reported latency", "[dsp][latenc
             h.set ("lim_ceiling", 0.0f);
             h.set ("clip_thr", 0.0f);
             h.set ("lem_mono_on", 0.0f);
-            for (int b = 1; b <= 5; ++b)
-                h.set (mm::params::mb (b, "ratio"), 1.0f);
+            for (int b = 1; b <= mm::params::mbBands; ++b)
+                h.set (mm::params::mb (b, "bypass"), 1.0f);
             h.set ("bus_thr", 0.0f);
             h.chain.prepare (48000.0, 512, false);
             const int latency = h.chain.latencySamples();
@@ -248,8 +248,8 @@ TEST_CASE ("Linkwitz-Riley crossover bands sum flat within 0.01 dB", "[dsp][cros
     {
         Host h;
         h.set ("mb_on", 1.0f);
-        for (int b = 1; b <= 5; ++b)
-            h.set (mm::params::mb (b, "ratio"), 1.0f);
+        for (int b = 1; b <= mm::params::mbBands; ++b)
+            h.set (mm::params::mb (b, "bypass"), 1.0f); // the bands still split and sum
         h.chain.prepare (fs, 512, false);
         juce::AudioBuffer<float> b (2, 1 << 15);
         b.clear();
@@ -1021,4 +1021,53 @@ TEST_CASE ("Saturation: a three-band project gets six bands with the old setting
     REQUIRE (mm::params::migrateSaturation (w));
     CHECK (w[mm::params::sat (3, "drive")] == 5.0f);
     CHECK (w[mm::params::sat (4, "drive")] == 1.0f);
+}
+
+TEST_CASE ("Compressors: a five-band Multiband and the old Bus Comp ratio migrate (D-048)", "[state][compressors]")
+{
+    // Multiband on: Sub <- old Low, Low-mid <- old Mid (250-1500 Hz), High-mid <- old Hi-mid, Air <- old High
+    std::map<juce::String, float> v { { "bus_ratio", 3.0f }, { "bus_att", 5.0f }, { "bus_mix", 50.0f }, { "mb_on", 1.0f } };
+    for (int b = 1; b <= 5; ++b)
+    {
+        v[mm::params::mb (b, "thr")] = -10.0f * (float) b;
+        v[mm::params::mb (b, "ratio")] = 4.0f;
+        v[mm::params::mb (b, "att")] = 100.0f;
+    }
+    REQUIRE (mm::params::migrateCompressors (v));
+    CHECK (v["bus_ratio_v"] == 4.0f); // 4:1 is the top of the new range
+    CHECK (v["bus_att"] == 10.0f);
+    CHECK (v["bus_mix"] == 70.0f);
+    const float wantThr[4] = { -10.0f, -30.0f, -40.0f, -50.0f };
+    for (int b = 1; b <= mm::params::mbBands; ++b)
+    {
+        CHECK (v[mm::params::mb (b, "thr")] == wantThr[b - 1]);
+        CHECK (v[mm::params::mb (b, "ratio")] == mm::params::find (mm::params::mb (b, "ratio"))->maxValue);
+        CHECK (v[mm::params::mb (b, "att")] == mm::params::find (mm::params::mb (b, "att"))->maxValue);
+    }
+    CHECK (v[mm::params::mbXo (1)] == 120.0f);
+    CHECK (v[mm::params::mbXo (2)] == 650.0f);
+    CHECK (v[mm::params::mbXo (3)] == 5500.0f);
+    // a new state is left alone
+    CHECK_FALSE (mm::params::migrateCompressors (v));
+    // Multiband off: the bands take the new defaults
+    std::map<juce::String, float> w { { "bus_ratio", 0.0f }, { "mb_on", 0.0f }, { "mb_b1_ratio", 6.0f } };
+    REQUIRE (mm::params::migrateCompressors (w));
+    CHECK (w["bus_ratio_v"] == 1.5f);
+    CHECK (w["mb_b1_ratio"] == Approx (1.8f));
+    CHECK (w["mb_b4_att"] == Approx (5.0f));
+}
+
+TEST_CASE ("Knob steps: whole numbers except ratios, the true peak ceiling and small unitless ranges", "[state][knobs]")
+{
+    using namespace mm::params;
+    CHECK (knobStep (*find ("bus_att")) == 1.0f);
+    CHECK (knobStep (*find ("lim_lookahead")) == 1.0f);
+    CHECK (knobStep (*find ("bus_ratio_v")) == Approx (0.1f));
+    CHECK (knobStep (*find ("lim_ceiling")) == Approx (0.1f));
+    CHECK (knobStep (*find ("eq_b3_q")) == Approx (0.1f));
+    CHECK (knobStep (*find ("bus_on")) == 0.0f);
+    CHECK (formatStepped (*find ("bus_att"), 23.456789f, 1.0f) == "23 ms");
+    CHECK (formatStepped (*find ("bus_thr"), -12.4f, 1.0f) == juce::String (juce::CharPointer_UTF8 ("\xe2\x88\x92")) + "12 dB");
+    CHECK (formatStepped (*find ("bus_ratio_v"), 1.8399f, 0.1f) == "1.8:1");
+    CHECK (formatStepped (*find ("lim_lookahead"), 0.5f, 1.0f) == "0.5 ms"); // the range end keeps its decimals
 }

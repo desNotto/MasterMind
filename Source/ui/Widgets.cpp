@@ -157,6 +157,8 @@ Knob::Knob (juce::AudioProcessorValueTreeState& state, const juce::String& param
 {
     param = apvts.getParameter (id);
     jassert (param != nullptr);
+    spec = params::find (id);
+    autoStep = spec != nullptr ? params::knobStep (*spec) : 0.0f;
     attachment = std::make_unique<juce::ParameterAttachment> (*param, [this] (float) { repaint(); });
     attachment->sendInitialUpdate();
     setRepaintsOnMouseActivity (true);
@@ -166,6 +168,8 @@ void Knob::rebind (const juce::String& paramId)
 {
     id = paramId;
     param = apvts.getParameter (id);
+    spec = params::find (id);
+    autoStep = spec != nullptr ? params::knobStep (*spec) : 0.0f;
     attachment = std::make_unique<juce::ParameterAttachment> (*param, [this] (float) { repaint(); });
     attachment->sendInitialUpdate();
     repaint();
@@ -177,15 +181,33 @@ void Knob::setNorm (float v)
 {
     if (param == nullptr)
         return;
-    float plain = param->convertFrom0to1 (juce::jlimit (0.0f, 1.0f, v));
-    if (valueStep > 0.0f)
-    {
-        const auto range = param->getNormalisableRange();
-        plain = juce::jlimit (range.start, range.end, std::round (plain / valueStep) * valueStep);
-    }
+    const float plain = snap (param->convertFrom0to1 (juce::jlimit (0.0f, 1.0f, v)));
     attachment->setValueAsPartOfGesture (plain);
     if (onUserChange)
         onUserChange();
+}
+
+float Knob::snap (float plain) const
+{
+    const float s = step();
+    if (s <= 0.0f || param == nullptr)
+        return plain;
+    const auto range = param->getNormalisableRange();
+    if (plain <= range.start || plain >= range.end) // the ends stay reachable (e.g. 0.5 ms, 0.1 Q)
+        return juce::jlimit (range.start, range.end, plain);
+    return juce::jlimit (range.start, range.end, std::round (plain / s) * s);
+}
+
+juce::String Knob::valueText() const
+{
+    if (param == nullptr)
+        return {};
+    const float plain = param->convertFrom0to1 (valueNorm());
+    if (formatter)
+        return formatter (plain);
+    if (spec != nullptr && step() > 0.0f)
+        return params::formatStepped (*spec, plain, step());
+    return param->getCurrentValueAsText();
 }
 
 void Knob::resized()
@@ -286,8 +308,7 @@ void Knob::paint (juce::Graphics& g)
     g.setColour (col::text);
     g.drawLine (cx, cy, cx + (r - 7) * std::sin (a), cy - (r - 7) * std::cos (a), 2.0f);
 
-    const auto text = textOverride ? textOverride()
-                      : (param == nullptr ? juce::String() : (formatter ? formatter (param->convertFrom0to1 (valueNorm())) : param->getCurrentValueAsText()));
+    const auto text = textOverride ? textOverride() : valueText();
     g.setFont (semibold (12.5f));
     g.setColour (col::text);
     g.drawText (text, juce::Rectangle<float> (0, dial + 3, b.getWidth(), 15), juce::Justification::centred, false);
@@ -365,9 +386,20 @@ void Knob::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDeta
 {
     const float dir = (w.deltaY > 0 ? 1.0f : -1.0f) * (w.isReversed ? -1.0f : 1.0f);
     attachment->beginGesture();
-    if (valueStep > 0.0f && param != nullptr)
-        setNorm (param->convertTo0to1 (juce::jlimit (param->getNormalisableRange().start, param->getNormalisableRange().end,
-                                                     param->convertFrom0to1 (valueNorm()) + dir * valueStep)));
+    if (step() > 0.0f && param != nullptr)
+    {
+        // a wheel notch moves about 2 % of the travel, rounded to the step, and never less than one
+        // step; Shift moves exactly one step
+        const auto range = param->getNormalisableRange();
+        const float now = param->convertFrom0to1 (valueNorm());
+        float next = e.mods.isShiftDown() ? now + dir * step() : snap (param->convertFrom0to1 (juce::jlimit (0.0f, 1.0f, valueNorm() + 0.02f * dir)));
+        if ((next - now) * dir < step() * 0.5f)
+            next = now + dir * step();
+        next = snap (juce::jlimit (range.start, range.end, next));
+        attachment->setValueAsPartOfGesture (next);
+        if (onUserChange)
+            onUserChange();
+    }
     else
         setNorm (valueNorm() + (e.mods.isShiftDown() ? 0.002f : 0.02f) * dir);
     attachment->endGesture();
@@ -382,7 +414,7 @@ void Knob::showEditor()
     editor->setBounds (valueArea.expanded (2, 1));
     editor->setFont (font (12.5f));
     editor->setJustification (juce::Justification::centred);
-    editor->setText (param->getCurrentValueAsText().retainCharacters ("0123456789.-+" + minusSign()).replace (minusSign(), "-"), false);
+    editor->setText (valueText().retainCharacters ("0123456789.-+" + minusSign()).replace (minusSign(), "-"), false);
     editor->selectAll();
     editor->grabKeyboardFocus();
     auto commit = [this]
@@ -391,14 +423,12 @@ void Knob::showEditor()
             return;
         const auto text = editor->getText().replace (minusSign(), "-");
         auto value = text.getFloatValue();
-        if (param->getCurrentValueAsText().containsIgnoreCase ("kHz") && ! text.containsIgnoreCase ("hz"))
+        if (valueText().containsIgnoreCase ("kHz") && ! text.containsIgnoreCase ("hz"))
             value *= 1000.0f;
         if (text.isNotEmpty())
         {
             attachment->beginGesture();
-            auto plain = param->getNormalisableRange().snapToLegalValue (value);
-            if (valueStep > 0.0f)
-                plain = param->getNormalisableRange().snapToLegalValue (std::round (plain / valueStep) * valueStep);
+            const auto plain = snap (param->getNormalisableRange().snapToLegalValue (value));
             attachment->setValueAsPartOfGesture (plain);
             attachment->endGesture();
         }
@@ -694,8 +724,8 @@ void fillTip (TipBubble& bubble, const juce::String& tip, juce::Component* sourc
                 s.push_back ({ u (k.kind), u (k.tip), u (k.kind) == warning });
                 if (source != nullptr && source->getProperties().contains ("band"))
                 {
-                    const int band = juce::jlimit (0, 4, (int) source->getProperties()["band"]);
-                    static const char* bandNames[] = { "Low", "Lo-mid", "Mid", "Hi-mid", "High" };
+                    const int band = juce::jlimit (0, params::mbBands - 1, (int) source->getProperties()["band"]);
+                    const auto* bandNames = params::mbBandNames;
                     for (const auto& a : multibandAdvice())
                         if (key == a.id)
                             s.push_back ({ u ("\xd0\x9f\xd0\xbe\xd0\xbb\xd0\xbe\xd1\x81\xd0\xb0 ") + bandNames[band], u (a.perBand[(size_t) band]), false });

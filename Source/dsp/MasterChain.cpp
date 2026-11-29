@@ -29,11 +29,11 @@ struct ParamPtrsImpl
     struct EqBand { A on, type, slope, freq, gain, q, place, dyn, thr, range, mode, att, rel; };
     std::array<EqBand, 10> eqb {};
     A mbType;
-    std::array<A, 4> mbXo {};
+    std::array<A, Multiband::numXo> mbXo {};
     struct MbBand { A thr, ratio, att, rel, relAuto, knee, makeup, mix, link, mode, solo, bypass, trim; };
-    std::array<MbBand, 5> mbb {};
+    std::array<MbBand, Multiband::numBands> mbb {};
     A monoOn, monoFreq, monoSlope, monoAmount, rotOn, rotFreq, rotAngle, trOn, trAmount, trMix;
-    A busModel, busThr, busRatio, busAtt, busRel, busRelAuto, busKnee, busSc, busMix, busDetect, busLink, busMakeup;
+    A busModel, busThr, busRatio, busAtt, busRel, busRelAuto, busKnee, busSc, busMix, busDetect, busLink, busMakeup, busMakeupDb;
     struct SatBand { A drive, type, bias, mix, out, solo, mute; };
     std::array<SatBand, params::satBands> satb {};
     A stSplit, stMid, stHigh, stBal, stGuard, stGuardThr;
@@ -80,9 +80,9 @@ ParamPtrsImpl resolve (const params::Raw& r)
         e.rel = r.get (eq (b, "rel"));
     }
     p.mbType = r.get ("mb_xover_type");
-    for (int i = 1; i <= 4; ++i)
+    for (int i = 1; i <= Multiband::numXo; ++i)
         p.mbXo[(size_t) i - 1] = r.get (mbXo (i));
-    for (int b = 1; b <= 5; ++b)
+    for (int b = 1; b <= Multiband::numBands; ++b)
     {
         auto& m = p.mbb[(size_t) b - 1];
         m.thr = r.get (mb (b, "thr"));
@@ -111,7 +111,7 @@ ParamPtrsImpl resolve (const params::Raw& r)
     p.trMix = r.get ("lem_tr_mix");
     p.busModel = r.get ("bus_model");
     p.busThr = r.get ("bus_thr");
-    p.busRatio = r.get ("bus_ratio");
+    p.busRatio = r.get ("bus_ratio_v");
     p.busAtt = r.get ("bus_att");
     p.busRel = r.get ("bus_rel");
     p.busRelAuto = r.get ("bus_rel_auto");
@@ -121,6 +121,7 @@ ParamPtrsImpl resolve (const params::Raw& r)
     p.busDetect = r.get ("bus_detect");
     p.busLink = r.get ("bus_link");
     p.busMakeup = r.get ("bus_makeup_auto");
+    p.busMakeupDb = r.get ("bus_makeup");
     for (int b = 1; b <= params::satBands; ++b)
     {
         auto& s = p.satb[(size_t) b - 1];
@@ -200,9 +201,9 @@ Multiband::Settings mbFrom (const ParamPtrsImpl& p)
 {
     Multiband::Settings s;
     s.linearPhase = iv (p.mbType) == 1;
-    for (int i = 0; i < 4; ++i)
+    for (int i = 0; i < Multiband::numXo; ++i)
         s.crossovers[(size_t) i] = v (p.mbXo[(size_t) i]);
-    for (int b = 0; b < 5; ++b)
+    for (int b = 0; b < Multiband::numBands; ++b)
     {
         const auto& m = p.mbb[(size_t) b];
         auto& d = s.bands[(size_t) b];
@@ -309,16 +310,17 @@ void MasterChain::readSettings() noexcept
     auto& bc = busModule.settings;
     bc.model = iv (q.busModel);
     bc.thresholdDb = v (q.busThr);
-    bc.ratio = params::busRatioValues[std::clamp (iv (q.busRatio), 0, 5)];
+    bc.ratio = v (q.busRatio);
     bc.attackMs = v (q.busAtt);
     bc.releaseMs = v (q.busRel);
     bc.releaseAuto = bv (q.busRelAuto);
-    bc.hardKnee = iv (q.busKnee) == 1;
+    bc.mediumKnee = iv (q.busKnee) == 1;
     bc.scHpf = v (q.busSc);
     bc.mix = v (q.busMix) * 0.01f;
     bc.rmsAmount = v (q.busDetect) * 0.01f;
     bc.link = v (q.busLink) * 0.01f;
     bc.autoMakeup = bv (q.busMakeup);
+    bc.makeupDb = v (q.busMakeupDb);
 
     auto& sa = satModule.settings;
     for (int b = 0; b < params::satBands; ++b)

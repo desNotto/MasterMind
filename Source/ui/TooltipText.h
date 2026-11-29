@@ -55,7 +55,7 @@ const std::vector<TonalAdvice>& tonalAdvice();
 struct BandAdvice
 {
     const char* id;
-    std::array<const char*, 5> perBand;
+    std::array<const char*, 4> perBand; // Sub, Low-mid, High-mid, Air (D-048)
 };
 const std::vector<BandAdvice>& multibandAdvice();
 

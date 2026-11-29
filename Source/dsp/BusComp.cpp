@@ -5,16 +5,17 @@ namespace mm::dsp
 double BusComp::makeupDb (const Settings& s)
 {
     if (! s.autoMakeup)
-        return 0.0;
-    // half of the static reduction of a signal 6 dB above threshold
-    return std::clamp (-0.5 * compressorGainDb (s.thresholdDb + 6.0, s.thresholdDb, s.ratio, s.hardKnee ? 0.0 : 6.0)
+        return std::clamp ((double) s.makeupDb, 0.0, 4.0);
+    // half of the static reduction of a signal 6 dB above threshold, within the 0 to 4 dB of the
+    // mastering table (D-048)
+    return std::clamp (-0.5 * compressorGainDb (s.thresholdDb + 6.0, s.thresholdDb, s.ratio, kneeDb (s))
                            - 0.25 * s.thresholdDb * (1.0 - 1.0 / s.ratio),
-                       0.0, 12.0);
+                       0.0, 4.0);
 }
 
 double BusComp::staticCurveDb (const Settings& s, double inDb)
 {
-    return inDb + compressorGainDb (inDb, s.thresholdDb, s.ratio, s.hardKnee ? 0.0 : 6.0) + makeupDb (s);
+    return inDb + compressorGainDb (inDb, s.thresholdDb, s.ratio, kneeDb (s)) + makeupDb (s);
 }
 
 void BusComp::prepare (const Context& ctx)
@@ -53,7 +54,7 @@ void BusComp::process (float* left, float* right, int numSamples) noexcept
     scFreq.setTarget (settings.scHpf, (int) (0.05 * fs));
     mix.setTarget (settings.mix, 1200);
     makeup.setTarget (dbToGain (makeupDb (settings)), 2400);
-    const double knee = settings.hardKnee ? 0.0 : 6.0;
+    const double knee = kneeDb (settings);
     const double link = settings.link;
 
     float maxGr = 0.0f;

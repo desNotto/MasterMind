@@ -66,8 +66,25 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     sat_xo1_freq and sat_xo2_freq). Returns true when something was migrated. */
 bool migrateSaturation (std::map<juce::String, float>& values);
 
+/** D-048: a project or preset from before the four-band Multiband and the new Bus Comp (no
+    bus_ratio_v value). Bus Comp: the ratio moves from the old choice to bus_ratio_v. Multiband:
+    with the module on, each new band takes the settings of the old band that contains its centre;
+    with it off, the bands take the new defaults. The crossovers take the new defaults (120, 650,
+    5500 Hz). Every value is clamped to the new ranges. Returns true when something was migrated. */
+bool migrateCompressors (std::map<juce::String, float>& values);
+
 /** Text for a parameter value with its unit, as shown in the UI ("4.80 kHz", "-2.5 dB"). */
 juce::String formatValue (const Spec& spec, float value);
+
+/** D-048: the step a knob moves in, in the parameter's own units. Whole numbers, except where a
+    fraction is the point: ratios and the true peak ceiling (0.1), Q and other small unitless
+    ranges (0.1). 0 for toggles and choices. The parameter ranges stay continuous (automation and
+    Auto match are not quantised). */
+float knobStep (const Spec& spec);
+
+/** The value rounded to `step`, printed with as many decimals as the step has ("25 ms", "-12 dB",
+    "1.8:1"). */
+juce::String formatStepped (const Spec& spec, float value, float step);
 
 // ---- ID helpers --------------------------------------------------------------------------------
 inline juce::String eq (int band, const char* field) { return "eq_b" + juce::String (band) + "_" + field; }
@@ -76,7 +93,9 @@ inline juce::String mbXo (int index) { return "mb_xo" + juce::String (index) + "
 inline juce::String sat (int band, const char* field) { return "sat_b" + juce::String (band) + "_" + field; }
 
 inline constexpr int eqBands = 10;
-inline constexpr int mbBands = 5;
+inline constexpr int mbBands = 4;   // D-048: Sub, Low-mid, High-mid, Air
+inline constexpr int mbBandsV1 = 5; // the original five band IDs (band 5 and crossover 4 unused)
+inline const char* const mbBandNames[mbBands] = { "Sub", "Low-mid", "High-mid", "Air" };
 inline constexpr int satBands = 6;   // D-047: Sub, Bass, Low-mid, Mid, Presence, Air
 inline constexpr int satBandsV1 = 3; // the first three IDs, in their original place in the list
 inline const char* const satBandNames[satBands] = { "Sub", "Bass", "Low-mid", "Mid", "Presence", "Air" };
@@ -96,7 +115,7 @@ inline const juce::StringArray xoverType { "Linkwitz-Riley", "Linear phase" };
 inline const juce::StringArray stereoMode { "Stereo", "Mid/Side" };
 inline const juce::StringArray busModel { "VCA", "Punch" };
 inline const juce::StringArray busRatio { "1.5:1", "2:1", "3:1", "4:1", "6:1", "10:1" };
-inline const juce::StringArray knee { "Soft", "Hard" };
+inline const juce::StringArray knee { "Soft", "Medium" }; // D-048: index 1 was "Hard"
 inline const juce::StringArray satType { "Tube", "Tape", "Transformer", "Diode" };
 inline const juce::StringArray clipType { "Hard", "Soft", "Soft knee", "Diode" };
 inline const juce::StringArray limMode { "Transparent", "Balanced", "Aggressive" };

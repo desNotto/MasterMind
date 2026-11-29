@@ -7,11 +7,11 @@ namespace
 int firLengthFor (double fs) { return fs <= 50000.0 ? 4096 : (fs <= 100000.0 ? 8192 : 16384); }
 } // namespace
 
-std::array<double, 4> Multiband::sanitise (const std::array<float, 4>& xo, double fs)
+std::array<double, Multiband::numXo> Multiband::sanitise (const std::array<float, numXo>& xo, double fs)
 {
-    std::array<double, 4> out {};
+    std::array<double, numXo> out {};
     double prev = 20.0;
-    for (int i = 0; i < 4; ++i)
+    for (int i = 0; i < numXo; ++i)
     {
         out[(size_t) i] = std::clamp ((double) xo[(size_t) i], prev * 1.25, fs * 0.45);
         prev = out[(size_t) i];
@@ -40,7 +40,7 @@ void Multiband::prepare (const Context& ctx)
 void Multiband::reset()
 {
     const auto xo = sanitise (settings.crossovers, fs);
-    for (int i = 0; i < 4; ++i)
+    for (int i = 0; i < numXo; ++i)
         xoRamp[(size_t) i].reset (xo[(size_t) i]);
     updateCrossovers (xo);
     for (auto& c : chans)
@@ -65,19 +65,16 @@ void Multiband::reset()
     linDelay.reset();
 }
 
-void Multiband::updateCrossovers (const std::array<double, 4>& xo) noexcept
+void Multiband::updateCrossovers (const std::array<double, numXo>& xo) noexcept
 {
     for (auto& c : chans)
     {
-        for (int i = 0; i < 4; ++i)
+        for (int i = 0; i < numXo; ++i)
             c.xo[(size_t) i].setup (4, fs, xo[(size_t) i]);
-        // allpass compensation: b1 gets xo2..xo4, b2 gets xo3..xo4, b3 gets xo4
+        // allpass compensation: b1 gets xo2 and xo3, b2 gets xo3
         c.xo[1].makeAllpass (c.ap[0]);
         c.xo[2].makeAllpass (c.ap[1]);
-        c.xo[3].makeAllpass (c.ap[2]);
-        c.xo[2].makeAllpass (c.ap[3]);
-        c.xo[3].makeAllpass (c.ap[4]);
-        c.xo[3].makeAllpass (c.ap[5]);
+        c.xo[2].makeAllpass (c.ap[2]);
     }
 }
 
@@ -90,16 +87,14 @@ void Multiband::splitMinimumPhase (int ch, float* x, int len) noexcept
 
     for (int i = 0; i < len; ++i)
     {
-        double lo, hi, lo2, hi2, lo3, hi3, lo4, hi4;
+        double lo, hi, lo2, hi2, lo3, hi3;
         c.xo[0].process (x[i], lo, hi);
         c.xo[1].process (hi, lo2, hi2);
         c.xo[2].process (hi2, lo3, hi3);
-        c.xo[3].process (hi3, lo4, hi4);
-        b[0][i] = (float) c.ap[2].process (c.ap[1].process (c.ap[0].process (lo)));
-        b[1][i] = (float) c.ap[4].process (c.ap[3].process (lo2));
-        b[2][i] = (float) c.ap[5].process (lo3);
-        b[3][i] = (float) lo4;
-        b[4][i] = (float) hi4;
+        b[0][i] = (float) c.ap[1].process (c.ap[0].process (lo));
+        b[1][i] = (float) c.ap[2].process (lo2);
+        b[2][i] = (float) lo3;
+        b[3][i] = (float) hi3;
     }
 }
 
@@ -111,18 +106,17 @@ void Multiband::splitLinearPhase (int ch, float* x, int len) noexcept
 
     float* src[1] = { x };
     juce::dsp::AudioBlock<float> in (src, 1, (size_t) len);
-    for (int k = 0; k < 4; ++k)
+    for (int k = 0; k < numXo; ++k)
     {
         float* dst[1] = { b[k] };
         juce::dsp::AudioBlock<float> out (dst, 1, (size_t) len);
-        conv[(size_t) (ch * 4 + k)].process (juce::dsp::ProcessContextNonReplacing<float> (in, out));
+        conv[(size_t) (ch * numXo + k)].process (juce::dsp::ProcessContextNonReplacing<float> (in, out));
     }
-    // b[k] holds low-pass k; convert to bands: b5 = delayed x - lp4, bk = lpk - lp(k-1)
+    // b[k] holds low-pass k; convert to bands: b4 = delayed x - lp3, bk = lpk - lp(k-1)
     for (int i = 0; i < len; ++i)
     {
-        const float lp1 = b[0][i], lp2 = b[1][i], lp3 = b[2][i], lp4 = b[3][i];
-        b[4][i] = x[i] - lp4; // x is already delayed by the caller
-        b[3][i] = lp4 - lp3;
+        const float lp1 = b[0][i], lp2 = b[1][i], lp3 = b[2][i];
+        b[3][i] = x[i] - lp3; // x is already delayed by the caller
         b[2][i] = lp3 - lp2;
         b[1][i] = lp2 - lp1;
         b[0][i] = lp1;
@@ -132,7 +126,7 @@ void Multiband::splitLinearPhase (int ch, float* x, int len) noexcept
 void Multiband::process (float* left, float* right, int numSamples) noexcept
 {
     const auto target = sanitise (settings.crossovers, fs);
-    for (int i = 0; i < 4; ++i)
+    for (int i = 0; i < numXo; ++i)
         xoRamp[(size_t) i].setTarget (target[(size_t) i], (int) (0.05 * fs));
     for (int b = 0; b < numBands; ++b)
     {
@@ -165,7 +159,7 @@ void Multiband::process (float* left, float* right, int numSamples) noexcept
             linDelay.process (lr, 2, len);
             for (int ch = 0; ch < 2; ++ch)
             {
-                float* top = bandBuf.getWritePointer (ch * numBands + 4);
+                float* top = bandBuf.getWritePointer (ch * numBands + numBands - 1);
                 const float* inp = ch == 0 ? inL : inR;
                 const float* del = ch == 0 ? l : r;
                 for (int i = 0; i < len; ++i)
@@ -175,8 +169,8 @@ void Multiband::process (float* left, float* right, int numSamples) noexcept
         else
         {
             bool ramping = false;
-            std::array<double, 4> xo {};
-            for (int i = 0; i < 4; ++i)
+            std::array<double, numXo> xo {};
+            for (int i = 0; i < numXo; ++i)
             {
                 ramping = ramping || xoRamp[(size_t) i].isRamping();
                 xo[(size_t) i] = xoRamp[(size_t) i].next();
@@ -272,7 +266,7 @@ void Multiband::buildLinearPhase (const Settings& snap)
     const double scale = 1.0 / std::max (1.0e-9, (double) probe[0]);
 
     const auto xo = sanitise (snap.crossovers, fs);
-    for (int k = 0; k < 4; ++k)
+    for (int k = 0; k < numXo; ++k)
     {
         LinkwitzRiley lr;
         lr.setup (4, fs, xo[(size_t) k]);
@@ -293,7 +287,7 @@ void Multiband::buildLinearPhase (const Settings& snap)
                 const double w = 0.42 - 0.5 * std::cos (2.0 * pi * i / (n - 1)) + 0.08 * std::cos (4.0 * pi * i / (n - 1));
                 d[i] = (float) (spec[(size_t) i] * scale * w);
             }
-            conv[(size_t) (ch * 4 + k)].loadImpulseResponse (std::move (ir), fs, juce::dsp::Convolution::Stereo::no,
+            conv[(size_t) (ch * numXo + k)].loadImpulseResponse (std::move (ir), fs, juce::dsp::Convolution::Stereo::no,
                                                              juce::dsp::Convolution::Trim::no,
                                                              juce::dsp::Convolution::Normalise::no);
         }
