@@ -362,6 +362,41 @@ int main (int argc, char** argv)
         feedAudio (proc, 0.1);
     }
 
+    // D-053: the Low-End with every stage working (graph overlays, meters)
+    {
+        const std::initializer_list<std::pair<const char*, double>> le { { "lem_sub_on", 1 }, { "lem_sub_mode", 1 }, { "lem_sub_amount", 40 }, { "lem_lift_db", 4 },
+                                                                         { "lem_tr_on", 1 }, { "lem_tr_amount", 40 }, { "lem_harm_char", 2 }, { "lem_tight_amount", 50 },
+                                                                         { "lem_rot_on", 1 }, { "lem_rot_angle", 90 } };
+        for (auto [id, v] : le)
+            if (auto* prm = proc.getValueTreeState().getParameter (id))
+                prm->setValueNotifyingHost (prm->convertTo0to1 ((float) v));
+        for (auto [w, h] : { std::pair { 1280, 800 }, std::pair { 1000, 640 }, std::pair { 1536, 960 } })
+        {
+            editor->setSize (w, h);
+            editor->showTab ("Master");
+            editor->selectModule (3);
+            for (int i = 0; i < 8; ++i)
+            {
+                feedAudio (proc, 0.25);
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (40);
+                editor->forceUpdate();
+            }
+            const juce::String label = juce::String (w) + "x" + juce::String (h) + " Low-End active";
+            failures += checkLayout (editor->getRoot(), label);
+            failures += checkKnobTips (editor->getRoot(), label);
+            auto image = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
+            const auto file = outDir.getChildFile (juce::String (w) + "x" + juce::String (h) + "-master-le-active.png");
+            file.deleteFile();
+            juce::FileOutputStream os (file);
+            juce::PNGImageFormat().writeImageToStream (image, os);
+            std::printf ("%s: %s\n", label.toRawUTF8(), file.getFullPathName().toRawUTF8());
+        }
+        for (auto [id, v] : le)
+            if (auto* prm = proc.getValueTreeState().getParameter (id))
+                prm->setValueNotifyingHost (prm->getDefaultValue());
+        feedAudio (proc, 0.1);
+    }
+
     // Russian interface strings
     mm::ui::setLanguage (mm::ui::Language::russian);
     for (const char* tab : { "Eyes", "Spectrogram", "Master" })

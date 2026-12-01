@@ -3,6 +3,7 @@
 
 #include "automatch/MatchEngine.h"
 #include "dsp/BusComp.h"
+#include "dsp/LowEnd.h"
 #include "dsp/ClipLimit.h"
 #include "dsp/Dynamics.h"
 #include "dsp/PhaseAuto.h"
@@ -10,6 +11,8 @@
 #include "dsp/SatStereo.h"
 #include "ui/EyesView.h"
 #include "state/Parameters.h"
+
+#include <juce_dsp/juce_dsp.h>
 
 #include <algorithm>
 #include <limits>
@@ -1598,159 +1601,392 @@ public:
     int compactBand = 0;
 };
 
-// ---- Low-End (mockup v13) --------------------------------------------------------------------------------
-const juce::Colour leBlue { 0xff4ea1ff }, leViolet { 0xffb78cff }, leCyan { 0xff7fd0ff };
+// ---- Low-End (D-053) --------------------------------------------------------------------------------------
+const juce::Colour leBlue { 0xff4ea1ff }, leViolet { 0xffb78cff }, leCyan { 0xff7fd0ff }, leGreen { 0xff3ccf91 }, leSub { 0xfff4f1e8 };
 
-/** Low spectrum 20-300 Hz: mid and side of the output, the mono zone, the side after the mono maker
-    (estimated from the filter) and the handles for the mono and rotator frequencies. */
-class LeGraph final : public juce::Component
+juce::String noteName (double hz)
+{
+    if (hz <= 0.0)
+        return {};
+    static const char* names[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+    const int midi = juce::roundToInt (12.0 * std::log2 (hz / 440.0) + 69.0);
+    return juce::String (names[((midi % 12) + 12) % 12]) + juce::String (midi / 12 - 1);
+}
+
+/** The low band (mid) of the module input and output, from LowEnd::readSpectrumInput: FFT 2048 at about
+    2 kHz (1 s), 1/6-octave bands at 160 points from 20 to 300 Hz, smoothed in time. */
+class LeSpectrum
 {
 public:
-    explicit LeGraph (Context& c) : ctx (c) { setTip (*this, "c:le.graph"); }
-    float xOf (double f) const { return (float) (std::log (f / 20.0) / std::log (15.0)) * getWidth(); }
-    double fOf (float x) const { return 20.0 * std::pow (15.0, juce::jlimit (0.0, 1.0, (double) x / getWidth())); }
-    float pb() const { return getHeight() - 14.0f; }
-    float yOf (double db) const { return 8.0f + (float) ((topDb - db) / 48.0) * (pb() - 16.0f); }
-    double topDb = -8.0; // follows the loudest point of the curves (6 dB steps)
+    static constexpr int order = 11, size = 1 << order, points = 160;
+    LeSpectrum()
+    {
+        ringIn.fill (0.0f);
+        ringOut.fill (0.0f);
+        inDb.fill (-120.0f);
+        outDb.fill (-120.0f);
+    }
+    static double freqAt (int p) { return 20.0 * std::pow (15.0, p / (points - 1.0)); }
+
+    /** Reads what the audio thread wrote; returns true when the curves changed. */
+    bool refresh (const mm::dsp::LowEnd& le)
+    {
+        float a[1024], b[1024];
+        int got = 0;
+        for (int guard = 0; guard < 16; ++guard)
+        {
+            const int n = le.readSpectrumInput (a, b, 1024);
+            for (int i = 0; i < n; ++i)
+            {
+                ringIn[(size_t) pos] = a[i];
+                ringOut[(size_t) pos] = b[i];
+                pos = (pos + 1) % size;
+            }
+            got += n;
+            if (n < 1024)
+                break;
+        }
+        rate = le.spectrumRate();
+        if (got == 0)
+            return false;
+        bands (ringIn, inDb);
+        bands (ringOut, outDb);
+        // energy of the band 20-300 Hz in and out
+        double pin = 0.0, pout = 0.0;
+        for (int p = 0; p < points; ++p)
+        {
+            pin += std::pow (10.0, inDb[(size_t) p] / 10.0);
+            pout += std::pow (10.0, outDb[(size_t) p] / 10.0);
+        }
+        hasSignal = pin > 1.0e-7;
+        const float d = hasSignal ? (float) (10.0 * std::log10 ((pout + 1.0e-12) / pin)) : 0.0f;
+        deltaDb = 0.8f * deltaDb + 0.2f * d;
+        return true;
+    }
+
+    std::array<float, points> inDb, outDb;
+    float deltaDb = 0.0f;
+    bool hasSignal = false;
+    double rate = 2000.0;
+
+private:
+    void bands (const std::array<float, size>& ring, std::array<float, points>& out)
+    {
+        std::fill (fft.begin(), fft.end(), 0.0f);
+        for (int i = 0; i < size; ++i)
+        {
+            const float w = 0.5f - 0.5f * std::cos (juce::MathConstants<float>::twoPi * i / (size - 1));
+            fft[(size_t) i] = ring[(size_t) ((pos + i) % size)] * w;
+        }
+        engine.performFrequencyOnlyForwardTransform (fft.data(), true);
+        const double binHz = rate / size, norm = (size / 4.0) * (size / 4.0) * 1.5; // Hann: amplitude, ENBW
+        for (int p = 0; p < points; ++p)
+        {
+            const double f = freqAt (p);
+            const int lo = std::max (1, (int) std::floor (f * 0.944 / binHz)), hi = std::max (lo, (int) std::ceil (f * 1.059 / binHz));
+            double pw = 0.0;
+            for (int k = lo; k <= hi && k < size / 2; ++k)
+                pw += (double) fft[(size_t) k] * fft[(size_t) k];
+            const float db = (float) (10.0 * std::log10 (pw / norm + 1.0e-14));
+            out[(size_t) p] = out[(size_t) p] < -110.0f ? db : 0.6f * out[(size_t) p] + 0.4f * db;
+        }
+    }
+    juce::dsp::FFT engine { order };
+    std::array<float, size * 2> fft {};
+    std::array<float, size> ringIn, ringOut;
+    int pos = 0;
+};
+
+/** The graph of the module (D-053): the low end in (grey) and out (orange) of the module, green where the
+    module adds, red where it takes away; the mono zone, the Bass Lift shelf, the Sub Synth note with a
+    pulse on each kick, the harmonics it adds and the rotator. The handles are dragged with the mouse. */
+class LeView final : public juce::Component
+{
+public:
+    explicit LeView (Context& c) : ctx (c) { setTip (*this, "c:le.graph"); }
+
+    float plotL() const { return 34.0f; }
+    float plotR() const { return getWidth() - 8.0f; }
+    float plotT() const { return 6.0f; }
+    float plotB() const { return getHeight() - 16.0f; }
+    float xOf (double f) const { return plotL() + (float) (std::log (f / 20.0) / std::log (15.0)) * (plotR() - plotL()); }
+    double fOf (float x) const { return 20.0 * std::pow (15.0, juce::jlimit (0.0, 1.0, (double) (x - plotL()) / (plotR() - plotL()))); }
+    float yOf (double db) const { return plotT() + (float) ((topDb - db) / rangeDb) * (plotB() - plotT()); }
+
+    void tick (const mm::dsp::LowEnd::Readout& r, bool spectrumChanged)
+    {
+        ro = r;
+        pulse = r.kickFired ? 1.0f : pulse * 0.82f;
+        if (spectrumChanged)
+        {
+            float peak = -200.0f;
+            for (int p = 0; p < LeSpectrum::points; ++p)
+                peak = std::max ({ peak, spec.inDb[(size_t) p], spec.outDb[(size_t) p] });
+            if (peak > -100.0f)
+            {
+                const double want = std::ceil ((peak + 4.0) / 6.0) * 6.0;
+                topDb = want > topDb ? want : topDb - 0.25 * std::min (6.0, topDb - want);
+            }
+        }
+        repaint();
+    }
+
+    /** The Sub Synth frequency shown on the graph (0 = none). */
+    double subHz() const
+    {
+        if (ctx.param ("lem_sub_on") < 0.5f || ctx.param ("lem_sub_amount") <= 0.0f)
+            return 0.0;
+        if (ctx.param ("lem_sub_mode") < 0.5f)
+            return ctx.param ("lem_sub_tune");
+        double f = ro.followHz * (ctx.param ("lem_sub_octave") >= 0.5f ? 0.5 : 1.0);
+        while (f > 100.0)
+            f *= 0.5;
+        return f >= 20.0 ? f : 0.0;
+    }
 
     void paint (juce::Graphics& g) override
     {
         const auto r = getLocalBounds().toFloat();
         g.setColour (col::sunk);
         g.fillRoundedRectangle (r, 6.0f);
-        const float bottom = pb();
-        g.setFont (font (10.5f));
+        const float L = plotL(), R = plotR(), T = plotT(), B = plotB();
+        // grid
+        g.setFont (font (11.0f));
         for (double f : { 20.0, 30.0, 40.0, 50.0, 60.0, 80.0, 100.0, 150.0, 200.0, 300.0 })
         {
             const float x = xOf (f);
             g.setColour (juce::Colour (0xff1b1f26));
-            g.drawVerticalLine ((int) x, 0.0f, bottom);
+            g.drawVerticalLine ((int) x, T, B);
             g.setColour (col::text3);
-            g.drawText (juce::String ((int) f), juce::Rectangle<float> (x + 2, bottom, 30, 14), juce::Justification::centredLeft);
+            g.drawText (juce::String ((int) f), juce::Rectangle<float> (x - 15.0f, B + 1.0f, 30.0f, 14.0f), juce::Justification::centred);
         }
+        for (double db = std::floor (topDb / 12.0) * 12.0; db > topDb - rangeDb; db -= 12.0)
+        {
+            const float y = yOf (db);
+            if (y < T + 4.0f)
+                continue;
+            g.setColour (juce::Colour (0xff1b1f26));
+            g.drawHorizontalLine ((int) y, L, R);
+            g.setColour (col::text3);
+            g.drawText (fmtMinus (db, 0), juce::Rectangle<float> (2.0f, y - 7.0f, L - 6.0f, 14.0f), juce::Justification::centredRight);
+        }
+        g.saveState();
+        g.reduceClipRegion (juce::Rectangle<float> (L, T, R - L, B - T).toNearestInt());
+
+        // mono zone
+        const bool leOn = ctx.param ("lem_on") >= 0.5f;
         const bool monoOn = ctx.param ("lem_mono_on") >= 0.5f;
-        const float monoF = ctx.param ("lem_mono_freq"), rotF = ctx.param ("lem_rot_freq");
-        const float amount = ctx.param ("lem_mono_amount") / 100.0f;
-        const int order = 1 + juce::roundToInt (ctx.param ("lem_mono_slope")); // 12, 24, 48 dB/oct -> 1, 2, 3 (x2 poles)
+        const float monoF = ctx.param ("lem_mono_freq");
         if (monoOn)
         {
-            g.setColour (leBlue.withAlpha (0.10f));
-            g.fillRect (juce::Rectangle<float> (0.0f, 0.0f, xOf (monoF), bottom));
-            g.setColour (juce::Colour (0xff7fb3ff));
-            g.setFont (font (10.5f, true));
-            g.drawText ("MONO < " + juce::String (juce::roundToInt (monoF)) + " Hz", juce::Rectangle<float> (6.0f, 3.0f, 120.0f, 14.0f), juce::Justification::centredLeft);
+            g.setColour (leBlue.withAlpha (0.09f));
+            g.fillRect (juce::Rectangle<float> (L, T, xOf (monoF) - L, B - T));
         }
-        const auto& f = ctx.snap.lowFreqs;
-        const auto& mid = ctx.snap.out.lowMid;
-        const auto& side = ctx.snap.out.lowSide;
+
+        // in and out of the module, the difference filled
+        const bool show = spec.hasSignal;
+        if (show)
         {
-            float peak = -200.0f;
-            for (auto v : mid)
-                peak = std::max (peak, v);
-            for (auto v : side)
-                peak = std::max (peak, v);
-            if (peak > -150.0f)
-                topDb = std::ceil ((peak + 3.0) / 6.0) * 6.0;
-        }
-        const auto curve = [&] (const std::vector<float>& v, auto&& adjust)
-        {
-            juce::Path p;
-            for (size_t i = 0; i < v.size() && i < f.size(); ++i)
+            const int n = LeSpectrum::points;
+            for (int p = 0; p + 1 < n; ++p)
             {
-                const float x = xOf (f[i]), y = juce::jlimit (0.0f, bottom, yOf (v[i] + adjust (f[i])));
-                i == 0 ? p.startNewSubPath (x, y) : p.lineTo (x, y);
+                const float x0 = xOf (LeSpectrum::freqAt (p)), x1 = xOf (LeSpectrum::freqAt (p + 1));
+                const float i0 = spec.inDb[(size_t) p], i1 = spec.inDb[(size_t) p + 1], o0 = spec.outDb[(size_t) p], o1 = spec.outDb[(size_t) p + 1];
+                const float d = 0.5f * ((o0 - i0) + (o1 - i1));
+                if (std::abs (d) < 0.3f)
+                    continue;
+                juce::Path q;
+                q.startNewSubPath (x0, yOf (i0));
+                q.lineTo (x1, yOf (i1));
+                q.lineTo (x1, yOf (o1));
+                q.lineTo (x0, yOf (o0));
+                q.closeSubPath();
+                g.setColour ((d > 0.0f ? leGreen : col::bad).withAlpha (juce::jlimit (0.15f, 0.45f, std::abs (d) / 10.0f)));
+                g.fillPath (q);
             }
-            return p;
-        };
-        if (! mid.empty() && ctx.snap.out.hasSignal)
-        {
-            g.setColour (col::orange);
-            g.strokePath (curve (mid, [] (double) { return 0.0; }), juce::PathStrokeType (1.8f));
-            g.setColour (col::magenta.withAlpha (0.85f));
-            g.strokePath (curve (side, [] (double) { return 0.0; }), juce::PathStrokeType (1.4f));
-            if (monoOn && ctx.param ("lem_on") >= 0.5f)
+            const auto curve = [&] (const std::array<float, LeSpectrum::points>& v)
             {
-                // side after the mono maker: low-pass share of the side removed by Amount
-                juce::Path after = curve (side, [&] (double fr)
+                juce::Path p;
+                for (int i = 0; i < n; ++i)
                 {
-                    const double lp = 1.0 / std::sqrt (1.0 + std::pow (fr / monoF, order == 3 ? 16.0 : 4.0 * order)); // 12, 24, 48 dB/oct
-                    return 20.0 * std::log10 (std::max (1.0e-3, 1.0 - amount * lp));
-                });
-                juce::Path dashed;
-                const float dash[] = { 4.0f, 3.0f };
-                juce::PathStrokeType (1.2f).createDashedStroke (dashed, after, dash, 2);
-                g.setColour (col::magenta);
-                g.fillPath (dashed);
+                    const float x = xOf (LeSpectrum::freqAt (i)), y = juce::jlimit (T - 2.0f, B + 2.0f, yOf (v[(size_t) i]));
+                    i == 0 ? p.startNewSubPath (x, y) : p.lineTo (x, y);
+                }
+                return p;
+            };
+            g.setColour (col::text3.brighter (0.2f));
+            g.strokePath (curve (spec.inDb), juce::PathStrokeType (1.3f));
+            g.setColour (col::orange);
+            g.strokePath (curve (spec.outDb), juce::PathStrokeType (1.9f));
+        }
+
+        // Bass Lift: the shelf it applies now, drawn from the bottom (4 px per dB)
+        const float liftSet = ctx.param ("lem_lift_db"), liftF = ctx.param ("lem_lift_freq");
+        if (liftSet > 0.0f)
+        {
+            const double fs = ctx.snap.sampleRate > 0.0 ? ctx.snap.sampleRate : 48000.0;
+            const float now = leOn ? ro.liftNowDb : 0.0f;
+            const auto shelfNow = mm::dsp::Coeffs::lowShelf (fs, liftF, 0.71, now), shelfSet = mm::dsp::Coeffs::lowShelf (fs, liftF, 0.71, liftSet);
+            juce::Path fillNow, lineSet;
+            fillNow.startNewSubPath (L, B);
+            for (int i = 0; i <= 80; ++i)
+            {
+                const double f = 20.0 * std::pow (15.0, i / 80.0);
+                const float x = xOf (f);
+                fillNow.lineTo (x, B - 4.0f * (float) shelfNow.magnitudeDb (fs, f));
+                const float ys = B - 4.0f * (float) shelfSet.magnitudeDb (fs, f);
+                i == 0 ? lineSet.startNewSubPath (x, ys) : lineSet.lineTo (x, ys);
+            }
+            fillNow.lineTo (R, B);
+            fillNow.closeSubPath();
+            g.setColour (leGreen.withAlpha (0.22f));
+            g.fillPath (fillNow);
+            const float dash[] = { 3.0f, 3.0f };
+            juce::Path dashed;
+            juce::PathStrokeType (1.2f).createDashedStroke (dashed, lineSet, dash, 2);
+            g.setColour (leGreen);
+            g.fillPath (dashed);
+        }
+
+        // harmonics: where the added harmonics of the strongest note 30-90 Hz land
+        const bool harmOn = ctx.param ("lem_tr_on") >= 0.5f && ctx.param ("lem_tr_amount") > 0.0f;
+        if (harmOn && show)
+        {
+            double f0 = 0.0;
+            float best = -200.0f;
+            for (int p = 0; p < LeSpectrum::points; ++p)
+            {
+                const double f = LeSpectrum::freqAt (p);
+                if (f >= 30.0 && f <= 90.0 && spec.inDb[(size_t) p] > best)
+                {
+                    best = spec.inDb[(size_t) p];
+                    f0 = f;
+                }
+            }
+            static const std::vector<int> sets[] = { { 2, 3 }, { 2, 3, 4 }, { 2, 3, 5, 7 }, { 2, 3, 5 } };
+            const int ch = juce::jlimit (0, 3, juce::roundToInt (ctx.param ("lem_harm_char")));
+            g.setFont (font (11.0f, true));
+            for (int k : sets[ch])
+            {
+                const double f = k * f0;
+                if (f0 <= 0.0 || f > 300.0)
+                    continue;
+                const int p = juce::jlimit (0, LeSpectrum::points - 1, juce::roundToInt (std::log (f / 20.0) / std::log (15.0) * (LeSpectrum::points - 1)));
+                const float x = xOf (f), y = juce::jlimit (T + 18.0f, B - 4.0f, yOf (spec.outDb[(size_t) p]) - 6.0f);
+                juce::Path tri;
+                tri.addTriangle (x - 4.0f, y - 7.0f, x + 4.0f, y - 7.0f, x, y);
+                g.setColour (leCyan);
+                g.fillPath (tri);
+                g.drawText (juce::String (juce::CharPointer_UTF8 ("\xc3\x97")) + juce::String (k), juce::Rectangle<float> (x - 14.0f, y - 21.0f, 28.0f, 13.0f), juce::Justification::centred);
             }
         }
+
+        // rotator
+        if (ctx.param ("lem_rot_on") >= 0.5f)
+        {
+            const float xr = xOf (ctx.param ("lem_rot_freq"));
+            const float dash[] = { 5.0f, 3.0f };
+            g.setColour (leViolet);
+            g.drawDashedLine (juce::Line<float> (xr, T, xr, B), dash, 2, 1.4f);
+        }
+        // mono handle
+        const float xm = xOf (monoF);
+        g.setColour (monoOn ? leBlue : col::text3);
+        g.fillRect (xm - 1.0f, T, 2.0f, B - T);
+        // lift handle
+        if (liftSet > 0.0f)
+        {
+            const float xl = xOf (liftF);
+            g.setColour (leGreen);
+            g.fillRect (xl - 1.0f, B - 34.0f, 2.0f, 34.0f);
+            g.fillEllipse (xl - 4.0f, B - 38.0f, 8.0f, 8.0f);
+        }
+        // sub marker with the pulse of the kicks
+        const double sh = subHz();
+        if (sh > 0.0)
+        {
+            const float xs = xOf (sh);
+            g.setColour (leSub.withAlpha (0.85f));
+            g.fillRect (xs - 1.0f, T + 20.0f, 2.0f, B - T - 20.0f);
+            if (pulse > 0.05f)
+            {
+                const float rad = 5.0f + 10.0f * (1.0f - pulse);
+                g.setColour (leSub.withAlpha (0.8f * pulse));
+                g.drawEllipse (xs - rad, T + 30.0f - rad, 2.0f * rad, 2.0f * rad, 2.0f);
+            }
+            g.fillEllipse (xs - 4.0f, T + 26.0f, 8.0f, 8.0f);
+        }
+        g.restoreState();
+
+        // labels (pills) above the clip
         const auto pill = [&] (float x, float y, const juce::String& t, juce::Colour c, bool dark)
         {
-            const float w = juce::GlyphArrangement::getStringWidth (font (10.5f, true), t) + 12.0f;
-            const juce::Rectangle<float> rr (juce::jlimit (1.0f, (float) getWidth() - w - 1.0f, x - w / 2), y, w, 16.0f);
+            const float w = juce::GlyphArrangement::getStringWidth (font (11.0f, true), t) + 12.0f;
+            const juce::Rectangle<float> rr (juce::jlimit (L + 1.0f, R - w - 1.0f, x - w / 2), y, w, 16.0f);
             g.setColour (c);
             g.fillRoundedRectangle (rr, 4.0f);
             g.setColour (dark ? juce::Colour (0xff06121f) : juce::Colours::white);
-            g.setFont (font (10.5f, true));
+            g.setFont (font (11.0f, true));
             g.drawText (t, rr, juce::Justification::centred);
         };
-        // rotator handle
+        const auto dot = juce::String (juce::CharPointer_UTF8 (" \xc2\xb7 "));
+        if (sh > 0.0)
+            pill (xOf (sh), T + 2.0f, "Sub " + juce::String (juce::roundToInt (sh)) + " Hz" + dot + noteName (sh), leSub, true);
+        if (monoOn)
+            pill (xm, B - 20.0f, "Mono " + juce::String (juce::roundToInt (monoF)) + " Hz", leBlue, true);
+        if (liftSet > 0.0f)
+            pill (xOf (liftF), B - 58.0f, "Lift " + fmtSigned (leOn ? ro.liftNowDb : 0.0f, 1) + " dB", leGreen, true);
         if (ctx.param ("lem_rot_on") >= 0.5f)
-        {
-            const float xr = xOf (rotF);
-            const float dash[] = { 5.0f, 3.0f };
-            g.setColour (leViolet);
-            g.drawDashedLine (juce::Line<float> (xr, 0.0f, xr, bottom), dash, 2, 1.6f);
-            pill (xr, 22.0f, "Rot " + juce::String (juce::roundToInt (rotF)) + " Hz", leViolet, false);
-        }
-        // mono handle
-        {
-            const float xm = xOf (monoF);
-            g.setColour (monoOn ? leBlue : col::text3);
-            g.fillRect (xm - 1.0f, 0.0f, 2.0f, bottom);
-            static const char* slopes[] = { "12", "24", "48" };
-            pill (xm, bottom - 18.0f, "Mono " + juce::String (juce::roundToInt (monoF)) + " Hz " + juce::String (juce::CharPointer_UTF8 ("\xc2\xb7 ")) + slopes[juce::jlimit (0, 2, order - 1)]
-                                         + " dB/oct " + juce::String (juce::CharPointer_UTF8 ("\xc2\xb7 ")) + juce::String (juce::roundToInt (amount * 100.0f)) + "%",
-                  monoOn ? leBlue : col::text3, true);
-        }
+            pill (xOf (ctx.param ("lem_rot_freq")), T + 22.0f, "Rot " + juce::String (juce::roundToInt (ctx.param ("lem_rot_freq"))) + " Hz", leViolet, false);
+
         // legend
-        auto lg = juce::Rectangle<float> ((float) getWidth() - 196.0f, 6.0f, 190.0f, 20.0f);
-        g.setColour (col::sunk);
+        auto lg = juce::Rectangle<float> (R - 214.0f, T + 2.0f, 210.0f, 18.0f);
+        g.setColour (col::sunk.withAlpha (0.85f));
         g.fillRoundedRectangle (lg, 4.0f);
-        g.setColour (col::line);
-        g.drawRoundedRectangle (lg, 4.0f, 1.0f);
-        g.setFont (font (10.5f));
-        const auto item = [&] (float x, juce::Colour c, const char* t, bool dash)
+        g.setFont (font (11.0f));
+        const auto item = [&] (float x, juce::Colour c, const juce::String& t, bool box)
         {
             g.setColour (c);
-            if (dash)
-            {
-                const float d[] = { 4.0f, 3.0f };
-                g.drawDashedLine (juce::Line<float> (lg.getX() + x, lg.getCentreY(), lg.getX() + x + 14.0f, lg.getCentreY()), d, 2, 1.2f);
-            }
+            if (box)
+                g.fillRect (juce::Rectangle<float> (lg.getX() + x, lg.getCentreY() - 4.0f, 10.0f, 8.0f));
             else
-                g.fillRect (juce::Rectangle<float> (lg.getX() + x, lg.getCentreY() - 1.5f, 14.0f, 3.0f));
+                g.fillRect (juce::Rectangle<float> (lg.getX() + x, lg.getCentreY() - 1.0f, 12.0f, 2.5f));
             g.setColour (col::text2);
-            g.drawText (t, juce::Rectangle<float> (lg.getX() + x + 18.0f, lg.getY(), 60.0f, lg.getHeight()), juce::Justification::centredLeft);
+            g.drawText (t, juce::Rectangle<float> (lg.getX() + x + 15.0f, lg.getY(), 50.0f, lg.getHeight()), juce::Justification::centredLeft);
         };
-        item (8.0f, col::orange, "Mid", false);
-        item (56.0f, col::magenta, "Side", false);
-        item (104.0f, col::magenta, "Side after", true);
+        item (6.0f, col::text3.brighter (0.2f), "In", false);
+        item (40.0f, col::orange, "Out", false);
+        item (82.0f, leGreen.withAlpha (0.6f), "Added", true);
+        item (140.0f, col::bad.withAlpha (0.6f), "Removed", true);
+
+        if (! show)
+        {
+            g.setColour (col::text3);
+            g.setFont (font (12.5f));
+            g.drawText (tr ("Play the song: the graph shows the low end before and after the module."), juce::Rectangle<float> (L, T, R - L, B - T), juce::Justification::centred);
+        }
         g.setColour (col::line);
         g.drawRoundedRectangle (r.reduced (0.5f), 6.0f, 1.0f);
     }
 
-    juce::String handleAt (float x) const
+    juce::String handleAt (juce::Point<float> p) const
     {
-        if (std::abs (x - xOf (ctx.param ("lem_mono_freq"))) < 7.0f)
+        const auto near = [&] (double f) { return std::abs (p.x - xOf (f)) < 7.0f; };
+        const double sh = subHz();
+        if (sh > 0.0 && ctx.param ("lem_sub_mode") < 0.5f && near (sh) && p.y < plotT() + 44.0f)
+            return "lem_sub_tune";
+        if (ctx.param ("lem_lift_db") > 0.0f && near (ctx.param ("lem_lift_freq")) && p.y > plotB() - 64.0f)
+            return "lem_lift_freq";
+        if (near (ctx.param ("lem_mono_freq")))
             return "lem_mono_freq";
-        if (ctx.param ("lem_rot_on") >= 0.5f && std::abs (x - xOf (ctx.param ("lem_rot_freq"))) < 7.0f)
+        if (ctx.param ("lem_rot_on") >= 0.5f && near (ctx.param ("lem_rot_freq")))
             return "lem_rot_freq";
         return {};
     }
-    void mouseMove (const juce::MouseEvent& e) override { setMouseCursor (handleAt (e.position.x).isNotEmpty() ? juce::MouseCursor::LeftRightResizeCursor : juce::MouseCursor::NormalCursor); }
+    void mouseMove (const juce::MouseEvent& e) override { setMouseCursor (handleAt (e.position).isNotEmpty() ? juce::MouseCursor::LeftRightResizeCursor : juce::MouseCursor::NormalCursor); }
     void mouseDown (const juce::MouseEvent& e) override
     {
-        drag = handleAt (e.position.x);
+        drag = handleAt (e.position);
         if (drag.isNotEmpty())
             ctx.apvts.getParameter (drag)->beginChangeGesture();
     }
@@ -1769,11 +2005,18 @@ public:
             ctx.apvts.getParameter (drag)->endChangeGesture();
         drag.clear();
     }
+
     Context& ctx;
+    LeSpectrum spec;
+    mm::dsp::LowEnd::Readout ro;
+    float pulse = 0.0f;
+    double topDb = -12.0, rangeDb = 48.0;
     juce::String drag;
 };
 
-/** Phase dial (drag around it for the rotation) and the low-band waveform before (IN) and after (OUT). */
+/** The low-band waveform before and after the phase rotator, with Auto (mockup v18): two 2-second looks
+    at the input low band, then the angle with the most symmetric peaks. A second click restores the
+    previous rotator settings. */
 class LePhase final : public juce::Component
 {
 public:
@@ -1784,10 +2027,8 @@ public:
         setTip (autoBtn, "c:le.auto");
         autoBtn.onClick = [this] { autoClicked(); };
     }
-    void resized() override { autoBtn.setBounds (getWidth() - 52, 105, 46, 18); }
+    void resized() override { autoBtn.setBounds (getWidth() - 52, 3, 48, 18); }
 
-    /** Auto (mockup v18): two 2-second looks at the input low band, then the angle with the most
-        symmetric peaks. A second click restores the previous rotator settings. */
     void autoClicked()
     {
         if (state == AutoState::applied)
@@ -1862,30 +2103,12 @@ public:
         autoBtn.setToggleState (state == AutoState::applied, juce::dontSendNotification);
         repaint();
     }
-    juce::Point<float> centre() const { return { getWidth() / 2.0f, 58.0f }; }
     void paint (juce::Graphics& g) override
     {
         const auto r = getLocalBounds().toFloat();
         g.setColour (col::sunk);
         g.fillRoundedRectangle (r, 6.0f);
-        const auto c = centre();
-        const float rad = 40.0f, angle = ctx.param ("lem_rot_angle");
-        const bool on = ctx.param ("lem_rot_on") >= 0.5f;
-        juce::Path back, arc;
-        back.addCentredArc (c.x, c.y, rad, rad, 0.0f, 0.0f, juce::MathConstants<float>::twoPi, true);
-        g.setColour (col::line2);
-        g.strokePath (back, juce::PathStrokeType (6.0f));
-        if (angle > 0.5f)
-        {
-            arc.addCentredArc (c.x, c.y, rad, rad, 0.0f, 0.0f, juce::degreesToRadians (angle), true);
-            g.setColour (on ? leViolet : col::text3);
-            g.strokePath (arc, juce::PathStrokeType (6.0f));
-        }
-        const float a = juce::degreesToRadians (angle);
-        g.setColour (col::text);
-        g.drawLine (c.x, c.y, c.x + (rad - 10.0f) * std::sin (a), c.y - (rad - 10.0f) * std::cos (a), 2.5f);
-        g.setFont (font (13.0f, true));
-        g.drawText (juce::String (juce::roundToInt (angle)) + juce::String (juce::CharPointer_UTF8 ("\xc2\xb0")), juce::Rectangle<float> (c.x - 30.0f, c.y + 6.0f, 60.0f, 16.0f), juce::Justification::centred);
+        const float half = r.getHeight() / 2.0f, amp = std::max (4.0f, half / 2.0f - 7.0f);
         const auto wave = [&] (const std::vector<float>& w, float y, juce::Colour col2)
         {
             if (w.size() < 2)
@@ -1898,58 +2121,25 @@ public:
             const size_t start = w.size() - n;
             for (size_t i = 0; i < n; ++i)
             {
-                const float x = 8.0f + (float) i / (float) (n - 1) * (getWidth() - 16.0f);
-                const float yy = y - w[start + i] / peak * 11.0f;
+                const float x = 6.0f + (float) i / (float) (n - 1) * (getWidth() - 12.0f);
+                const float yy = y - w[start + i] / peak * amp;
                 i == 0 ? p.startNewSubPath (x, yy) : p.lineTo (x, yy);
             }
             g.setColour (col2);
-            g.strokePath (p, juce::PathStrokeType (1.3f));
+            g.strokePath (p, juce::PathStrokeType (1.2f));
         };
-        g.setFont (font (10.5f));
+        const auto dot = juce::String (juce::CharPointer_UTF8 (" \xc2\xb7 "));
+        g.setFont (font (11.0f));
         g.setColour (col::text3);
-        g.drawText ("before " + juce::String (juce::CharPointer_UTF8 ("\xc2\xb7 ")) + "peaks " + fmtSigned (ctx.snap.in.asymmetry, 0) + "%", juce::Rectangle<float> (8.0f, 106.0f, r.getWidth() - 66.0f, 14.0f), juce::Justification::centredLeft);
-        wave (ctx.snap.in.lowWave, 132.0f, col::text3);
+        g.drawText ("before" + dot + "peaks " + fmtSigned (ctx.snap.in.asymmetry, 0) + "%", juce::Rectangle<float> (6.0f, 2.0f, r.getWidth() - 62.0f, 13.0f), juce::Justification::centredLeft);
+        wave (ctx.snap.in.lowWave, 14.0f + amp, col::text3);
         g.setColour (leViolet);
-        g.drawText ("after " + juce::String (juce::CharPointer_UTF8 ("\xc2\xb7 ")) + "peaks " + fmtSigned (ctx.snap.out.asymmetry, 0) + "%", juce::Rectangle<float> (8.0f, 146.0f, r.getWidth() - 16.0f, 14.0f), juce::Justification::centredLeft);
-        if (state == AutoState::applied)
-            g.drawText ("Auto: " + juce::String (juce::roundToInt (appliedAngle)) + juce::String (juce::CharPointer_UTF8 ("\xc2\xb0")), juce::Rectangle<float> (8.0f, 146.0f, r.getWidth() - 16.0f, 14.0f), juce::Justification::centredRight);
-        wave (ctx.snap.out.lowWave, 170.0f, leViolet);
+        g.drawText ("after" + dot + "peaks " + fmtSigned (ctx.snap.out.asymmetry, 0) + "%", juce::Rectangle<float> (6.0f, half + 1.0f, r.getWidth() - 12.0f, 13.0f), juce::Justification::centredLeft);
+        wave (ctx.snap.out.lowWave, half + 13.0f + amp, leViolet);
         g.setColour (col::line);
         g.drawRoundedRectangle (r.reduced (0.5f), 6.0f, 1.0f);
     }
-    float angleAt (juce::Point<float> p) const
-    {
-        const auto c = centre();
-        float deg = juce::radiansToDegrees (std::atan2 (p.x - c.x, c.y - p.y));
-        if (deg < 0.0f)
-            deg += 360.0f;
-        return std::round (deg);
-    }
-    void mouseDown (const juce::MouseEvent& e) override
-    {
-        dragging = e.position.getDistanceFrom (centre()) < 56.0f;
-        if (dragging)
-        {
-            ctx.apvts.getParameter ("lem_rot_angle")->beginChangeGesture();
-            mouseDrag (e);
-        }
-    }
-    void mouseDrag (const juce::MouseEvent& e) override
-    {
-        if (! dragging)
-            return;
-        auto* p = ctx.apvts.getParameter ("lem_rot_angle");
-        p->setValueNotifyingHost (p->convertTo0to1 (angleAt (e.position)));
-        repaint();
-    }
-    void mouseUp (const juce::MouseEvent&) override
-    {
-        if (dragging)
-            ctx.apvts.getParameter ("lem_rot_angle")->endChangeGesture();
-        dragging = false;
-    }
     Context& ctx;
-    bool dragging = false;
     Btn autoBtn { "Auto" };
     enum class AutoState { idle, listening, applied } state = AutoState::idle;
     std::vector<std::vector<float>> segments;
@@ -1958,151 +2148,403 @@ public:
     bool prevOn = false;
 };
 
-/** Translator: the strongest low note and the harmonics the module adds (2nd and 3rd from
-    Translator and 2nd/3rd), with the lower limit of a phone speaker. */
-class LeTrans final : public juce::Component
-{
-public:
-    explicit LeTrans (Context& c) : ctx (c) { setTip (*this, "c:le.transg"); }
-    float xOf (double f) const { return 8.0f + (float) (std::log (f / 20.0) / std::log (20.0)) * (getWidth() - 16.0f); }
-    void paint (juce::Graphics& g) override
-    {
-        const auto r = getLocalBounds().toFloat();
-        g.setColour (col::sunk);
-        g.fillRoundedRectangle (r, 6.0f);
-        const float base = getHeight() - 22.0f;
-        g.setFont (font (10.5f));
-        g.setColour (col::text3);
-        for (double f : { 50.0, 100.0, 200.0 })
-            g.drawText (juce::String ((int) f), juce::Rectangle<float> (xOf (f) - 15.0f, base + 4.0f, 30.0f, 14.0f), juce::Justification::centred);
-        const float dash[] = { 3.0f, 3.0f };
-        g.setColour (col::text2);
-        g.drawDashedLine (juce::Line<float> (xOf (100.0), 8.0f, xOf (100.0), base), dash, 2, 1.0f);
-        g.drawText ("phone speaker", juce::Rectangle<float> (xOf (100.0) + 4.0f, 6.0f, 100.0f, 14.0f), juce::Justification::centredLeft);
-        // strongest note 30-90 Hz in the output mid spectrum
-        double f0 = 41.2;
-        const auto& fr = ctx.snap.lowFreqs;
-        const auto& mid = ctx.snap.out.lowMid;
-        float best = -200.0f;
-        for (size_t i = 0; i < fr.size() && i < mid.size(); ++i)
-            if (fr[i] >= 30.0 && fr[i] <= 90.0 && mid[i] > best)
-            {
-                best = mid[i];
-                f0 = fr[i];
-            }
-        static const char* names[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
-        const int midi = juce::roundToInt (12.0 * std::log2 (f0 / 440.0) + 69.0);
-        const auto noteName = juce::String (names[((midi % 12) + 12) % 12]) + juce::String (midi / 12 - 1);
-        const bool on = ctx.param ("lem_tr_on") >= 0.5f;
-        const float amount = on ? ctx.param ("lem_tr_amount") / 100.0f : 0.0f, mix = ctx.param ("lem_tr_mix") / 100.0f;
-        const float full = base - 30.0f;
-        const auto bar = [&] (double f, float h, juce::Colour c, const juce::String& t)
-        {
-            const float x = xOf (f);
-            g.setColour (c);
-            g.fillRoundedRectangle (juce::Rectangle<float> (x - 7.0f, base - h, 14.0f, h), 2.0f);
-            g.setFont (font (10.5f));
-            g.drawText (t, juce::Rectangle<float> (x - 20.0f, base - h - 15.0f, 40.0f, 13.0f), juce::Justification::centred);
-        };
-        bar (f0, full, col::text3, noteName);
-        if (amount > 0.001f)
-        {
-            bar (2.0 * f0, std::max (3.0f, full * amount * 2.0f * (1.0f - mix)), leBlue, "2nd");
-            bar (3.0 * f0, std::max (3.0f, full * amount * 2.0f * mix), leCyan, "3rd");
-        }
-        g.setColour (col::line2);
-        g.drawHorizontalLine ((int) base, 8.0f, r.getWidth() - 8.0f);
-        g.setColour (col::line);
-        g.drawRoundedRectangle (r.reduced (0.5f), 6.0f, 1.0f);
-    }
-    Context& ctx;
-};
-
+/** D-053: six sections (Sub Synth, Bass Lift, Harmonics, Mono, Tighten, Phase) under the graph. */
 class LowEndEditor final : public ModuleEditor
 {
 public:
-    explicit LowEndEditor (Context& c) : ModuleEditor (c, 3, "mono maker, phase rotator, translator, drag the handles on the graph"), graph (c), phase (c), trans (c)
+    enum Sec { sub, lift, harm, mono, tight, phase, numSecs };
+
+    explicit LowEndEditor (Context& c) : ModuleEditor (c, 3, "sub, bass and harmonics; drag the handles on the graph"), view (c), phaseView (c)
     {
+        // header: what the module does now, Match low end, Delta
         auto& readout = own (std::make_unique<Painter>());
-        readout.setInterceptsMouseClicks (false, false);
+        setTip (readout, "c:le.readout");
         readout.draw = [this] (juce::Graphics& g, juce::Rectangle<int> r)
         {
-            const float tl = ctx.proc.getChain().getLowEnd().translatorLevelDb();
-            const auto v = tl > -90.0f ? fmtMinus (tl, 0) + " dB" : juce::String (juce::CharPointer_UTF8 ("\xe2\x80\x93"));
-            const int vw = juce::roundToInt (juce::GlyphArrangement::getStringWidth (font (12.5f, true), v)) + 4;
-            g.setColour (col::orange);
-            g.setFont (font (12.5f, true));
-            g.drawText (v, r.removeFromRight (vw), juce::Justification::centredRight);
-            g.setColour (col::text3);
-            g.setFont (font (12.5f));
-            g.drawText ("Tr", r, juce::Justification::centredRight);
+            const bool live = view.spec.hasSignal && moduleOn();
+            const float low = live ? view.spec.deltaDb : 0.0f, pk = live ? peakShown : 0.0f;
+            const auto part = [&] (const juce::String& name, const juce::String& v, juce::Colour c)
+            {
+                const int vw = juce::roundToInt (juce::GlyphArrangement::getStringWidth (font (12.5f, true), v)) + 2;
+                g.setColour (c);
+                g.setFont (font (12.5f, true));
+                g.drawText (v, r.removeFromRight (vw), juce::Justification::centredRight);
+                g.setColour (col::text3);
+                g.setFont (font (12.5f));
+                const int nw = juce::roundToInt (juce::GlyphArrangement::getStringWidth (font (12.5f), name)) + 4;
+                g.drawText (name, r.removeFromRight (nw), juce::Justification::centredRight);
+            };
+            part ("Peaks ", fmtSigned (pk, 1) + " dB", pk > 2.0f ? col::warn : col::text2);
+            r.removeFromRight (10);
+            part ("Low ", fmtSigned (low, 1) + " dB", low > 0.3f ? leGreen : (low < -0.3f ? col::bad : col::text2));
         };
         readoutPtr = &readout;
-        addRight (readout, 70);
-        for (auto [btn, id, tip] : { std::tuple { &trBtn, "lem_tr_on", "t:Translator\nAdds harmonics to notes 30-90 Hz so that small speakers play them." },
-                                     { &rotBtn, "lem_rot_on", "t:Phase rotator\nTurns the phase of the low end so that the waveform becomes more symmetric." },
-                                     { &monoBtn, "lem_mono_on", "t:Mono maker\nMakes the low end mono below the Mono frequency." } })
+        addRight (readout, 190);
+        matchBtn.onClick = [this] { matchLowEnd(); };
+        setTip (matchBtn, "c:le.match");
+        addRight (matchBtn, 112);
+        deltaBtn.attach (ctx.apvts, "lem_delta");
+        setTip (deltaBtn, "c:le.delta");
+        addRight (deltaBtn, 58);
+
+        addAndMakeVisible (view);
+        addAndMakeVisible (phaseView);
+
+        // section header controls
+        for (auto [btn, id, tip] : { std::tuple { &subOn, "lem_sub_on", "c:le.subon" }, { &harmOn, "lem_tr_on", "c:le.harmon" }, { &monoOn, "lem_mono_on", "c:le.monoon" },
+                                     { &rotOn, "lem_rot_on", "c:le.roton" }, { &monoSolo, "lem_mono_solo", "c:le.solo" }, { &subOct, "lem_sub_octave", "c:le.suboct" } })
         {
             btn->attach (ctx.apvts, id);
             setTip (*btn, tip);
+            addAndMakeVisible (*btn);
         }
-        addRight (trBtn, 84);
-        addRight (rotBtn, 70);
-        addRight (monoBtn, 56);
-        // D-052: solo of the band below the Mono frequency, next to the blue Mono controls
-        monoSolo.attach (ctx.apvts, "lem_mono_solo");
-        setTip (monoSolo, "c:le.solo");
-        addRight (monoSolo, 26);
-        for (auto* comp : { (juce::Component*) &graph, (juce::Component*) &phase, (juce::Component*) &trans })
-            addAndMakeVisible (*comp);
-        monoKnobs = { &makeKnob (*this, "lem_mono_freq", "Mono", "le.mono", leBlue), &makeKnob (*this, "lem_mono_slope", "Slope", "le.slope", leBlue),
-                      &makeKnob (*this, "lem_mono_amount", "Amount", "le.amount", leBlue) };
-        rotKnobs = { &makeKnob (*this, "lem_rot_freq", "Rot freq", "le.rotfreq", leViolet), &makeKnob (*this, "lem_rot_angle", "Rotate", "le.rotate", leViolet) };
-        trKnobs = { &makeKnob (*this, "lem_tr_amount", "Translator", "le.trans", leCyan), &makeKnob (*this, "lem_tr_mix", "2nd/3rd", "le.trmix", leCyan) };
-        // turning Rotate or Translator above zero switches that part on (D-022)
-        rotKnobs[1]->onUserChange = [this] { if (ctx.param ("lem_rot_angle") > 0.5f) ctx.setParam ("lem_rot_on", 1.0f); };
-        trKnobs[0]->onUserChange = [this] { if (ctx.param ("lem_tr_amount") > 0.5f) ctx.setParam ("lem_tr_on", 1.0f); };
+        subMode.attach (ctx.apvts, "lem_sub_mode");
+        setTip (subMode, "c:le.submode");
+        addAndMakeVisible (subMode);
+        harmChar.attach (ctx.apvts, "lem_harm_char");
+        setTip (harmChar, "c:le.harmchar");
+        addAndMakeVisible (harmChar);
+        subAuto.onClick = [this]
+        {
+            if (lastRo.kickHz < 30.0f)
+            {
+                if (ctx.notify)
+                    ctx.notify (tr ("Play the song with the kick for a few seconds, then press Auto."));
+                return;
+            }
+            ctx.setParam ("lem_sub_tune", (float) juce::jlimit (30, 90, juce::roundToInt (lastRo.kickHz)));
+        };
+        setTip (subAuto, "c:le.subauto");
+        addAndMakeVisible (subAuto);
+
+        // live readouts inside the sections
+        subInfo = &own (std::make_unique<Painter>());
+        setTip (*subInfo, "c:le.subinfo");
+        subInfo->draw = [this] (juce::Graphics& g, juce::Rectangle<int> r)
+        {
+            const bool kick = ctx.param ("lem_sub_mode") < 0.5f;
+            const bool on = ctx.param ("lem_sub_on") >= 0.5f && moduleOn();
+            const auto line1 = r.removeFromTop (18), line2 = r.removeFromTop (16);
+            g.setFont (font (12.0f, true));
+            if (kick)
+            {
+                const float hz = lastRo.kickHz;
+                const float a = on ? view.pulse : 0.0f;
+                g.setColour (col::line2.interpolatedWith (leSub, a));
+                g.fillEllipse (juce::Rectangle<float> ((float) line1.getX(), line1.getCentreY() - 4.0f, 8.0f, 8.0f));
+                g.setColour (col::text);
+                g.drawText ("Kick " + (hz >= 30.0f ? juce::String (juce::roundToInt (hz)) + " Hz " + noteName (hz) : juce::String (juce::CharPointer_UTF8 ("\xe2\x80\x93"))),
+                            line1.withTrimmedLeft (13), juce::Justification::centredLeft);
+            }
+            else
+            {
+                const float hz = lastRo.followHz;
+                g.setColour (hz > 0.0f ? col::text : col::text3);
+                g.drawText ("Bass " + (hz > 0.0f ? noteName (hz) + " " + juce::String (juce::roundToInt (hz)) + " Hz" : juce::String (juce::CharPointer_UTF8 ("\xe2\x80\x93"))),
+                            line1, juce::Justification::centredLeft);
+            }
+            g.setFont (font (11.5f));
+            g.setColour (col::text3);
+            g.drawText ("sub " + (on && lastRo.subDb > -90.0f ? fmtMinus (lastRo.subDb, 0) + " dB" : juce::String (juce::CharPointer_UTF8 ("\xe2\x80\x93"))), line2,
+                        juce::Justification::centredLeft);
+        };
+        liftMeter = &own (std::make_unique<Painter>());
+        setTip (*liftMeter, "c:le.liftmeter");
+        liftMeter->draw = [this] (juce::Graphics& g, juce::Rectangle<int> r)
+        {
+            const float v = moduleOn() && ctx.param ("lem_lift_db") > 0.0f ? lastRo.liftNowDb : 0.0f;
+            drawBar (g, r, v / 6.0f, fmtSigned (v, 1), leGreen, false);
+        };
+        tightMeter = &own (std::make_unique<Painter>());
+        setTip (*tightMeter, "c:le.tightmeter");
+        tightMeter->draw = [this] (juce::Graphics& g, juce::Rectangle<int> r)
+        {
+            const float v = moduleOn() ? tightShown : 0.0f;
+            drawBar (g, r, -v / 12.0f, fmtMinus (v, 1), col::orange, true);
+        };
+        harmMeter = &own (std::make_unique<Painter>());
+        setTip (*harmMeter, "c:le.harmmeter");
+        harmMeter->draw = [this] (juce::Graphics& g, juce::Rectangle<int> r)
+        {
+            const float tl = moduleOn() ? ctx.proc.getChain().getLowEnd().translatorLevelDb() : -100.0f;
+            drawBar (g, r, tl > -90.0f ? (tl + 40.0f) / 40.0f : 0.0f, tl > -90.0f ? fmtMinus (tl, 0) : juce::String (juce::CharPointer_UTF8 ("\xe2\x80\x93")), leCyan, false);
+        };
+
+        // knobs
+        knobsOf[sub] = { &makeKnob (*this, "lem_sub_amount", "Amount", "le.sub.amount", leSub), &makeKnob (*this, "lem_sub_tune", "Tune", "le.sub.tune", leSub),
+                         &makeKnob (*this, "lem_sub_decay", "Decay", "le.sub.decay", leSub) };
+        knobsOf[lift] = { &makeKnob (*this, "lem_lift_db", "Lift", "le.lift", leGreen), &makeKnob (*this, "lem_lift_freq", "Freq", "le.liftfreq", leGreen) };
+        knobsOf[harm] = { &makeKnob (*this, "lem_tr_amount", "Amount", "le.trans", leCyan), &makeKnob (*this, "lem_harm_tone", "Tone", "le.harmtone", leCyan, true),
+                          &makeKnob (*this, "lem_tr_mix", "2nd/3rd", "le.trmix", leCyan) };
+        knobsOf[mono] = { &makeKnob (*this, "lem_mono_freq", "Freq", "le.mono", leBlue), &makeKnob (*this, "lem_mono_slope", "Slope", "le.slope", leBlue),
+                          &makeKnob (*this, "lem_mono_amount", "Amount", "le.amount", leBlue) };
+        knobsOf[tight] = { &makeKnob (*this, "lem_tight_amount", "Amount", "le.tight", col::orange), &makeKnob (*this, "lem_tight_speed", "Speed", "le.tightspeed", col::orange) };
+        knobsOf[phase] = { &makeKnob (*this, "lem_rot_freq", "Freq", "le.rotfreq", leViolet), &makeKnob (*this, "lem_rot_angle", "Rotate", "le.rotate", leViolet) };
+        // turning an amount above zero switches that part on (D-022)
+        knobsOf[sub][0]->onUserChange = [this] { if (ctx.param ("lem_sub_amount") > 0.5f) ctx.setParam ("lem_sub_on", 1.0f); };
+        knobsOf[harm][0]->onUserChange = [this] { if (ctx.param ("lem_tr_amount") > 0.5f) ctx.setParam ("lem_tr_on", 1.0f); };
+        knobsOf[phase][1]->onUserChange = [this] { if (ctx.param ("lem_rot_angle") > 0.5f) ctx.setParam ("lem_rot_on", 1.0f); };
     }
-    int naturalHeight (int) const override { return compact ? headH + 8 + 120 + 8 + knobH + 8 : headH + 8 + 176 + 8 + knobH + 8; }
+
+    static void drawBar (juce::Graphics& g, juce::Rectangle<int> r, float frac, const juce::String& text, juce::Colour c, bool down)
+    {
+        g.setFont (font (11.5f, true));
+        g.setColour (frac > 0.01f ? c : col::text3);
+        g.drawText (text, r.removeFromTop (15), juce::Justification::centred);
+        auto bar = r.reduced (std::max (0, (r.getWidth() - 12) / 2), 2).toFloat();
+        g.setColour (col::sunk);
+        g.fillRoundedRectangle (bar, 3.0f);
+        const float h = bar.getHeight() * juce::jlimit (0.0f, 1.0f, frac);
+        g.setColour (c);
+        g.fillRoundedRectangle (down ? bar.withHeight (h) : bar.withTop (bar.getBottom() - h), 3.0f);
+        g.setColour (col::line);
+        g.drawRoundedRectangle (bar, 3.0f, 1.0f);
+    }
+
+    // ---- layout ----
+    static constexpr int secH = 96, meterW = 36, subInfoW = 104, phaseW = 150;
+    int knobsWidth (int s) const
+    {
+        int w = 0;
+        for (auto* k : knobsOf[s])
+            w += (int) k->getProperties().getWithDefault ("w", 56) + 4;
+        return w - 4;
+    }
+    int extraWidth (int s) const
+    {
+        switch (s)
+        {
+            case sub: return subInfoW;
+            case lift: case tight: case harm: return meterW;
+            case phase: return phaseW;
+            default: return 0;
+        }
+    }
+    int headWidth (int s) const
+    {
+        static const int title[] = { 76, 70, 82, 46, 62, 50 };
+        switch (s)
+        {
+            case sub: return title[s] + subMode.preferredWidth (12.0f) + 6 + 36;
+            case harm: return title[s] + 90 + 6 + 36;
+            case mono: return title[s] + 36 + 4 + 26;
+            case phase: return title[s] + 36;
+            default: return title[s];
+        }
+    }
+    int minWidth (int s) const { return 20 + std::max (headWidth (s), knobsWidth (s) + (extraWidth (s) > 0 ? 10 + extraWidth (s) : 0)); }
+    std::vector<std::vector<int>> rowsFor (int width) const
+    {
+        const auto rowMin = [&] (std::initializer_list<int> ss)
+        {
+            int w = 0;
+            for (int s : ss)
+                w += minWidth (s) + 8;
+            return w - 8;
+        };
+        if (width >= rowMin ({ sub, lift, harm }) && width >= rowMin ({ mono, tight, phase }))
+            return { { sub, lift, harm }, { mono, tight, phase } };
+        return { { sub, lift }, { harm, tight }, { mono, phase } };
+    }
+    int graphH() const { return compact ? 110 : 132; }
+    int naturalHeight (int width) const override
+    {
+        const int rows = (int) rowsFor (width - 20).size();
+        return headH + 16 + graphH() + 8 + rows * secH + (rows - 1) * 8;
+    }
+
+    void layoutBody (juce::Rectangle<int> r) override
+    {
+        view.setBounds (r.removeFromTop (graphH()));
+        r.removeFromTop (8);
+        for (auto& b : secBox)
+            b = {};
+        for (const auto& row : rowsFor (r.getWidth()))
+        {
+            auto rr = r.removeFromTop (secH);
+            r.removeFromTop (8);
+            int need = 0;
+            for (int s : row)
+                need += minWidth (s);
+            const int spare = std::max (0, rr.getWidth() - need - 8 * ((int) row.size() - 1));
+            for (size_t i = 0; i < row.size(); ++i)
+            {
+                const int s = row[i];
+                const int w = i + 1 == row.size() ? rr.getWidth() : minWidth (s) + spare * minWidth (s) / std::max (1, need);
+                placeSection (s, rr.removeFromLeft (w));
+                rr.removeFromLeft (8);
+            }
+        }
+    }
+    void placeSection (int s, juce::Rectangle<int> b)
+    {
+        secBox[(size_t) s] = b;
+        auto head = b.withHeight (26).reduced (8, 3);
+        const auto putRight = [&] (juce::Component& c, int w)
+        {
+            c.setBounds (head.removeFromRight (w));
+            head.removeFromRight (4);
+        };
+        switch (s)
+        {
+            case sub: putRight (subOn, 36); putRight (subMode, subMode.preferredWidth (12.0f)); break;
+            case harm: putRight (harmOn, 36); putRight (harmChar, 90); break;
+            case mono: putRight (monoSolo, 26); putRight (monoOn, 36); break;
+            case phase: putRight (rotOn, 36); break;
+            default: break;
+        }
+        auto body = b.withTrimmedTop (28).reduced (10, 0).withTrimmedBottom (4);
+        layoutKnobRow (body, knobsOf[s]);
+        auto extra = body.withTrimmedLeft (knobsWidth (s) + 10);
+        switch (s)
+        {
+            case sub:
+            {
+                auto e = extra.withWidth (std::max (subInfoW, extra.getWidth()));
+                subInfo->setBounds (e.removeFromTop (36));
+                e.removeFromTop (4);
+                const auto btn = e.withHeight (20).withWidth (std::min (e.getWidth(), 92));
+                subAuto.setBounds (btn);
+                subOct.setBounds (btn);
+                break;
+            }
+            case lift: liftMeter->setBounds (extra.withWidth (meterW).withX (extra.getRight() - meterW)); break;
+            case tight: tightMeter->setBounds (extra.withWidth (meterW).withX (extra.getRight() - meterW)); break;
+            case harm: harmMeter->setBounds (extra.withWidth (meterW).withX (extra.getRight() - meterW)); break;
+            case phase: phaseView.setBounds (extra); break;
+            default: break;
+        }
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        ModuleEditor::paint (g);
+        static const char* titles[] = { "SUB SYNTH", "BASS LIFT", "HARMONICS", "MONO", "TIGHTEN", "PHASE" };
+        const juce::Colour colours[] = { leSub, leGreen, leCyan, leBlue, col::orange, leViolet };
+        for (int s = 0; s < numSecs; ++s)
+        {
+            const auto b = secBox[(size_t) s];
+            if (b.isEmpty())
+                continue;
+            drawSectionBox (g, b);
+            auto t = b.withHeight (26).reduced (10, 0);
+            g.setColour (colours[s]);
+            g.fillEllipse (juce::Rectangle<float> ((float) t.getX(), t.getCentreY() - 3.5f, 7.0f, 7.0f));
+            g.setColour (col::text);
+            g.setFont (semibold (12.5f));
+            g.drawText (titles[s], t.withTrimmedLeft (12), juce::Justification::centredLeft);
+        }
+    }
+
     void update() override
     {
         ModuleEditor::update();
-        graph.repaint();
-        phase.tick();
-        phase.repaint();
-        trans.repaint();
-        readoutPtr->repaint();
+        const auto& le = ctx.proc.getChain().getLowEnd();
+        lastRo = le.readout();
+        const bool changed = view.spec.refresh (le);
+        peakShown = std::max (lastRo.peakGrowthDb, peakShown - 0.05f);
+        tightShown = std::min (lastRo.tightGrDb, tightShown * 0.9f);
+        view.tick (lastRo, changed);
+        phaseView.tick();
+        phaseView.repaint();
+        const bool kick = ctx.param ("lem_sub_mode") < 0.5f;
+        subAuto.setVisible (kick);
+        subOct.setVisible (! kick);
+        const float base = moduleOn() ? 1.0f : 0.55f;
+        knobsOf[harm][2]->setAlpha (base * (ctx.param ("lem_harm_char") < 0.5f ? 1.0f : 0.45f)); // 2nd/3rd: Clean only
+        knobsOf[sub][1]->setAlpha (base * (kick ? 1.0f : 0.45f));                               // Tune and Decay: Kick only
+        knobsOf[sub][2]->setAlpha (base * (kick ? 1.0f : 0.45f));
+        if (matchApplied && changedSinceMatch())
+        {
+            matchApplied = false;
+            refreshMatch();
+        }
+        for (auto* p : { readoutPtr, subInfo, liftMeter, tightMeter, harmMeter })
+            p->repaint();
     }
-    void layoutBody (juce::Rectangle<int> r) override
+
+    // ---- Match low end (D-053): Sub Synth, Bass Lift and Harmonics from the tonal gaps ----
+    static constexpr const char* matchIds[] = { "lem_on", "lem_sub_on", "lem_sub_amount", "lem_sub_tune", "lem_lift_db", "lem_lift_freq", "lem_tr_on", "lem_tr_amount" };
+    void matchLowEnd()
     {
-        auto top = r.removeFromTop (compact ? 120 : 176);
-        if (compact)
+        if (matchApplied)
         {
-            phase.setVisible (false);
-            trans.setVisible (false);
+            for (size_t i = 0; i < std::size (matchIds); ++i)
+                ctx.setParam (matchIds[i], before[i]);
+            matchApplied = false;
+            refreshMatch();
+            return;
         }
-        else
+        const auto& t = ctx.snap.out;
+        if (! t.hasSignal || t.shortTerm < -45.0)
         {
-            trans.setBounds (top.removeFromRight (200));
-            top.removeFromRight (10);
-            phase.setBounds (top.removeFromRight (160));
-            top.removeFromRight (10);
-            phase.setVisible (true);
-            trans.setVisible (true);
+            if (ctx.notify)
+                ctx.notify (tr ("Play the loudest part of the song for 10 seconds, then press Match low end."));
+            return;
         }
-        graph.setBounds (top);
-        r.removeFromTop (8);
-        auto row = r.removeFromTop (knobH);
-        row.removeFromLeft (layoutKnobRow (row, monoKnobs) + 14);
-        row.removeFromLeft (layoutKnobRow (row, rotKnobs) + 14);
-        layoutKnobRow (row, trKnobs);
+        const auto& tg = ctx.snap.targets;
+        const double gapSub = tg.tonal[0] - t.tonalRecent[0], gapBass = tg.tonal[1] - t.tonalRecent[1];
+        for (size_t i = 0; i < std::size (matchIds); ++i)
+            before[i] = ctx.param (matchIds[i]);
+        // the sub: about 8 % of Amount per missing dB (the module output is already in the measurement)
+        double subAmt = ctx.param ("lem_sub_on") >= 0.5f ? ctx.param ("lem_sub_amount") : 0.0;
+        if (std::abs (gapSub) > 0.5)
+            subAmt += 8.0 * gapSub;
+        subAmt = juce::jlimit (0.0, 70.0, std::round (subAmt));
+        // the bass: the shelf at 100 Hz gives about 0.7 dB in the Bass band per dB of Lift
+        double lift = ctx.param ("lem_lift_db");
+        if (std::abs (gapBass) > 0.5)
+            lift += gapBass / 0.7;
+        lift = juce::jlimit (0.0, 6.0, std::round (lift * 2.0) / 2.0);
+        // harmonics: a missing low end also means it does not reach small speakers
+        const double missing = std::max (0.0, gapSub) + 0.5 * std::max (0.0, gapBass);
+        const double harmNow = ctx.param ("lem_tr_on") >= 0.5f ? ctx.param ("lem_tr_amount") : 0.0;
+        const double harmAmt = juce::jlimit (0.0, 40.0, std::max (harmNow, std::round (missing * 6.0)));
+        ctx.setParam ("lem_on", 1.0f);
+        ctx.setParam ("lem_sub_on", subAmt > 0.0 ? 1.0f : 0.0f);
+        ctx.setParam ("lem_sub_amount", (float) subAmt);
+        if (lastRo.kickHz >= 30.0f && ctx.param ("lem_sub_mode") < 0.5f)
+            ctx.setParam ("lem_sub_tune", (float) juce::jlimit (30, 90, juce::roundToInt (lastRo.kickHz)));
+        ctx.setParam ("lem_lift_db", (float) lift);
+        if (lift > 0.0 && before[4] <= 0.0f)
+            ctx.setParam ("lem_lift_freq", 100.0f);
+        ctx.setParam ("lem_tr_on", harmAmt > 0.0 ? 1.0f : 0.0f);
+        ctx.setParam ("lem_tr_amount", (float) harmAmt);
+        for (size_t i = 0; i < std::size (matchIds); ++i)
+            applied[i] = ctx.param (matchIds[i]);
+        matchApplied = true;
+        refreshMatch();
+        if (ctx.notify)
+            ctx.notify (tr ("Low end against the target: sub") + " " + fmtSigned (-gapSub, 1) + " dB, " + tr ("bass") + " " + fmtSigned (-gapBass, 1) + " dB. "
+                        + tr ("Set: Sub") + " " + juce::String (juce::roundToInt (subAmt)) + "%, Lift " + fmtSigned (lift, 1) + " dB, Harmonics "
+                        + juce::String (juce::roundToInt (harmAmt)) + "%.");
     }
-    LeGraph graph;
-    LePhase phase;
-    LeTrans trans;
-    Btn monoBtn { "Mono", true }, rotBtn { "Rotator", true }, trBtn { "Translator", true }, monoSolo { "S", true };
-    Painter* readoutPtr = nullptr;
-    std::vector<Knob*> monoKnobs, rotKnobs, trKnobs;
+    bool changedSinceMatch() const
+    {
+        for (size_t i = 0; i < std::size (matchIds); ++i)
+            if (std::abs (ctx.param (matchIds[i]) - applied[i]) > 0.01f)
+                return true;
+        return false;
+    }
+    void refreshMatch()
+    {
+        matchBtn.setButtonText (matchApplied ? juce::String (juce::CharPointer_UTF8 ("\xe2\x9c\x93 Match low end")) : juce::String ("Match low end"));
+        matchBtn.setToggleState (matchApplied, juce::dontSendNotification);
+    }
+
+    LeView view;
+    LePhase phaseView;
+    Btn subOn { "On", true }, harmOn { "On", true }, monoOn { "On", true }, rotOn { "On", true }, monoSolo { "S", true }, subOct { juce::CharPointer_UTF8 ("Octave \xe2\x88\x92" "1"), true };
+    Btn subAuto { "Auto tune" }, matchBtn { "Match low end" }, deltaBtn { "Delta", true };
+    Segmented subMode { params::choice::subMode };
+    Dropdown harmChar;
+    Painter *readoutPtr = nullptr, *subInfo = nullptr, *liftMeter = nullptr, *tightMeter = nullptr, *harmMeter = nullptr;
+    std::array<std::vector<Knob*>, numSecs> knobsOf;
+    std::array<juce::Rectangle<int>, numSecs> secBox;
+    mm::dsp::LowEnd::Readout lastRo;
+    float peakShown = 0.0f, tightShown = 0.0f;
+    bool matchApplied = false;
+    std::array<float, std::size (matchIds)> before {}, applied {};
 };
 
 // ---- Clipper (mockup v15) --------------------------------------------------------------------------------

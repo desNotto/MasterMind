@@ -31,6 +31,7 @@ struct ParamPtrsImpl
     struct MbBand { A thr, ratio, att, rel, relAuto, knee, makeup, mix, link, mode, solo, bypass, trim, autoGain; };
     std::array<MbBand, Multiband::numBands> mbb {};
     A monoOn, monoFreq, monoSlope, monoAmount, monoSolo, rotOn, rotFreq, rotAngle, trOn, trAmount, trMix;
+    A subOn, subMode, subAmount, subTune, subDecay, subOctave, liftDb, liftFreq, harmChar, harmTone, tightAmount, tightSpeed, leDelta;
     A busModel, busThr, busRatio, busAtt, busRel, busRelAuto, busKnee, busSc, busMix, busDetect, busLink, busMakeup, busMakeupDb;
     struct SatBand { A drive, type, bias, mix, out, solo, mute; };
     std::array<SatBand, params::satBands> satb {};
@@ -92,6 +93,19 @@ ParamPtrsImpl resolve (const params::Raw& r)
     p.trOn = r.get ("lem_tr_on");
     p.trAmount = r.get ("lem_tr_amount");
     p.trMix = r.get ("lem_tr_mix");
+    p.subOn = r.get ("lem_sub_on");
+    p.subMode = r.get ("lem_sub_mode");
+    p.subAmount = r.get ("lem_sub_amount");
+    p.subTune = r.get ("lem_sub_tune");
+    p.subDecay = r.get ("lem_sub_decay");
+    p.subOctave = r.get ("lem_sub_octave");
+    p.liftDb = r.get ("lem_lift_db");
+    p.liftFreq = r.get ("lem_lift_freq");
+    p.harmChar = r.get ("lem_harm_char");
+    p.harmTone = r.get ("lem_harm_tone");
+    p.tightAmount = r.get ("lem_tight_amount");
+    p.tightSpeed = r.get ("lem_tight_speed");
+    p.leDelta = r.get ("lem_delta");
     p.busModel = r.get ("bus_model");
     p.busThr = r.get ("bus_thr");
     p.busRatio = r.get ("bus_ratio_v");
@@ -262,6 +276,19 @@ void MasterChain::readSettings() noexcept
     le.trOn = bv (q.trOn);
     le.trAmount = v (q.trAmount) * 0.01f;
     le.trMix = v (q.trMix) * 0.01f;
+    le.subOn = bv (q.subOn);
+    le.subMode = iv (q.subMode);
+    le.subAmount = v (q.subAmount) * 0.01f;
+    le.subTune = v (q.subTune);
+    le.subDecayMs = v (q.subDecay);
+    le.subOctave = bv (q.subOctave);
+    le.liftDb = v (q.liftDb);
+    le.liftFreq = v (q.liftFreq);
+    le.harmChar = iv (q.harmChar);
+    le.harmTone = v (q.harmTone) * 0.01f;
+    le.tightAmount = v (q.tightAmount) * 0.01f;
+    le.tightSpeed = v (q.tightSpeed) * 0.01f;
+    le.delta = bv (q.leDelta);
 
     auto& bc = busModule.settings;
     bc.model = iv (q.busModel);

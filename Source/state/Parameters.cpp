@@ -290,6 +290,22 @@ std::vector<Spec> build()
     // D-052: listen to the band below the Mono frequency of the Low-End (ears only), appended
     v.push_back (b ("lem_mono_solo", "Low-End Mono Solo", false));
     v.back().automatable = false;
+
+    // D-053: the Low-End rework (Sub Synth, Bass Lift, Harmonics characters, Tighten, Delta), appended
+    v.push_back (b ("lem_sub_on", "Sub Synth On", false));
+    v.push_back (c ("lem_sub_mode", "Sub Synth Mode", choice::subMode, 0));
+    v.push_back (f ("lem_sub_amount", "Sub Synth Amount", 0.0f, 100.0f, 0.0f, Unit::percent));
+    v.push_back (f ("lem_sub_tune", "Sub Synth Tune", 30.0f, 90.0f, 45.0f, Unit::hz));
+    v.push_back (f ("lem_sub_decay", "Sub Synth Decay", 40.0f, 600.0f, 220.0f, Unit::ms, 200.0f));
+    v.push_back (b ("lem_sub_octave", "Sub Synth Octave Down", false));
+    v.push_back (f ("lem_lift_db", "Bass Lift", 0.0f, 6.0f, 0.0f, Unit::dB, 0.0f, 0.1f));
+    v.push_back (f ("lem_lift_freq", "Bass Lift Freq", 60.0f, 200.0f, 110.0f, Unit::hz, 110.0f));
+    v.push_back (c ("lem_harm_char", "Harmonics Character", choice::harmChar, 0));
+    v.push_back (f ("lem_harm_tone", "Harmonics Tone", -100.0f, 100.0f, 0.0f, Unit::percent));
+    v.push_back (f ("lem_tight_amount", "Tighten Amount", 0.0f, 100.0f, 0.0f, Unit::percent));
+    v.push_back (f ("lem_tight_speed", "Tighten Speed", 0.0f, 100.0f, 50.0f, Unit::percent));
+    v.push_back (b ("lem_delta", "Low-End Delta", false));
+    v.back().automatable = false;
     return v;
 }
 } // namespace

@@ -107,6 +107,8 @@ inline const char* const satBandNames[satBands] = { "Sub", "Bass", "Low-mid", "M
 namespace choice
 {
 inline const juce::StringArray slopeHpf { "12 dB/oct", "24 dB/oct", "48 dB/oct" };
+inline const juce::StringArray subMode { "Kick", "Follow" }; // D-053
+inline const juce::StringArray harmChar { "Clean", "Warm", "Growl", "Tape" }; // D-053
 inline const juce::StringArray eqTypeLow { "Low shelf", "Low cut" };
 inline const juce::StringArray eqTypeHigh { "High shelf", "High cut" };
 inline const juce::StringArray eqTypeMid { "Bell", "Low shelf", "High shelf", "Notch" };

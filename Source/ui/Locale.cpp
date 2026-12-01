@@ -34,6 +34,7 @@ const std::map<juce::String, juce::String>& russianTable()
         add ("10 bands, dynamic per band", "10 полос, каждая может быть динамической");
         add ("5-band dynamics, drag the yellow handles to move the crossovers", "компрессия в 5 полосах, жёлтые ручки двигают частоты раздела");
         add ("mono maker, phase rotator, translator", "моно низа, поворот фазы, транслятор");
+        add ("sub, bass and harmonics; drag the handles on the graph", "саб, бас и гармоники; ручки на графике можно тянуть");
         add ("glue compressor for the whole mix", "компрессор «склейки» для всего микса");
         add ("three bands, oversampled, drag a band up or down to set its drive", "три полосы, тяните полосу вверх или вниз, чтобы изменить Drive");
         add ("width per band and the correlation guard", "ширина по полосам и защита корреляции");
@@ -131,6 +132,12 @@ const std::map<juce::String, juce::String>& russianTable()
         add ("Latency", "Задержка");
         add ("Hover over a knob or a button: its hint and advice appear here.", "Наведите курсор на ручку или кнопку: здесь появится подсказка и совет.");
         add ("Play the loudest part of the song, then press Auto.", "Включите самое громкое место песни и нажмите Auto.");
+        add ("Play the song: the graph shows the low end before and after the module.", "Включите песню: график показывает низ до и после модуля.");
+        add ("Play the song with the kick for a few seconds, then press Auto.", "Включите песню с бочкой на несколько секунд, затем нажмите Auto.");
+        add ("Play the loudest part of the song for 10 seconds, then press Match low end.", "Включите громкую часть песни на 10 секунд, затем нажмите Match low end.");
+        add ("Low end against the target: sub", "Низ относительно цели: саб");
+        add ("bass", "бас");
+        add ("Set: Sub", "Поставлено: Sub");
         add ("the plugin finds the cleanest way to reach it", "плагин ищет самый чистый способ до неё дойти");
         add ("12 s of the song are recorded, then a copy of the chain tries the Inflator, Clip, Leveler, Density and Soften with the Drive that reaches the target, and keeps the mix with the least distortion and pumping. True peak stays at the Ceiling.",
              "Плагин записывает 12 с песни, затем на копии цепочки пробует Inflator, Clip, Leveler, Density и Soften с Drive до цели и оставляет вариант с наименьшими искажениями и «качанием». True peak остаётся на Ceiling.");

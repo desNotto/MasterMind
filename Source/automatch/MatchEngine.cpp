@@ -198,6 +198,10 @@ ParamMap fixedSetup (const ParamMap& current, double inputLufs)
     for (auto [id, v] : { std::pair { "lem_on", 1.0f }, { "lem_mono_on", 1.0f }, { "lem_mono_freq", 120.0f }, { "lem_mono_slope", 1.0f },
                           { "lem_mono_amount", 100.0f }, { "lem_tr_on", 1.0f }, { "lem_tr_mix", 50.0f } })
         p[id] = v;
+    // D-053: the new Low-End stages start neutral (Match low end in the Low-End sets them)
+    for (auto [id, v] : { std::pair { "lem_sub_on", 0.0f }, { "lem_sub_amount", 0.0f }, { "lem_lift_db", 0.0f }, { "lem_harm_char", 0.0f },
+                          { "lem_harm_tone", 0.0f }, { "lem_tight_amount", 0.0f }, { "lem_delta", 0.0f }, { "lem_mono_solo", 0.0f } })
+        p[id] = v;
     p["mb_on"] = 1.0f;
     p["mb_xover_type"] = 0.0f;
     for (int b = 1; b <= params::mbBands; ++b)

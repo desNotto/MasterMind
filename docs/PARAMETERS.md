@@ -343,3 +343,16 @@ Generated from `Source/state/Parameters.cpp`. The IDs are frozen since M1 (spec 
 | `pq_hi_atten` | Pultec High Atten | 0.00 to 10.0 | 0.00 | yes |
 | `pq_out` | Pultec Output | −12.0 dB to 12.0 dB | 0.0 dB | yes |
 | `lem_mono_solo` | Low-End Mono Solo | Off / On | Off | no |
+| `lem_sub_on` | Sub Synth On | Off / On | Off | yes |
+| `lem_sub_mode` | Sub Synth Mode | Kick, Follow | Kick | yes |
+| `lem_sub_amount` | Sub Synth Amount | 0% to 100% | 0% | yes |
+| `lem_sub_tune` | Sub Synth Tune | 30 Hz to 90 Hz | 45 Hz | yes |
+| `lem_sub_decay` | Sub Synth Decay | 40 ms to 600 ms | 220 ms | yes |
+| `lem_sub_octave` | Sub Synth Octave Down | Off / On | Off | yes |
+| `lem_lift_db` | Bass Lift | 0.0 dB to 6.0 dB | 0.0 dB | yes |
+| `lem_lift_freq` | Bass Lift Freq | 60 Hz to 200 Hz | 110 Hz | yes |
+| `lem_harm_char` | Harmonics Character | Clean, Warm, Growl, Tape | Clean | yes |
+| `lem_harm_tone` | Harmonics Tone | -100% to 100% | 0% | yes |
+| `lem_tight_amount` | Tighten Amount | 0% to 100% | 0% | yes |
+| `lem_tight_speed` | Tighten Speed | 0% to 100% | 50% | yes |
+| `lem_delta` | Low-End Delta | Off / On | Off | no |
