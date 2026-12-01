@@ -68,7 +68,7 @@ void LowEnd::reset()
         c.reset();
     tightFast = tightSlow = 0.0;
     tightGain = 1.0;
-    tightAmt.reset (settings.tightAmount);
+    tightAmt.reset (settings.tightOn ? settings.tightAmount : 0.0f);
     liftShelf.reset();
     liftBand.reset();
     liftEnv = 0.0;
@@ -174,7 +174,7 @@ void LowEnd::process (float* left, float* right, int numSamples) noexcept
     rotFreq.setTarget (settings.rotFreq, ramp);
     rotAngle.setTarget (settings.rotAngle, ramp / controlBlock + 1);
     trAmount.setTarget (settings.trOn ? settings.trAmount : 0.0, ramp);
-    tightAmt.setTarget (settings.tightAmount, ramp);
+    tightAmt.setTarget (settings.tightOn ? settings.tightAmount : 0.0f, ramp);
     if (settings.monoSlope != monoSlope)
         updateMono (monoFreq.value());
     if (settings.rotOn && ! rotWasOn)
@@ -190,7 +190,8 @@ void LowEnd::process (float* left, float* right, int numSamples) noexcept
         toneLow.setCoeffs (t >= 0.0 ? Coeffs::highShelf (fs, 300.0, 0.71, 6.0 * t) : Coeffs::lowShelf (fs, 300.0, 0.71, -6.0 * t));
         shownTone = settings.harmTone;
     }
-    const bool liftActive = settings.liftDb > 0.001f || liftNow > 0.0;
+    const float liftWant = settings.liftOn ? settings.liftDb : 0.0f;
+    const bool liftActive = liftWant > 0.001f || liftNow > 0.0;
     if (liftActive && settings.liftFreq != liftFreqShown)
     {
         const Coeffs lb[] = { Coeffs::highpass (fs, 40.0, 0.71), Coeffs::lowpass (fs, settings.liftFreq, 0.71) };
@@ -205,9 +206,9 @@ void LowEnd::process (float* left, float* right, int numSamples) noexcept
         for (auto& sp : soloSplit)
             sp.reset();
     const bool subActive = settings.subOn && settings.subAmount > 0.0f;
-    const bool tightActive = settings.tightAmount > 0.0f || tightAmt.isRamping() || tightAmt.value() > 0.0;
+    const bool tightActive = (settings.tightOn && settings.tightAmount > 0.0f) || tightAmt.isRamping() || tightAmt.value() > 0.0;
     const double subAmt = std::clamp ((double) settings.subAmount, 0.0, 1.0);
-    const double decayCoef = onePole (fs, std::max (20.0, (double) settings.subDecayMs));
+    const double decayCoef = onePole (fs, std::max (20.0, subDecayMs()));
     const double kFastAtt = onePole (fs, 0.5), kFastRel = onePole (fs, 20.0), kSlow = onePole (fs, 250.0);
     const double kickGlide = onePole (fs, 25.0), followGlide = onePole (fs, 8.0);
     const double followAtt = onePole (fs, 10.0), followRel = onePole (fs, 60.0);
@@ -242,9 +243,9 @@ void LowEnd::process (float* left, float* right, int numSamples) noexcept
             else
                 liftAvgDb = envDb + (envDb > liftAvgDb ? lAvgUp : lAvgDown) * (liftAvgDb - envDb);
             const double over = std::max (0.0, envDb - liftAvgDb);
-            const double want = settings.liftDb * std::clamp (1.0 - over / 9.0, 0.35, 1.0);
+            const double want = liftWant * std::clamp (1.0 - over / 9.0, 0.35, 1.0);
             liftNow = want + lGain * (liftNow - want);
-            if (settings.liftDb <= 0.001f && liftNow < 0.01)
+            if (liftWant <= 0.001f && liftNow < 0.01)
                 liftNow = 0.0;
             if (std::abs (liftNow - liftShown) > 0.01 || settings.liftFreq != liftFreqShown)
             {
@@ -515,6 +516,7 @@ void LowEnd::process (float* left, float* right, int numSamples) noexcept
     kickHzMeter.set (kickHzMedian);
     followHzMeter.set (followConf > 0.75 ? (float) followFreq : 0.0f);
     followConfMeter.set ((float) followConf);
+    bpmMeter.set (settings.bpm);
     if (fired)
         kickFlag.store (true, std::memory_order_relaxed);
 }
@@ -530,6 +532,7 @@ LowEnd::Readout LowEnd::readout() const noexcept
     r.kickHz = kickHzMeter.get();
     r.followHz = followHzMeter.get();
     r.followConf = followConfMeter.get();
+    r.bpm = bpmMeter.get();
     r.kickFired = kickFlag.exchange (false, std::memory_order_relaxed);
     return r;
 }

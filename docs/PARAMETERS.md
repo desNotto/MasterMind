@@ -356,3 +356,8 @@ Generated from `Source/state/Parameters.cpp`. The IDs are frozen since M1 (spec 
 | `lem_tight_amount` | Tighten Amount | 0% to 100% | 0% | yes |
 | `lem_tight_speed` | Tighten Speed | 0% to 100% | 50% | yes |
 | `lem_delta` | Low-End Delta | Off / On | Off | no |
+| `pq_lowcut` | Pultec Low Cut | Off to 300 Hz | Off | yes |
+| `pq_highcut` | Pultec High Cut | 3.00 kHz to Off | Off | yes |
+| `lem_lift_on` | Bass Lift On | Off / On | On | yes |
+| `lem_tight_on` | Tighten On | Off / On | On | yes |
+| `lem_sub_decay_sync` | Sub Synth Decay Sync | Free, 1/1, 1/2, 1/4, 1/8, 1/16 | Free | yes |

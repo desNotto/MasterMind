@@ -79,6 +79,8 @@ public:
     /** Sample overs and inter-sample overs before the limiter (spec 5.9), counted on the audio thread. */
     std::atomic<uint64_t> preLimiterSampleOvers { 0 }, preLimiterTpOvers { 0 };
     void resetOvers() noexcept { preLimiterSampleOvers = 0; preLimiterTpOvers = 0; }
+    /** D-054: the project tempo (audio thread, before process()); the Sub Synth decay follows it. */
+    void setTempo (double bpm) noexcept { lowEndModule.settings.bpm = bpm > 20.0 && bpm < 999.0 ? (float) bpm : 120.0f; }
 
     /** Inflator clip reduction of the last block and per-sample limiter gain reduction (dB). */
     float clipperReductionDb() const noexcept { return slots[inflator].on ? inflModule.clipReductionDb() : 0.0f; }

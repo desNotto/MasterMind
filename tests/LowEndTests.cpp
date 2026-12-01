@@ -292,3 +292,48 @@ TEST_CASE ("Low-End spectrum FIFO delivers the low band in and out", "[dsp][lowe
     }
     CHECK (eo > 2.0 * ei); // +6 dB shelf at 60 Hz: about +5 dB
 }
+
+TEST_CASE ("Sub Synth decay follows the tempo in note values (D-054)", "[dsp][lowend]")
+{
+    CHECK (LowEnd::decayMsFor (0, 220.0f, 140.0f) == Approx (220.0));
+    CHECK (LowEnd::decayMsFor (3, 220.0f, 120.0f) == Approx (500.0 / 3.0)); // a quarter at 120 BPM
+    CHECK (LowEnd::decayMsFor (5, 220.0f, 120.0f) == Approx (125.0 / 3.0)); // a sixteenth
+    CHECK (LowEnd::decayMsFor (1, 220.0f, 60.0f) == Approx (4000.0 / 3.0)); // a whole note at 60 BPM
+    // a shorter note value gives a shorter sub
+    double energy[2] {};
+    for (int k = 0; k < 2; ++k)
+    {
+        auto lep = make();
+        auto& le = *lep;
+        le.settings.monoOn = false;
+        le.settings.subOn = true;
+        le.settings.subAmount = 1.0f;
+        le.settings.subDecaySync = k == 0 ? 2 : 5; // 1/2, 1/16
+        le.settings.bpm = 120.0f;
+        le.reset();
+        auto x = kicks (2.0);
+        const auto in = x;
+        run (le, x);
+        const auto rs = le.readout();
+        juce::ignoreUnused (rs);
+        energy[k] = std::pow (toneLevel (x.l, 45.0, (int) fs, x.size()), 2.0);
+    }
+    CHECK (energy[1] < 0.5 * energy[0]);
+}
+
+TEST_CASE ("Bass Lift and Tighten switch off with their dots (D-054)", "[dsp][lowend]")
+{
+    auto lep = make();
+    auto& le = *lep;
+    le.settings.monoOn = false;
+    le.settings.liftDb = 6.0f;
+    le.settings.liftOn = false;
+    le.settings.tightAmount = 1.0f;
+    le.settings.tightOn = false;
+    le.reset();
+    auto x = kicks (2.0);
+    const auto rs = run (le, x);
+    CHECK (rs.back().liftNowDb == 0.0f);
+    for (const auto& r : rs)
+        CHECK (r.tightGrDb == 0.0f);
+}

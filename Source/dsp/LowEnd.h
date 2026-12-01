@@ -50,6 +50,10 @@ public:
         float harmTone = 0.0f; // -1 darker .. +1 brighter
         float tightAmount = 0.0f, tightSpeed = 0.5f;
         bool delta = false; // listen to what the module adds or takes away (ears only)
+        // D-054
+        bool liftOn = true, tightOn = true;
+        int subDecaySync = 0; // 0 free (Decay ms), 1..5: 1/1, 1/2, 1/4, 1/8, 1/16 of the tempo
+        float bpm = 120.0f;   // written by the chain from the host
     } settings;
 
     void prepare (const Context& ctx) override;
@@ -60,6 +64,17 @@ public:
     float translatorLevelDb() const noexcept { return trMeter.get(); }
 
     /** D-053 meters for the editor. */
+    /** D-054: the decay time constant of the Sub Synth in ms: the Decay knob, or a note value of the
+        tempo / 3 (the sub is about 26 dB down at the end of the note). */
+    static double decayMsFor (int sync, float knobMs, float bpm) noexcept
+    {
+        static constexpr double beats[] = { 0.0, 4.0, 2.0, 1.0, 0.5, 0.25 };
+        if (sync <= 0 || sync > 5)
+            return knobMs;
+        return 60000.0 / std::max (20.0f, bpm) * beats[sync] / 3.0;
+    }
+    double subDecayMs() const noexcept { return decayMsFor (settings.subDecaySync, settings.subDecayMs, settings.bpm); }
+
     struct Readout
     {
         float subDb = -100.0f;      // peak of the synthesised sub, dBFS
@@ -71,6 +86,7 @@ public:
         float followHz = 0.0f;      // the detected bass pitch (0 = not sure)
         float followConf = 0.0f;    // 0..1
         bool kickFired = false;     // a kick triggered the sub in the last block
+        float bpm = 120.0f;         // D-054: the tempo the decay follows
     };
     Readout readout() const noexcept;
 
@@ -164,6 +180,7 @@ private:
     mutable juce::AbstractFifo specFifo { 8192 };
     std::vector<float> specIn, specOut;
     // meters
+    Meter bpmMeter;
     Meter subMeter, liftMeter, tightMeter, addedMeter, growthMeter, kickHzMeter, followHzMeter, followConfMeter;
     mutable std::atomic<bool> kickFlag { false };
     double addedIn = 0.0, addedOut = 0.0;

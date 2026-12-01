@@ -734,6 +734,9 @@ public:
         bandwidth = &makeKnob (*this, "pq_hi_bw", "Bandwidth", "pq.bw", col::text2);
         hiAtten = &makeKnob (*this, "pq_hi_atten", "Atten", "pq.hiatten", col::magenta);
         output = &makeKnob (*this, "pq_out", "Output", "pq.out", col::orange, true);
+        // D-054: low cut and high cut after the EQ
+        lowCut = &makeKnob (*this, "pq_lowcut", "Low cut", "pq.lowcut", col::text2);
+        highCut = &makeKnob (*this, "pq_highcut", "High cut", "pq.highcut", col::text2);
         for (auto* k : { loBoost, loAtten, hiBoost, bandwidth, hiAtten })
             whole (*k);
     }
@@ -772,7 +775,7 @@ public:
         const auto lowBox = box (0, 0, rowH), highBox = box (1, 0, rowH);
         const int h2 = compact ? 112 : body.getHeight() - rowH - gap;
         const auto attBox = box (0, 1, h2), outBox = box (1, 1, h2);
-        sections = { { lowBox, "LOW FREQUENCY", "cps" }, { highBox, "HIGH FREQUENCY", "kcs" }, { attBox, "HIGH ATTEN", "kcs" }, { outBox, "OUTPUT", "dB" } };
+        sections = { { lowBox, "LOW FREQUENCY", "cps" }, { highBox, "HIGH FREQUENCY", "kcs" }, { attBox, "HIGH ATTEN", "kcs" }, { outBox, "OUTPUT", "dB, cuts after the EQ" } };
         const int kw = 64, kh = (int) loBoost->preferredHeight();
         if (! compact)
         {
@@ -789,7 +792,8 @@ public:
             two (highBox, hiBoost, bandwidth);
             attenFreq.setBounds (attBox.getX() + 10, attBox.getY() + 30, attBox.getWidth() / 2, 24);
             hiAtten->setBounds (attBox.getX() + attBox.getWidth() * 3 / 4 - kw / 2, attBox.getY() + 28, kw, kh);
-            output->setBounds (outBox.getX() + outBox.getWidth() / 4 - kw / 2, outBox.getY() + 28, kw, kh);
+            for (auto [k, pct] : { std::pair { output, 20 }, std::pair { lowCut, 50 }, std::pair { highCut, 80 } })
+                k->setBounds (outBox.getX() + outBox.getWidth() * pct / 100 - kw / 2, outBox.getY() + 28, kw, kh);
         }
         else
         {
@@ -802,7 +806,9 @@ public:
             at (hiBoost, highBox, 70);
             at (bandwidth, highBox, 90);
             at (hiAtten, attBox, 75);
-            at (output, outBox, 30);
+            at (output, outBox, 20);
+            at (lowCut, outBox, 50);
+            at (highCut, outBox, 80);
         }
     }
 
@@ -845,9 +851,6 @@ public:
             const auto& a = sections[2].r;
             g.drawFittedText (tr ("Shelf cut above the chosen frequency: tames cymbals and hiss."), juce::Rectangle<int> (a.getX() + 10, a.getY() + 60, a.getWidth() / 2 - 10, 40),
                               juce::Justification::topLeft, 3);
-            const auto& o = sections[3].r;
-            g.drawFittedText (tr ("Low-end trick: Boost and Atten at one frequency together give a bump at it and a dip just above it."),
-                              juce::Rectangle<int> (o.getX() + o.getWidth() * 45 / 100, o.getY() + 34, o.getWidth() * 52 / 100, 60), juce::Justification::topLeft, 4);
         }
         g.setFont (font (12.0f));
         g.drawText (tr ("All parameters of the module are here. Hover any control for advice."), hintArea, juce::Justification::centredLeft, true);
@@ -861,7 +864,7 @@ public:
     PqResponse response;
     Painter* readout = nullptr;
     Segmented loFreq { params::choice::pqLoFreq }, hiFreq { params::choice::pqHiFreq }, attenFreq { params::choice::pqHiAttenFreq };
-    Knob *loBoost = nullptr, *loAtten = nullptr, *hiBoost = nullptr, *bandwidth = nullptr, *hiAtten = nullptr, *output = nullptr;
+    Knob *loBoost = nullptr, *loAtten = nullptr, *hiBoost = nullptr, *bandwidth = nullptr, *hiAtten = nullptr, *output = nullptr, *lowCut = nullptr, *highCut = nullptr;
     std::vector<Section> sections;
     juce::Rectangle<int> hintArea;
 };
@@ -1703,7 +1706,29 @@ private:
 class LeView final : public juce::Component
 {
 public:
-    explicit LeView (Context& c) : ctx (c) { setTip (*this, "c:le.graph"); }
+    explicit LeView (Context& c) : ctx (c)
+    {
+        setTip (*this, "c:le.graph");
+        // D-054: Solo next to the blue Mono line
+        soloBtn.attach (ctx.apvts, "lem_mono_solo");
+        setTip (soloBtn, "c:le.solo");
+        addAndMakeVisible (soloBtn);
+    }
+    static constexpr float soloW = 40.0f;
+    juce::Rectangle<float> monoPill() const
+    {
+        const auto t = monoPillText();
+        const float w = juce::GlyphArrangement::getStringWidth (font (11.0f, true), t) + 12.0f;
+        const float x = xOf (ctx.param ("lem_mono_freq"));
+        return { juce::jlimit (plotL() + 1.0f, plotR() - w - soloW - 4.0f, x - w / 2), plotB() - 20.0f, w, 16.0f };
+    }
+    juce::String monoPillText() const { return "Mono " + juce::String (juce::roundToInt (ctx.param ("lem_mono_freq"))) + " Hz"; }
+    void placeSolo()
+    {
+        const auto r = monoPill();
+        soloBtn.setBounds (juce::Rectangle<float> (r.getRight() + 3.0f, r.getY(), soloW, r.getHeight()).toNearestInt());
+    }
+    void resized() override { placeSolo(); }
 
     float plotL() const { return 34.0f; }
     float plotR() const { return getWidth() - 8.0f; }
@@ -1717,6 +1742,7 @@ public:
     {
         ro = r;
         pulse = r.kickFired ? 1.0f : pulse * 0.82f;
+        placeSolo();
         if (spectrumChanged)
         {
             float peak = -200.0f;
@@ -1821,7 +1847,7 @@ public:
         }
 
         // Bass Lift: the shelf it applies now, drawn from the bottom (4 px per dB)
-        const float liftSet = ctx.param ("lem_lift_db"), liftF = ctx.param ("lem_lift_freq");
+        const float liftSet = ctx.param ("lem_lift_on") >= 0.5f ? ctx.param ("lem_lift_db") : 0.0f, liftF = ctx.param ("lem_lift_freq");
         if (liftSet > 0.0f)
         {
             const double fs = ctx.snap.sampleRate > 0.0 ? ctx.snap.sampleRate : 48000.0;
@@ -1932,8 +1958,14 @@ public:
         const auto dot = juce::String (juce::CharPointer_UTF8 (" \xc2\xb7 "));
         if (sh > 0.0)
             pill (xOf (sh), T + 2.0f, "Sub " + juce::String (juce::roundToInt (sh)) + " Hz" + dot + noteName (sh), leSub, true);
-        if (monoOn)
-            pill (xm, B - 20.0f, "Mono " + juce::String (juce::roundToInt (monoF)) + " Hz", leBlue, true);
+        {
+            const auto mp = monoPill();
+            g.setColour (monoOn ? leBlue : col::text3);
+            g.fillRoundedRectangle (mp, 4.0f);
+            g.setColour (juce::Colour (0xff06121f));
+            g.setFont (font (11.0f, true));
+            g.drawText (monoPillText(), mp, juce::Justification::centred);
+        }
         if (liftSet > 0.0f)
             pill (xOf (liftF), B - 58.0f, "Lift " + fmtSigned (leOn ? ro.liftNowDb : 0.0f, 1) + " dB", leGreen, true);
         if (ctx.param ("lem_rot_on") >= 0.5f)
@@ -1975,7 +2007,7 @@ public:
         const double sh = subHz();
         if (sh > 0.0 && ctx.param ("lem_sub_mode") < 0.5f && near (sh) && p.y < plotT() + 44.0f)
             return "lem_sub_tune";
-        if (ctx.param ("lem_lift_db") > 0.0f && near (ctx.param ("lem_lift_freq")) && p.y > plotB() - 64.0f)
+        if (ctx.param ("lem_lift_on") >= 0.5f && ctx.param ("lem_lift_db") > 0.0f && near (ctx.param ("lem_lift_freq")) && p.y > plotB() - 64.0f)
             return "lem_lift_freq";
         if (near (ctx.param ("lem_mono_freq")))
             return "lem_mono_freq";
@@ -2012,6 +2044,7 @@ public:
     float pulse = 0.0f;
     double topDb = -12.0, rangeDb = 48.0;
     juce::String drag;
+    Btn soloBtn { "Solo", true };
 };
 
 /** The low-band waveform before and after the phase rotator, with Auto (mockup v18): two 2-second looks
@@ -2027,7 +2060,7 @@ public:
         setTip (autoBtn, "c:le.auto");
         autoBtn.onClick = [this] { autoClicked(); };
     }
-    void resized() override { autoBtn.setBounds (getWidth() - 52, 3, 48, 18); }
+    // D-054: Auto sits in the Phase header (the editor places it)
 
     void autoClicked()
     {
@@ -2131,10 +2164,10 @@ public:
         const auto dot = juce::String (juce::CharPointer_UTF8 (" \xc2\xb7 "));
         g.setFont (font (11.0f));
         g.setColour (col::text3);
-        g.drawText ("before" + dot + "peaks " + fmtSigned (ctx.snap.in.asymmetry, 0) + "%", juce::Rectangle<float> (6.0f, 2.0f, r.getWidth() - 62.0f, 13.0f), juce::Justification::centredLeft);
+        g.drawText ("in" + dot + fmtSigned (ctx.snap.in.asymmetry, 0) + "%", juce::Rectangle<float> (6.0f, 2.0f, r.getWidth() - 12.0f, 13.0f), juce::Justification::centredLeft);
         wave (ctx.snap.in.lowWave, 14.0f + amp, col::text3);
         g.setColour (leViolet);
-        g.drawText ("after" + dot + "peaks " + fmtSigned (ctx.snap.out.asymmetry, 0) + "%", juce::Rectangle<float> (6.0f, half + 1.0f, r.getWidth() - 12.0f, 13.0f), juce::Justification::centredLeft);
+        g.drawText ("out" + dot + fmtSigned (ctx.snap.out.asymmetry, 0) + "%", juce::Rectangle<float> (6.0f, half + 1.0f, r.getWidth() - 12.0f, 13.0f), juce::Justification::centredLeft);
         wave (ctx.snap.out.lowWave, half + 13.0f + amp, leViolet);
         g.setColour (col::line);
         g.drawRoundedRectangle (r.reduced (0.5f), 6.0f, 1.0f);
@@ -2148,7 +2181,50 @@ public:
     bool prevOn = false;
 };
 
-/** D-053: six sections (Sub Synth, Bass Lift, Harmonics, Mono, Tighten, Phase) under the graph. */
+/** D-054: the title of a Low-End section with its coloured dot; a click switches the section on and off. */
+class LeSecHead final : public juce::Component
+{
+public:
+    LeSecHead (juce::AudioProcessorValueTreeState& state, const juce::String& paramId, juce::String t, juce::Colour c) : title (std::move (t)), colour (c)
+    {
+        attachment = std::make_unique<juce::ParameterAttachment> (*state.getParameter (paramId), [this] (float v) { on = v >= 0.5f; repaint(); });
+        attachment->sendInitialUpdate();
+        setMouseCursor (juce::MouseCursor::PointingHandCursor);
+    }
+    int preferredWidth() const { return 22 + juce::roundToInt (juce::GlyphArrangement::getStringWidth (semibold (12.5f), title)); }
+    void paint (juce::Graphics& g) override
+    {
+        const auto b = getLocalBounds().toFloat();
+        const juce::Rectangle<float> d (1.0f, b.getCentreY() - 5.0f, 10.0f, 10.0f);
+        if (on)
+        {
+            g.setColour (colour.withAlpha (0.3f));
+            g.fillEllipse (d.expanded (3.0f));
+            g.setColour (colour);
+            g.fillEllipse (d);
+        }
+        else
+        {
+            g.setColour (col::text3);
+            g.drawEllipse (d.reduced (0.75f), 1.5f);
+        }
+        g.setColour (on ? col::text : col::text3);
+        g.setFont (semibold (12.5f));
+        g.drawText (title, b.withTrimmedLeft (18.0f), juce::Justification::centredLeft);
+    }
+    void mouseDown (const juce::MouseEvent&) override { attachment->setValueAsCompleteGesture (on ? 0.0f : 1.0f); }
+    bool isOn() const { return on; }
+
+private:
+    juce::String title;
+    juce::Colour colour;
+    bool on = false;
+    std::unique_ptr<juce::ParameterAttachment> attachment;
+};
+
+/** D-053/D-054: six sections of one form (Sub Synth, Bass Lift, Harmonics, Mono, Tighten, Phase) under
+    the graph: the dot and title (click: on/off) and one control on the right of the header, the knobs
+    on the left of the body and a live display on the right, the same width in every section. */
 class LowEndEditor final : public ModuleEditor
 {
 public:
@@ -2190,20 +2266,30 @@ public:
         addAndMakeVisible (view);
         addAndMakeVisible (phaseView);
 
-        // section header controls
-        for (auto [btn, id, tip] : { std::tuple { &subOn, "lem_sub_on", "c:le.subon" }, { &harmOn, "lem_tr_on", "c:le.harmon" }, { &monoOn, "lem_mono_on", "c:le.monoon" },
-                                     { &rotOn, "lem_rot_on", "c:le.roton" }, { &monoSolo, "lem_mono_solo", "c:le.solo" }, { &subOct, "lem_sub_octave", "c:le.suboct" } })
+        // the dot and title of every section switch it on and off
+        static const char* titles[] = { "SUB SYNTH", "BASS LIFT", "HARMONICS", "MONO", "TIGHTEN", "PHASE" };
+        static const char* ids[] = { "lem_sub_on", "lem_lift_on", "lem_tr_on", "lem_mono_on", "lem_tight_on", "lem_rot_on" };
+        static const char* tips[] = { "c:le.subon", "c:le.lifton", "c:le.harmon", "c:le.monoon", "c:le.tighton", "c:le.roton" };
+        const juce::Colour colours[] = { leSub, leGreen, leCyan, leBlue, col::orange, leViolet };
+        for (int s = 0; s < numSecs; ++s)
         {
-            btn->attach (ctx.apvts, id);
-            setTip (*btn, tip);
-            addAndMakeVisible (*btn);
+            heads[(size_t) s] = &own (std::make_unique<LeSecHead> (ctx.apvts, ids[s], titles[s], colours[s]));
+            setTip (*heads[(size_t) s], tips[s]);
         }
+
+        // header controls on the right
         subMode.attach (ctx.apvts, "lem_sub_mode");
         setTip (subMode, "c:le.submode");
         addAndMakeVisible (subMode);
         harmChar.attach (ctx.apvts, "lem_harm_char");
         setTip (harmChar, "c:le.harmchar");
         addAndMakeVisible (harmChar);
+        addAndMakeVisible (phaseView.autoBtn); // Auto of the rotator, in the Phase header
+
+        // Sub Synth display: the note, Auto tune (Kick) or Octave (Follow), the decay in note values
+        subOct.attach (ctx.apvts, "lem_sub_octave");
+        setTip (subOct, "c:le.suboct");
+        addAndMakeVisible (subOct);
         subAuto.onClick = [this]
         {
             if (lastRo.kickHz < 30.0f)
@@ -2216,59 +2302,62 @@ public:
         };
         setTip (subAuto, "c:le.subauto");
         addAndMakeVisible (subAuto);
+        decaySync.attach (ctx.apvts, "lem_sub_decay_sync");
+        setTip (decaySync, "c:le.decaysync");
+        addAndMakeVisible (decaySync);
 
-        // live readouts inside the sections
-        subInfo = &own (std::make_unique<Painter>());
-        setTip (*subInfo, "c:le.subinfo");
-        subInfo->draw = [this] (juce::Graphics& g, juce::Rectangle<int> r)
+        const auto display = [this] (const juce::String& tip, std::function<void (juce::Graphics&, juce::Rectangle<int>)> f)
+        {
+            auto* p = &own (std::make_unique<Painter>());
+            setTip (*p, tip);
+            p->draw = std::move (f);
+            return p;
+        };
+        subInfo = display ("c:le.subinfo", [this] (juce::Graphics& g, juce::Rectangle<int> r)
         {
             const bool kick = ctx.param ("lem_sub_mode") < 0.5f;
             const bool on = ctx.param ("lem_sub_on") >= 0.5f && moduleOn();
-            const auto line1 = r.removeFromTop (18), line2 = r.removeFromTop (16);
             g.setFont (font (12.0f, true));
+            const auto dash = juce::String (juce::CharPointer_UTF8 ("\xe2\x80\x93"));
             if (kick)
             {
                 const float hz = lastRo.kickHz;
                 const float a = on ? view.pulse : 0.0f;
                 g.setColour (col::line2.interpolatedWith (leSub, a));
-                g.fillEllipse (juce::Rectangle<float> ((float) line1.getX(), line1.getCentreY() - 4.0f, 8.0f, 8.0f));
+                g.fillEllipse (juce::Rectangle<float> ((float) r.getX(), r.getCentreY() - 4.0f, 8.0f, 8.0f));
                 g.setColour (col::text);
-                g.drawText ("Kick " + (hz >= 30.0f ? juce::String (juce::roundToInt (hz)) + " Hz " + noteName (hz) : juce::String (juce::CharPointer_UTF8 ("\xe2\x80\x93"))),
-                            line1.withTrimmedLeft (13), juce::Justification::centredLeft);
+                g.drawText ("Kick " + (hz >= 30.0f ? juce::String (juce::roundToInt (hz)) + " Hz" : dash), r.withTrimmedLeft (12), juce::Justification::centredLeft);
             }
             else
             {
                 const float hz = lastRo.followHz;
                 g.setColour (hz > 0.0f ? col::text : col::text3);
-                g.drawText ("Bass " + (hz > 0.0f ? noteName (hz) + " " + juce::String (juce::roundToInt (hz)) + " Hz" : juce::String (juce::CharPointer_UTF8 ("\xe2\x80\x93"))),
-                            line1, juce::Justification::centredLeft);
+                g.drawText ("Bass " + (hz > 0.0f ? noteName (hz) + " " + juce::String (juce::roundToInt (hz)) : dash), r, juce::Justification::centredLeft);
             }
-            g.setFont (font (11.5f));
-            g.setColour (col::text3);
-            g.drawText ("sub " + (on && lastRo.subDb > -90.0f ? fmtMinus (lastRo.subDb, 0) + " dB" : juce::String (juce::CharPointer_UTF8 ("\xe2\x80\x93"))), line2,
-                        juce::Justification::centredLeft);
-        };
-        liftMeter = &own (std::make_unique<Painter>());
-        setTip (*liftMeter, "c:le.liftmeter");
-        liftMeter->draw = [this] (juce::Graphics& g, juce::Rectangle<int> r)
+        });
+        meterOf[lift] = display ("c:le.liftmeter", [this] (juce::Graphics& g, juce::Rectangle<int> r)
         {
-            const float v = moduleOn() && ctx.param ("lem_lift_db") > 0.0f ? lastRo.liftNowDb : 0.0f;
-            drawBar (g, r, v / 6.0f, fmtSigned (v, 1), leGreen, false);
-        };
-        tightMeter = &own (std::make_unique<Painter>());
-        setTip (*tightMeter, "c:le.tightmeter");
-        tightMeter->draw = [this] (juce::Graphics& g, juce::Rectangle<int> r)
-        {
-            const float v = moduleOn() ? tightShown : 0.0f;
-            drawBar (g, r, -v / 12.0f, fmtMinus (v, 1), col::orange, true);
-        };
-        harmMeter = &own (std::make_unique<Painter>());
-        setTip (*harmMeter, "c:le.harmmeter");
-        harmMeter->draw = [this] (juce::Graphics& g, juce::Rectangle<int> r)
+            const bool on = moduleOn() && ctx.param ("lem_lift_on") >= 0.5f && ctx.param ("lem_lift_db") > 0.0f;
+            const float v = on ? lastRo.liftNowDb : 0.0f;
+            drawStat (g, r, fmtSigned (v, 1) + " dB", "lift now", v / 6.0f, leGreen);
+        });
+        meterOf[harm] = display ("c:le.harmmeter", [this] (juce::Graphics& g, juce::Rectangle<int> r)
         {
             const float tl = moduleOn() ? ctx.proc.getChain().getLowEnd().translatorLevelDb() : -100.0f;
-            drawBar (g, r, tl > -90.0f ? (tl + 40.0f) / 40.0f : 0.0f, tl > -90.0f ? fmtMinus (tl, 0) : juce::String (juce::CharPointer_UTF8 ("\xe2\x80\x93")), leCyan, false);
-        };
+            drawStat (g, r, tl > -90.0f ? fmtMinus (tl, 0) + " dB" : juce::String (juce::CharPointer_UTF8 ("\xe2\x80\x93")), "harmonics", tl > -90.0f ? (tl + 40.0f) / 40.0f : 0.0f, leCyan);
+        });
+        meterOf[mono] = display ("c:le.monometer", [this] (juce::Graphics& g, juce::Rectangle<int> r)
+        {
+            const bool has = ctx.snap.out.hasSignal;
+            const float corr = has ? (float) ctx.snap.out.lowMono.correlation : 1.0f;
+            drawStat (g, r, has ? juce::String (corr, 2) : juce::String (juce::CharPointer_UTF8 ("\xe2\x80\x93")), "low corr.", has ? (corr + 1.0f) / 2.0f : 0.0f,
+                      corr >= 0.7f ? leBlue : (corr >= 0.3f ? col::warn : col::bad));
+        });
+        meterOf[tight] = display ("c:le.tightmeter", [this] (juce::Graphics& g, juce::Rectangle<int> r)
+        {
+            const float v = moduleOn() ? tightShown : 0.0f;
+            drawStat (g, r, fmtMinus (v, 1) + " dB", "reduction", -v / 12.0f, col::orange);
+        });
 
         // knobs
         knobsOf[sub] = { &makeKnob (*this, "lem_sub_amount", "Amount", "le.sub.amount", leSub), &makeKnob (*this, "lem_sub_tune", "Tune", "le.sub.tune", leSub),
@@ -2284,65 +2373,43 @@ public:
         knobsOf[sub][0]->onUserChange = [this] { if (ctx.param ("lem_sub_amount") > 0.5f) ctx.setParam ("lem_sub_on", 1.0f); };
         knobsOf[harm][0]->onUserChange = [this] { if (ctx.param ("lem_tr_amount") > 0.5f) ctx.setParam ("lem_tr_on", 1.0f); };
         knobsOf[phase][1]->onUserChange = [this] { if (ctx.param ("lem_rot_angle") > 0.5f) ctx.setParam ("lem_rot_on", 1.0f); };
+        knobsOf[lift][0]->onUserChange = [this] { if (ctx.param ("lem_lift_db") > 0.05f) ctx.setParam ("lem_lift_on", 1.0f); };
+        knobsOf[tight][0]->onUserChange = [this] { if (ctx.param ("lem_tight_amount") > 0.5f) ctx.setParam ("lem_tight_on", 1.0f); };
+        // the Decay knob shows the note value and its time when it follows the tempo
+        knobsOf[sub][2]->formatter = [this] (float v)
+        {
+            const int sync = juce::roundToInt (ctx.param ("lem_sub_decay_sync"));
+            if (sync <= 0)
+                return juce::String (juce::roundToInt (v)) + " ms";
+            return params::choice::decaySync[sync];
+        };
     }
 
-    static void drawBar (juce::Graphics& g, juce::Rectangle<int> r, float frac, const juce::String& text, juce::Colour c, bool down)
+    /** One display form for every section: the value, a caption and a bar. */
+    static void drawStat (juce::Graphics& g, juce::Rectangle<int> r, const juce::String& value, const juce::String& caption, float frac, juce::Colour c)
     {
-        g.setFont (font (11.5f, true));
+        auto top = r.removeFromTop (20);
+        g.setFont (font (13.0f, true));
         g.setColour (frac > 0.01f ? c : col::text3);
-        g.drawText (text, r.removeFromTop (15), juce::Justification::centred);
-        auto bar = r.reduced (std::max (0, (r.getWidth() - 12) / 2), 2).toFloat();
+        g.drawText (value, top, juce::Justification::centredLeft);
+        g.setFont (font (11.0f));
+        g.setColour (col::text3);
+        g.drawText (caption, r.removeFromTop (16), juce::Justification::centredLeft);
+        auto bar = r.removeFromTop (8).toFloat().withTrimmedTop (1.0f);
         g.setColour (col::sunk);
         g.fillRoundedRectangle (bar, 3.0f);
-        const float h = bar.getHeight() * juce::jlimit (0.0f, 1.0f, frac);
         g.setColour (c);
-        g.fillRoundedRectangle (down ? bar.withHeight (h) : bar.withTop (bar.getBottom() - h), 3.0f);
+        g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * juce::jlimit (0.0f, 1.0f, frac)), 3.0f);
         g.setColour (col::line);
         g.drawRoundedRectangle (bar, 3.0f, 1.0f);
     }
 
-    // ---- layout ----
-    static constexpr int secH = 96, meterW = 36, subInfoW = 104, phaseW = 150;
-    int knobsWidth (int s) const
+    // ---- layout: equal sections, knobs left, the display right ----
+    static constexpr int secH = 96, knobCellW = 54, minDisplayW = 82;
+    static int columns (int width) { return width >= 3 * (20 + 3 * knobCellW + 10 + minDisplayW) + 16 ? 3 : 2; }
+    static std::vector<std::vector<int>> rowsFor (int width)
     {
-        int w = 0;
-        for (auto* k : knobsOf[s])
-            w += (int) k->getProperties().getWithDefault ("w", 56) + 4;
-        return w - 4;
-    }
-    int extraWidth (int s) const
-    {
-        switch (s)
-        {
-            case sub: return subInfoW;
-            case lift: case tight: case harm: return meterW;
-            case phase: return phaseW;
-            default: return 0;
-        }
-    }
-    int headWidth (int s) const
-    {
-        static const int title[] = { 76, 70, 82, 46, 62, 50 };
-        switch (s)
-        {
-            case sub: return title[s] + subMode.preferredWidth (12.0f) + 6 + 36;
-            case harm: return title[s] + 90 + 6 + 36;
-            case mono: return title[s] + 36 + 4 + 26;
-            case phase: return title[s] + 36;
-            default: return title[s];
-        }
-    }
-    int minWidth (int s) const { return 20 + std::max (headWidth (s), knobsWidth (s) + (extraWidth (s) > 0 ? 10 + extraWidth (s) : 0)); }
-    std::vector<std::vector<int>> rowsFor (int width) const
-    {
-        const auto rowMin = [&] (std::initializer_list<int> ss)
-        {
-            int w = 0;
-            for (int s : ss)
-                w += minWidth (s) + 8;
-            return w - 8;
-        };
-        if (width >= rowMin ({ sub, lift, harm }) && width >= rowMin ({ mono, tight, phase }))
+        if (columns (width) == 3)
             return { { sub, lift, harm }, { mono, tight, phase } };
         return { { sub, lift }, { harm, tight }, { mono, phase } };
     }
@@ -2359,19 +2426,16 @@ public:
         r.removeFromTop (8);
         for (auto& b : secBox)
             b = {};
-        for (const auto& row : rowsFor (r.getWidth()))
+        const auto rows = rowsFor (r.getWidth());
+        const int cols = (int) rows.front().size();
+        const int w = (r.getWidth() - 8 * (cols - 1)) / cols;
+        for (const auto& row : rows)
         {
             auto rr = r.removeFromTop (secH);
             r.removeFromTop (8);
-            int need = 0;
-            for (int s : row)
-                need += minWidth (s);
-            const int spare = std::max (0, rr.getWidth() - need - 8 * ((int) row.size() - 1));
             for (size_t i = 0; i < row.size(); ++i)
             {
-                const int s = row[i];
-                const int w = i + 1 == row.size() ? rr.getWidth() : minWidth (s) + spare * minWidth (s) / std::max (1, need);
-                placeSection (s, rr.removeFromLeft (w));
+                placeSection (row[i], i + 1 == row.size() ? rr : rr.removeFromLeft (w));
                 rr.removeFromLeft (8);
             }
         }
@@ -2379,61 +2443,70 @@ public:
     void placeSection (int s, juce::Rectangle<int> b)
     {
         secBox[(size_t) s] = b;
-        auto head = b.withHeight (26).reduced (8, 3);
-        const auto putRight = [&] (juce::Component& c, int w)
-        {
-            c.setBounds (head.removeFromRight (w));
-            head.removeFromRight (4);
-        };
+        auto head = b.withHeight (28).reduced (10, 4);
+        heads[(size_t) s]->setBounds (head.removeFromLeft (heads[(size_t) s]->preferredWidth()));
         switch (s)
         {
-            case sub: putRight (subOn, 36); putRight (subMode, subMode.preferredWidth (12.0f)); break;
-            case harm: putRight (harmOn, 36); putRight (harmChar, 90); break;
-            case mono: putRight (monoSolo, 26); putRight (monoOn, 36); break;
-            case phase: putRight (rotOn, 36); break;
+            case sub: subMode.setBounds (head.removeFromRight (subMode.preferredWidth (12.0f))); break;
+            case harm: harmChar.setBounds (head.removeFromRight (92)); break;
+            case phase: phaseView.autoBtn.setBounds (head.removeFromRight (56)); break;
             default: break;
         }
-        auto body = b.withTrimmedTop (28).reduced (10, 0).withTrimmedBottom (4);
-        layoutKnobRow (body, knobsOf[s]);
-        auto extra = body.withTrimmedLeft (knobsWidth (s) + 10);
+        auto body = b.withTrimmedTop (30).reduced (10, 0).withTrimmedBottom (2);
+        // the same split in every section: three knob cells on the left, the display on the right
+        auto display = body.removeFromRight (std::max (minDisplayW, body.getWidth() - 3 * knobCellW - 10));
+        body.removeFromRight (10);
+        const auto& ks = knobsOf[(size_t) s];
+        const int cell = body.getWidth() / 3;
+        for (size_t i = 0; i < ks.size(); ++i)
+        {
+            const int kw = (int) ks[i]->getProperties().getWithDefault ("w", 56);
+            ks[i]->setBounds (body.getX() + (int) i * cell + (cell - kw) / 2, body.getY(), kw, (int) ks[i]->preferredHeight());
+        }
+        if (ks.size() < 3)
+        {
+            // two knobs: centred in the knob area
+            const int used = 2 * cell, shift = (body.getWidth() - used) / 2;
+            for (auto* k : ks)
+                k->setTopLeftPosition (k->getX() + shift, k->getY());
+        }
         switch (s)
         {
             case sub:
             {
-                auto e = extra.withWidth (std::max (subInfoW, extra.getWidth()));
-                subInfo->setBounds (e.removeFromTop (36));
-                e.removeFromTop (4);
-                const auto btn = e.withHeight (20).withWidth (std::min (e.getWidth(), 92));
+                subInfo->setBounds (display.removeFromTop (18));
+                display.removeFromTop (3);
+                const auto btn = display.removeFromTop (20);
                 subAuto.setBounds (btn);
                 subOct.setBounds (btn);
+                display.removeFromTop (3);
+                decaySync.setBounds (display.removeFromTop (20));
                 break;
             }
-            case lift: liftMeter->setBounds (extra.withWidth (meterW).withX (extra.getRight() - meterW)); break;
-            case tight: tightMeter->setBounds (extra.withWidth (meterW).withX (extra.getRight() - meterW)); break;
-            case harm: harmMeter->setBounds (extra.withWidth (meterW).withX (extra.getRight() - meterW)); break;
-            case phase: phaseView.setBounds (extra); break;
-            default: break;
+            case phase: phaseView.setBounds (display.withTrimmedBottom (2)); break;
+            default:
+                if (meterOf[(size_t) s] != nullptr)
+                    meterOf[(size_t) s]->setBounds (display.withHeight (48).translated (0, 6));
+                break;
         }
     }
 
     void paint (juce::Graphics& g) override
     {
         ModuleEditor::paint (g);
-        static const char* titles[] = { "SUB SYNTH", "BASS LIFT", "HARMONICS", "MONO", "TIGHTEN", "PHASE" };
-        const juce::Colour colours[] = { leSub, leGreen, leCyan, leBlue, col::orange, leViolet };
         for (int s = 0; s < numSecs; ++s)
-        {
-            const auto b = secBox[(size_t) s];
-            if (b.isEmpty())
-                continue;
-            drawSectionBox (g, b);
-            auto t = b.withHeight (26).reduced (10, 0);
-            g.setColour (colours[s]);
-            g.fillEllipse (juce::Rectangle<float> ((float) t.getX(), t.getCentreY() - 3.5f, 7.0f, 7.0f));
-            g.setColour (col::text);
-            g.setFont (semibold (12.5f));
-            g.drawText (titles[s], t.withTrimmedLeft (12), juce::Justification::centredLeft);
-        }
+            if (! secBox[(size_t) s].isEmpty())
+            {
+                drawSectionBox (g, secBox[(size_t) s]);
+                // a thin line in the section colour under the header when the section is on
+                if (heads[(size_t) s]->isOn())
+                {
+                    const juce::Colour colours[] = { leSub, leGreen, leCyan, leBlue, col::orange, leViolet };
+                    g.setColour (colours[s].withAlpha (0.5f));
+                    const auto b = secBox[(size_t) s];
+                    g.fillRect (b.getX() + 10, b.getY() + 28, b.getWidth() - 20, 1);
+                }
+            }
     }
 
     void update() override
@@ -2448,23 +2521,39 @@ public:
         phaseView.tick();
         phaseView.repaint();
         const bool kick = ctx.param ("lem_sub_mode") < 0.5f;
+        const bool synced = ctx.param ("lem_sub_decay_sync") >= 0.5f;
         subAuto.setVisible (kick);
         subOct.setVisible (! kick);
+        // a section that is off and the knobs that do nothing now are dimmed
         const float base = moduleOn() ? 1.0f : 0.55f;
-        knobsOf[harm][2]->setAlpha (base * (ctx.param ("lem_harm_char") < 0.5f ? 1.0f : 0.45f)); // 2nd/3rd: Clean only
-        knobsOf[sub][1]->setAlpha (base * (kick ? 1.0f : 0.45f));                               // Tune and Decay: Kick only
-        knobsOf[sub][2]->setAlpha (base * (kick ? 1.0f : 0.45f));
+        static const char* ids[] = { "lem_sub_on", "lem_lift_on", "lem_tr_on", "lem_mono_on", "lem_tight_on", "lem_rot_on" };
+        for (int s = 0; s < numSecs; ++s)
+        {
+            const float a = base * (ctx.param (ids[s]) >= 0.5f ? 1.0f : 0.5f);
+            for (auto* k : knobsOf[(size_t) s])
+                k->setAlpha (a);
+        }
+        if (ctx.param ("lem_harm_char") >= 0.5f)
+            knobsOf[harm][2]->setAlpha (knobsOf[harm][2]->getAlpha() * 0.5f); // 2nd/3rd: Clean only
+        if (! kick)
+            knobsOf[sub][1]->setAlpha (knobsOf[sub][1]->getAlpha() * 0.5f); // Tune: Kick only
+        if (! kick || synced)
+            knobsOf[sub][2]->setAlpha (knobsOf[sub][2]->getAlpha() * 0.5f); // Decay: Kick, Free
+        knobsOf[sub][2]->repaint();
         if (matchApplied && changedSinceMatch())
         {
             matchApplied = false;
             refreshMatch();
         }
-        for (auto* p : { readoutPtr, subInfo, liftMeter, tightMeter, harmMeter })
+        for (auto* p : { readoutPtr, subInfo })
             p->repaint();
+        for (auto* p : meterOf)
+            if (p != nullptr)
+                p->repaint();
     }
 
     // ---- Match low end (D-053): Sub Synth, Bass Lift and Harmonics from the tonal gaps ----
-    static constexpr const char* matchIds[] = { "lem_on", "lem_sub_on", "lem_sub_amount", "lem_sub_tune", "lem_lift_db", "lem_lift_freq", "lem_tr_on", "lem_tr_amount" };
+    static constexpr const char* matchIds[] = { "lem_on", "lem_sub_on", "lem_sub_amount", "lem_sub_tune", "lem_lift_on", "lem_lift_db", "lem_lift_freq", "lem_tr_on", "lem_tr_amount" };
     void matchLowEnd()
     {
         if (matchApplied)
@@ -2492,7 +2581,7 @@ public:
             subAmt += 8.0 * gapSub;
         subAmt = juce::jlimit (0.0, 70.0, std::round (subAmt));
         // the bass: the shelf at 100 Hz gives about 0.7 dB in the Bass band per dB of Lift
-        double lift = ctx.param ("lem_lift_db");
+        double lift = ctx.param ("lem_lift_on") >= 0.5f ? ctx.param ("lem_lift_db") : 0.0;
         if (std::abs (gapBass) > 0.5)
             lift += gapBass / 0.7;
         lift = juce::jlimit (0.0, 6.0, std::round (lift * 2.0) / 2.0);
@@ -2505,8 +2594,9 @@ public:
         ctx.setParam ("lem_sub_amount", (float) subAmt);
         if (lastRo.kickHz >= 30.0f && ctx.param ("lem_sub_mode") < 0.5f)
             ctx.setParam ("lem_sub_tune", (float) juce::jlimit (30, 90, juce::roundToInt (lastRo.kickHz)));
+        ctx.setParam ("lem_lift_on", lift > 0.0 ? 1.0f : before[4]);
         ctx.setParam ("lem_lift_db", (float) lift);
-        if (lift > 0.0 && before[4] <= 0.0f)
+        if (lift > 0.0 && before[5] <= 0.0f)
             ctx.setParam ("lem_lift_freq", 100.0f);
         ctx.setParam ("lem_tr_on", harmAmt > 0.0 ? 1.0f : 0.0f);
         ctx.setParam ("lem_tr_amount", (float) harmAmt);
@@ -2534,11 +2624,13 @@ public:
 
     LeView view;
     LePhase phaseView;
-    Btn subOn { "On", true }, harmOn { "On", true }, monoOn { "On", true }, rotOn { "On", true }, monoSolo { "S", true }, subOct { juce::CharPointer_UTF8 ("Octave \xe2\x88\x92" "1"), true };
+    Btn subOct { juce::CharPointer_UTF8 ("Octave \xe2\x88\x92" "1"), true };
     Btn subAuto { "Auto tune" }, matchBtn { "Match low end" }, deltaBtn { "Delta", true };
     Segmented subMode { params::choice::subMode };
-    Dropdown harmChar;
-    Painter *readoutPtr = nullptr, *subInfo = nullptr, *liftMeter = nullptr, *tightMeter = nullptr, *harmMeter = nullptr;
+    Dropdown harmChar, decaySync;
+    std::array<LeSecHead*, numSecs> heads {};
+    Painter *readoutPtr = nullptr, *subInfo = nullptr;
+    std::array<Painter*, numSecs> meterOf {};
     std::array<std::vector<Knob*>, numSecs> knobsOf;
     std::array<juce::Rectangle<int>, numSecs> secBox;
     mm::dsp::LowEnd::Readout lastRo;

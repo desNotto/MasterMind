@@ -54,6 +54,8 @@ struct Spec
         steps through them evenly; for the host, the knobs and saved states alike. */
     std::vector<float> snapValues;
     bool automatable = true;
+    /** D-054: -1 = the lowest value means Off, +1 = the highest value means Off (printed "Off"). */
+    int offEnd = 0;
 };
 
 /** All parameter specs in a fixed order. Built once, thread-safe after the first call. */
@@ -109,6 +111,7 @@ namespace choice
 inline const juce::StringArray slopeHpf { "12 dB/oct", "24 dB/oct", "48 dB/oct" };
 inline const juce::StringArray subMode { "Kick", "Follow" }; // D-053
 inline const juce::StringArray harmChar { "Clean", "Warm", "Growl", "Tape" }; // D-053
+inline const juce::StringArray decaySync { "Free", "1/1", "1/2", "1/4", "1/8", "1/16" }; // D-054
 inline const juce::StringArray eqTypeLow { "Low shelf", "Low cut" };
 inline const juce::StringArray eqTypeHigh { "High shelf", "High cut" };
 inline const juce::StringArray eqTypeMid { "Bell", "Low shelf", "High shelf", "Notch" };

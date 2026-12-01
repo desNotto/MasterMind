@@ -177,6 +177,8 @@ void MasterMindProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         if (const auto pos = head->getPosition())
         {
             const bool playing = pos->getIsPlaying();
+            if (const auto bpm = pos->getBpm())
+                chain.setTempo (*bpm);
             if (playing && ! wasPlaying && resetOnPlay.load())
             {
                 engine.requestReset();

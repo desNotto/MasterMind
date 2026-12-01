@@ -267,6 +267,63 @@ void PultecEq::reset()
         m->reset();
     }
     out.reset (dbToGain (settings.outputDb));
+    for (auto& b : lowCut)
+        b.reset();
+    for (auto& b : highCut)
+        b.reset();
+    lowCutFreq.reset (std::max (10.0f, settings.lowCutHz));
+    highCutFreq.reset (std::min (22000.0f, settings.highCutHz));
+    lowCutMix.reset (settings.lowCutOn() ? 1.0 : 0.0);
+    highCutMix.reset (settings.highCutOn() ? 1.0 : 0.0);
+    for (auto& b : lowCut)
+        b.setCoeffs (Coeffs::highpass (fs, lowCutFreq.value(), 0.7071));
+    for (auto& b : highCut)
+        b.setCoeffs (Coeffs::lowpass (fs, std::min (highCutFreq.value(), 0.45 * fs), 0.7071));
+}
+
+void PultecEq::processCuts (float* left, float* right, int numSamples) noexcept
+{
+    const int ramp = (int) (0.05 * fs);
+    if (settings.lowCutOn())
+        lowCutFreq.setTarget (settings.lowCutHz, ramp);
+    if (settings.highCutOn())
+        highCutFreq.setTarget (settings.highCutHz, ramp);
+    lowCutMix.setTarget (settings.lowCutOn() ? 1.0 : 0.0, (int) (0.02 * fs));
+    highCutMix.setTarget (settings.highCutOn() ? 1.0 : 0.0, (int) (0.02 * fs));
+    const bool doLow = lowCutMix.isRamping() || lowCutMix.value() > 0.0;
+    const bool doHigh = highCutMix.isRamping() || highCutMix.value() > 0.0;
+    if (! doLow && ! doHigh)
+        return;
+    float* ch[2] = { left, right };
+    for (int start = 0; start < numSamples; start += controlBlock)
+    {
+        const int end = std::min (numSamples, start + controlBlock);
+        if (lowCutFreq.isRamping())
+        {
+            const auto c = Coeffs::highpass (fs, lowCutFreq.next(), 0.7071);
+            for (auto& b : lowCut)
+                b.setCoeffs (c);
+        }
+        if (highCutFreq.isRamping())
+        {
+            const auto c = Coeffs::lowpass (fs, std::min (highCutFreq.next(), 0.45 * fs), 0.7071);
+            for (auto& b : highCut)
+                b.setCoeffs (c);
+        }
+        for (int i = start; i < end; ++i)
+        {
+            const double ml = doLow ? lowCutMix.next() : 0.0, mh = doHigh ? highCutMix.next() : 0.0;
+            for (int c = 0; c < 2; ++c)
+            {
+                double x = ch[c][i];
+                if (doLow)
+                    x += ml * (lowCut[(size_t) c].process (x) - x);
+                if (doHigh)
+                    x += mh * (highCut[(size_t) c].process (x) - x);
+                ch[c][i] = (float) x;
+            }
+        }
+    }
 }
 
 void PultecEq::process (float* left, float* right, int numSamples) noexcept
@@ -328,6 +385,7 @@ void PultecEq::process (float* left, float* right, int numSamples) noexcept
             left[i] = (float) (left[i] * g);
             right[i] = (float) (right[i] * g);
         }
+    processCuts (left, right, numSamples);
 }
 
 std::vector<float> PultecEq::responseDb (const Settings& s, const std::vector<double>& freqs, Part part)
@@ -356,6 +414,11 @@ std::vector<float> PultecEq::responseDb (const Settings& s, const std::vector<do
             const double t2 = std::clamp (bin - b0, 0.0, 1.0);
             const double mag = buf[(size_t) b0] * (1.0 - t2) + buf[(size_t) b0 + 1] * t2;
             db[k] = (float) (20.0 * std::log10 (std::max (1.0e-9, mag)) + t.outputDb);
+            // D-054: the cuts after the EQ (as at 48 kHz)
+            if (t.lowCutOn())
+                db[k] += (float) Coeffs::highpass (48000.0, t.lowCutHz, 0.7071).magnitudeDb (48000.0, freqs[k]);
+            if (t.highCutOn())
+                db[k] += (float) Coeffs::lowpass (48000.0, std::min (21600.0f, t.highCutHz), 0.7071).magnitudeDb (48000.0, std::min (23900.0, freqs[k]));
         }
         return db;
     };
@@ -364,6 +427,8 @@ std::vector<float> PultecEq::responseDb (const Settings& s, const std::vector<do
     Settings flat = s, only = s;
     flat.loBoost = flat.loAtten = flat.hiBoost = flat.hiAtten = 0.0f;
     flat.outputDb = 0.0f;
+    flat.lowCutHz = 10.0f;
+    flat.highCutHz = 22000.0f;
     only = flat;
     switch (part)
     {

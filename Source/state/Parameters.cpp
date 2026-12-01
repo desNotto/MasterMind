@@ -306,6 +306,16 @@ std::vector<Spec> build()
     v.push_back (f ("lem_tight_speed", "Tighten Speed", 0.0f, 100.0f, 50.0f, Unit::percent));
     v.push_back (b ("lem_delta", "Low-End Delta", false));
     v.back().automatable = false;
+
+    // D-054: low cut and high cut after the Pultec, on switches of Bass Lift and Tighten, the Sub
+    // Synth decay in note values of the project tempo, appended
+    v.push_back (f ("pq_lowcut", "Pultec Low Cut", 10.0f, 300.0f, 10.0f, Unit::hz, 50.0f));
+    v.back().offEnd = -1;
+    v.push_back (f ("pq_highcut", "Pultec High Cut", 3000.0f, 22000.0f, 22000.0f, Unit::hz, 10000.0f));
+    v.back().offEnd = 1;
+    v.push_back (b ("lem_lift_on", "Bass Lift On", true));
+    v.push_back (b ("lem_tight_on", "Tighten On", true));
+    v.push_back (c ("lem_sub_decay_sync", "Sub Synth Decay Sync", choice::decaySync, 0));
     return v;
 }
 } // namespace
@@ -339,6 +349,9 @@ juce::String formatWith (const Spec& spec, float value, int decimals)
         return value >= 0.5f ? "On" : "Off";
     if (spec.kind == Kind::choice)
         return spec.choices[juce::jlimit (0, spec.choices.size() - 1, juce::roundToInt (value))];
+    if ((spec.offEnd < 0 && value <= spec.minValue + 1.0e-3f * (spec.maxValue - spec.minValue))
+        || (spec.offEnd > 0 && value >= spec.maxValue - 1.0e-3f * (spec.maxValue - spec.minValue)))
+        return "Off";
 
     const auto signedDb = [] (float x, int decimals)
     {

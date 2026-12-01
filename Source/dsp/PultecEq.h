@@ -35,6 +35,10 @@ public:
         int hiAttenFreq = 2;     // 5, 10, 20 kHz
         float hiAtten = 0.0f;    // 0..10
         float outputDb = 0.0f;   // -12..+12
+        float lowCutHz = 10.0f;    // D-054: 10 = off, up to 300 Hz, 12 dB/oct after the EQ
+        float highCutHz = 22000.0f; // D-054: 22000 = off, down to 3 kHz, 12 dB/oct after the EQ
+        bool lowCutOn() const noexcept { return lowCutHz > 10.5f; }
+        bool highCutOn() const noexcept { return highCutHz < 21990.0f; }
     } settings;
 
     PultecEq();
@@ -76,5 +80,10 @@ private:
     // smoothed knob positions (0..1 as the model takes them)
     std::array<double, 5> now {}, target {};
     Ramp out;
+    // D-054: the cuts after the EQ at the host rate, faded in and out so that Off does not click
+    std::array<Biquad, 2> lowCut, highCut;
+    FreqRamp lowCutFreq, highCutFreq;
+    Ramp lowCutMix, highCutMix;
+    void processCuts (float* left, float* right, int numSamples) noexcept;
 };
 } // namespace mm::dsp

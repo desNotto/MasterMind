@@ -25,13 +25,14 @@ struct ParamPtrsImpl
 {
     using A = std::atomic<float>*;
     A quality, inTrim, polL, polR, hpfOn, hpfFreq, hpfSlope;
-    A pqLoFreq, pqLoBoost, pqLoAtten, pqHiFreq, pqHiBoost, pqHiBw, pqHiAttenFreq, pqHiAtten, pqOut;
+    A pqLoFreq, pqLoBoost, pqLoAtten, pqHiFreq, pqHiBoost, pqHiBw, pqHiAttenFreq, pqHiAtten, pqOut, pqLowCut, pqHighCut;
     A mbType;
     std::array<A, Multiband::numXo> mbXo {};
     struct MbBand { A thr, ratio, att, rel, relAuto, knee, makeup, mix, link, mode, solo, bypass, trim, autoGain; };
     std::array<MbBand, Multiband::numBands> mbb {};
     A monoOn, monoFreq, monoSlope, monoAmount, monoSolo, rotOn, rotFreq, rotAngle, trOn, trAmount, trMix;
     A subOn, subMode, subAmount, subTune, subDecay, subOctave, liftDb, liftFreq, harmChar, harmTone, tightAmount, tightSpeed, leDelta;
+    A liftOn, tightOn, subDecaySync;
     A busModel, busThr, busRatio, busAtt, busRel, busRelAuto, busKnee, busSc, busMix, busDetect, busLink, busMakeup, busMakeupDb;
     struct SatBand { A drive, type, bias, mix, out, solo, mute; };
     std::array<SatBand, params::satBands> satb {};
@@ -61,6 +62,8 @@ ParamPtrsImpl resolve (const params::Raw& r)
     p.pqHiAttenFreq = r.get ("pq_hi_atten_freq");
     p.pqHiAtten = r.get ("pq_hi_atten");
     p.pqOut = r.get ("pq_out");
+    p.pqLowCut = r.get ("pq_lowcut");
+    p.pqHighCut = r.get ("pq_highcut");
     p.mbType = r.get ("mb_xover_type");
     for (int i = 1; i <= Multiband::numXo; ++i)
         p.mbXo[(size_t) i - 1] = r.get (mbXo (i));
@@ -106,6 +109,9 @@ ParamPtrsImpl resolve (const params::Raw& r)
     p.tightAmount = r.get ("lem_tight_amount");
     p.tightSpeed = r.get ("lem_tight_speed");
     p.leDelta = r.get ("lem_delta");
+    p.liftOn = r.get ("lem_lift_on");
+    p.tightOn = r.get ("lem_tight_on");
+    p.subDecaySync = r.get ("lem_sub_decay_sync");
     p.busModel = r.get ("bus_model");
     p.busThr = r.get ("bus_thr");
     p.busRatio = r.get ("bus_ratio_v");
@@ -181,6 +187,8 @@ PultecEq::Settings pqFrom (const ParamPtrsImpl& p)
     s.hiAttenFreq = iv (p.pqHiAttenFreq);
     s.hiAtten = v (p.pqHiAtten);
     s.outputDb = v (p.pqOut);
+    s.lowCutHz = v (p.pqLowCut);
+    s.highCutHz = v (p.pqHighCut);
     return s;
 }
 
@@ -289,6 +297,9 @@ void MasterChain::readSettings() noexcept
     le.tightAmount = v (q.tightAmount) * 0.01f;
     le.tightSpeed = v (q.tightSpeed) * 0.01f;
     le.delta = bv (q.leDelta);
+    le.liftOn = bv (q.liftOn);
+    le.tightOn = bv (q.tightOn);
+    le.subDecaySync = iv (q.subDecaySync);
 
     auto& bc = busModule.settings;
     bc.model = iv (q.busModel);

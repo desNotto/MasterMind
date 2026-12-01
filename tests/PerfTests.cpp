@@ -598,3 +598,40 @@ TEST_CASE ("Low-End Mono solo is heard, the chain output stays the mix (D-052)",
     CHECK (lowTap > 1.0);
     CHECK (highTap < 0.01 * lowTap); // mostly below 120 Hz
 }
+
+TEST_CASE ("Pultec low cut and high cut after the EQ (D-054)", "[dsp][pultec]")
+{
+    const double fs = 48000.0;
+    const auto tone = [&] (double hz)
+    {
+        juce::AudioBuffer<float> b (2, (int) fs);
+        for (int i = 0; i < b.getNumSamples(); ++i)
+            for (int c = 0; c < 2; ++c)
+                b.setSample (c, i, (float) (0.25 * std::sin (twoPiD * hz * i / fs)));
+        return b;
+    };
+    const auto levelAfter = [&] (double hz, float lowCut, float highCut)
+    {
+        mm::dsp::PultecEq eq;
+        eq.settings.lowCutHz = lowCut;
+        eq.settings.highCutHz = highCut;
+        eq.prepare ({ fs, 512 });
+        auto b = tone (hz);
+        for (int st = 0; st < b.getNumSamples(); st += 512)
+            eq.process (b.getWritePointer (0) + st, b.getWritePointer (1) + st, std::min (512, b.getNumSamples() - st));
+        float peak = 0.0f;
+        for (int i = b.getNumSamples() / 2; i < b.getNumSamples(); ++i)
+            peak = std::max (peak, std::abs (b.getSample (0, i)));
+        return 20.0 * std::log10 (peak / 0.25);
+    };
+    CHECK (levelAfter (30.0, 10.0f, 22000.0f) == Approx (0.0).margin (0.3));  // both Off
+    CHECK (levelAfter (30.0, 120.0f, 22000.0f) < -20.0);                      // 12 dB/oct, two octaves
+    CHECK (levelAfter (1000.0, 120.0f, 22000.0f) == Approx (0.0).margin (0.3));
+    CHECK (levelAfter (16000.0, 10.0f, 4000.0f) < -20.0);
+    CHECK (levelAfter (1000.0, 10.0f, 4000.0f) == Approx (0.0).margin (0.5));
+    const auto* lc = mm::params::find ("pq_lowcut");
+    REQUIRE (lc != nullptr);
+    CHECK (mm::params::formatValue (*lc, 10.0f) == "Off");
+    CHECK (mm::params::formatValue (*mm::params::find ("pq_highcut"), 22000.0f) == "Off");
+    CHECK (mm::params::formatValue (*lc, 30.0f) == "30 Hz");
+}
