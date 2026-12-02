@@ -36,6 +36,7 @@ public:
     void update();
     void resized() override;
     void paint (juce::Graphics&) override;
+    ChecksPanel& getChecks() noexcept { return checks; } // the tip card takes its place (D-058)
 
     /** For the layout harness. */
     void selectModule (int index);

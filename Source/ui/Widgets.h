@@ -179,39 +179,47 @@ private:
 /** Draws a panel header ("ph") with a title and optional subtitle; returns the remaining area. */
 juce::Rectangle<int> paintPanelHeader (juce::Graphics& g, juce::Rectangle<int> panel, const juce::String& title, const juce::String& sub = {}, int reserveRight = 0);
 
-/** Rich tooltip bubble (title, values, labelled sections, footer). */
-class TipBubble final : public juce::Component
+/** Content of a tip (D-058, mockup v26): "Module - Control", Описание, Совет with the effect of each
+    direction (more / less, on / off, or the options). */
+struct TipContent
+{
+    juce::String title, sub;   // "Saturation - Drive", "полоса Bass · 60–150 Hz"
+    juce::String status;       // red line, for example "the module is off"
+    juce::String description;  // Описание
+    juce::String start;        // Совет: the first step
+    bool startWarning = false; // the advice is a warning
+    std::vector<std::pair<juce::String, juce::String>> rows; // direction label, what happens
+    bool empty() const noexcept { return title.isEmpty() && description.isEmpty() && start.isEmpty(); }
+};
+
+/** The tip card (mockup v26): in place of the Checks panel, floating in a corner where no Checks panel
+    is shown, or inline under a row of Checks or Tonal balance. Never takes the mouse. */
+class TipCard final : public juce::Component
 {
 public:
-    struct Section
-    {
-        juce::String label, text;
-        bool warning = false;
-    };
-    void setContent (juce::String title, juce::String values, std::vector<Section> sections, juce::String footer);
-    /** Layout for a target rectangle inside `bounds` (above, or below if no room). */
-    void place (juce::Rectangle<int> target, juce::Rectangle<int> bounds);
+    enum class Style { panel, floating, inline_ };
+    TipCard() { setInterceptsMouseClicks (false, false); }
+    void setContent (TipContent c, Style s);
+    const TipContent& getContent() const noexcept { return content; }
+    /** Height the content needs at a width. */
+    int heightFor (int width) const;
     void paint (juce::Graphics&) override;
-    int width = 356; // 410 for the tonal balance advice (mockup v7)
-
-    // the content, for the hint bar at the bottom of the window (mockup v18)
-    const juce::String& getTitle() const noexcept { return title; }
-    const juce::String& getValues() const noexcept { return values; }
-    const std::vector<Section>& getSections() const noexcept { return sections; }
-    const juce::String& getFooter() const noexcept { return footer; }
 
 private:
-    juce::String title, values, footer;
-    std::vector<Section> sections;
-    bool above = true;
-    int arrowX = 0;
-    int contentHeight (int w) const;
+    TipContent content;
+    Style style = Style::panel;
+    int layout (juce::Graphics* g, juce::Rectangle<float> area) const; // paints when g is set, returns the height
 };
+
+/** Component property with the row of a panel that the tip belongs to (panel coordinates): the tip is
+    shown inline under that row (D-058). */
+inline const juce::Identifier tipRowProperty { "mmTipRow" };
+inline void setTipRow (juce::Component& c, juce::Rectangle<int> row) { c.getProperties().set (tipRowProperty, row.toString()); }
 
 /** Tooltip property for a tonal balance row (mockup v7): band 0..5, deviation and corridor in dB,
     and an optional first step built from the current Dynamic EQ. */
 juce::String tonalAdviceTip (int band, double deviationDb, double corridorDb, const juce::String& eqStep);
 
-/** Resolves a tooltip property string into a bubble (uses the approved texts). */
-void fillTip (TipBubble& bubble, const juce::String& tip, juce::Component* source, juce::AudioProcessorValueTreeState& state);
+/** Resolves a tooltip property string into the tip content (uses the approved texts). */
+TipContent makeTip (const juce::String& tip, juce::Component* source, juce::AudioProcessorValueTreeState& state);
 } // namespace mm::ui

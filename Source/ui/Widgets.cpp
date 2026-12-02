@@ -603,98 +603,144 @@ juce::Rectangle<int> paintPanelHeader (juce::Graphics& g, juce::Rectangle<int> p
     return panel;
 }
 
-// ---- Tooltip bubble --------------------------------------------------------------------------------
-void TipBubble::setContent (juce::String t, juce::String v, std::vector<Section> s, juce::String f)
+// ---- Tip card (D-058, mockup v26) ---------------------------------------------------------------------
+void TipCard::setContent (TipContent c, Style s)
 {
-    title = std::move (t);
-    values = std::move (v);
-    sections = std::move (s);
-    footer = std::move (f);
-}
-
-int TipBubble::contentHeight (int w) const
-{
-    int h = 10 + 18 + 4;
-    const int textW = w - 24 - 82;
-    for (const auto& s : sections)
-    {
-        juce::AttributedString as;
-        as.append (s.text, font (12.0f));
-        juce::TextLayout tl;
-        tl.createLayout (as, (float) textW);
-        h += (int) std::ceil (tl.getHeight()) + 6;
-    }
-    if (footer.isNotEmpty())
-        h += 26;
-    return h + 8;
-}
-
-void TipBubble::place (juce::Rectangle<int> target, juce::Rectangle<int> bounds)
-{
-    const int w = width;
-    const int h = contentHeight (w);
-    int x = juce::jlimit (bounds.getX() + 8, bounds.getRight() - w - 8, target.getCentreX() - w / 2);
-    above = target.getY() - h - 12 >= bounds.getY() + 8;
-    int y = above ? target.getY() - h - 10 : std::min (bounds.getBottom() - h - 8, target.getBottom() + 10);
-    setBounds (x, y, w, h + 8);
-    arrowX = target.getCentreX() - x;
+    content = std::move (c);
+    style = s;
     repaint();
 }
 
-void TipBubble::paint (juce::Graphics& g)
+int TipCard::heightFor (int width) const
+{
+    return layout (nullptr, juce::Rectangle<float> (0.0f, 0.0f, (float) width, 10000.0f));
+}
+
+int TipCard::layout (juce::Graphics* g, juce::Rectangle<float> area) const
+{
+    using tips::u;
+    const float fs = 12.5f;
+    const bool inl = style == Style::inline_;
+    float y = area.getY();
+    const auto text = [&] (const juce::String& t, const juce::Font& f, juce::Colour c, float x, float w) -> float
+    {
+        if (t.isEmpty() || w <= 4.0f)
+            return 0.0f;
+        juce::AttributedString as;
+        as.append (t, f, c);
+        as.setLineSpacing (1.5f);
+        juce::TextLayout tl;
+        tl.createLayout (as, w);
+        if (g != nullptr)
+            tl.draw (*g, { x, y, w, tl.getHeight() + 1.0f });
+        return std::ceil (tl.getHeight());
+    };
+    const float padX = inl ? 12.0f : 14.0f;
+    const float x0 = area.getX() + padX, w0 = area.getWidth() - 2.0f * padX;
+    if (! inl && content.title.isNotEmpty())
+    {
+        // header: "Module - Control" and the band in grey
+        y += 10.0f;
+        juce::AttributedString as;
+        as.append (content.title, semibold (13.5f), col::text);
+        if (content.sub.isNotEmpty())
+            as.append ("   " + content.sub, font (11.5f), col::text3);
+        juce::TextLayout tl;
+        tl.createLayout (as, w0);
+        if (g != nullptr)
+            tl.draw (*g, { x0, y, w0, tl.getHeight() + 1.0f });
+        y += std::ceil (tl.getHeight()) + 9.0f;
+        if (g != nullptr)
+        {
+            g->setColour (col::line);
+            g->fillRect (area.getX(), y, area.getWidth(), 1.0f);
+        }
+        y += 1.0f;
+    }
+    y += inl ? 7.0f : 10.0f;
+    const auto label = [&] (const juce::String& t, juce::Colour c)
+    {
+        y += text (t, semibold (fs), c, x0, w0);
+    };
+    bool first = true;
+    const auto gap = [&] { if (! first) y += 7.0f; first = false; };
+    if (content.status.isNotEmpty())
+    {
+        gap();
+        y += text (content.status, font (fs), col::bad, x0, w0);
+    }
+    if (content.description.isNotEmpty())
+    {
+        gap();
+        label (u ("Описание"), col::text2);
+        y += 2.0f + text (content.description, font (fs), inl ? col::text2 : col::text, x0, w0);
+    }
+    if (content.start.isNotEmpty() || ! content.rows.empty())
+    {
+        gap();
+        label (u ("Совет"), col::orange);
+        if (content.start.isNotEmpty())
+            y += 2.0f + text (content.start, font (fs), content.startWarning ? col::bad : col::text, x0, w0);
+        // rows: "▲ Больше", "▼ Меньше", "● Вкл", "○ Выкл" or an option name, then the text
+        std::vector<std::pair<juce::String, juce::Colour>> labels;
+        float lw = 0.0f;
+        for (const auto& [l, t] : content.rows)
+        {
+            juce::String s = l;
+            juce::Colour c = col::text2;
+            if (l == "+") { s = u ("▲ Больше"); c = col::ok; }
+            else if (l == "-") { s = u ("▼ Меньше"); c = col::blue; }
+            else if (l == "on") { s = u ("● Вкл"); c = col::ok; }
+            else if (l == "off") { s = u ("○ Выкл"); c = col::blue; }
+            labels.push_back ({ s, c });
+            lw = std::max (lw, juce::GlyphArrangement::getStringWidth (semibold (fs), s));
+        }
+        lw = juce::jlimit (56.0f, w0 * 0.42f, lw + 10.0f);
+        for (size_t i = 0; i < content.rows.size(); ++i)
+        {
+            y += 4.0f;
+            const float hl = text (labels[i].first, semibold (fs), labels[i].second, x0, lw);
+            const float ht = text (content.rows[i].second, font (fs), col::text, x0 + lw, w0 - lw);
+            y += std::max (hl, ht);
+        }
+    }
+    y += inl ? 8.0f : 12.0f;
+    return juce::roundToInt (y - area.getY());
+}
+
+void TipCard::paint (juce::Graphics& g)
 {
     auto r = getLocalBounds().toFloat();
-    auto box = above ? r.withTrimmedBottom (8) : r.withTrimmedTop (8);
-    g.setColour (juce::Colours::black.withAlpha (0.35f));
-    g.fillRoundedRectangle (box.translated (0, 3), 8.0f);
-    g.setColour (col::tipBg);
-    g.fillRoundedRectangle (box, 8.0f);
-    juce::Path arrow;
-    const float ax = juce::jlimit (12.0f, r.getWidth() - 12.0f, (float) arrowX);
-    if (above)
-        arrow.addTriangle (ax - 7, box.getBottom(), ax + 7, box.getBottom(), ax, box.getBottom() + 7);
+    if (style == Style::floating)
+    {
+        g.setColour (juce::Colours::black.withAlpha (0.45f));
+        g.fillRoundedRectangle (r.reduced (2.0f).translated (0.0f, 4.0f), 8.0f);
+        r = r.reduced (2.0f);
+    }
+    if (style == Style::inline_)
+    {
+        g.setColour (col::panel2.brighter (0.04f));
+        g.fillRoundedRectangle (r, 5.0f);
+        g.setColour (col::orange);
+        g.fillRect (r.removeFromLeft (2.0f));
+    }
     else
-        arrow.addTriangle (ax - 7, box.getY(), ax + 7, box.getY(), ax, box.getY() - 7);
-    g.fillPath (arrow);
-
-    auto c = box.reduced (12.0f, 10.0f);
-    auto head = c.removeFromTop (18);
-    g.setColour (col::tipText);
-    g.setFont (font (13.0f, true));
-    g.drawText (title, head, juce::Justification::centredLeft, true);
-    g.setColour (juce::Colour (0xff3f4652));
-    g.setFont (semibold (12.0f));
-    g.drawText (values, head, juce::Justification::centredRight, true);
-    c.removeFromTop (4);
-    for (const auto& s : sections)
     {
-        juce::AttributedString as;
-        as.append (s.text, font (12.0f), col::tipText);
-        juce::TextLayout tl;
-        tl.createLayout (as, c.getWidth() - 82);
-        const float h = std::ceil (tl.getHeight());
-        auto row = c.removeFromTop (h + 6);
-        g.setColour (s.warning ? col::tipWarn : col::tipLabel);
-        g.setFont (font (12.0f, true));
-        g.drawText (s.label, row.withWidth (80).withHeight (16), juce::Justification::topLeft, false);
-        tl.draw (g, row.withTrimmedLeft (82).withHeight (h));
+        g.setColour (col::panel);
+        g.fillRoundedRectangle (r, 8.0f);
+        g.setColour (col::line2);
+        g.drawRoundedRectangle (r.reduced (0.5f), 8.0f, 1.0f);
     }
-    if (footer.isNotEmpty())
-    {
-        auto f = c.removeFromTop (24);
-        g.setColour (juce::Colour (0xffd3d8df));
-        g.drawHorizontalLine ((int) f.getY() + 4, f.getX(), f.getRight());
-        g.setColour (col::tipLabel);
-        g.setFont (font (12.0f));
-        g.drawText (footer, f.withTrimmedTop (8), juce::Justification::centredLeft, true);
-    }
+    g.saveState();
+    g.reduceClipRegion (getLocalBounds());
+    layout (&g, r);
+    g.restoreState();
 }
 
 juce::String tonalAdviceTip (int band, double dev, double corridor, const juce::String& eqStep)
 {
     return "a:" + juce::String (band) + "|" + juce::String (dev, 2) + "|" + juce::String (corridor, 2) + "|" + eqStep;
 }
-
 
 namespace
 {
@@ -707,195 +753,155 @@ juce::String hzLabel (double f)
     return (std::abs (k - std::round (k)) < 0.05 ? juce::String (juce::roundToInt (k)) : juce::String (k, 1)) + " kHz";
 }
 
-/** The approved "where it works" template for a knob or control key (D-055), or nullptr. */
-const char* scopeKeyFor (const juce::String& key)
+/** Module or panel name for the key prefix of a tip ("sat.drive" -> "Saturation"), or empty. */
+juce::String moduleNameFor (const juce::String& key)
 {
-    static const std::vector<std::pair<const char*, const char*>> exact {
-        { "pq.loboost", "scope.pq.lo" }, { "pq.loatten", "scope.pq.lo" }, { "pq.lofreq", "scope.pq.lo" },
-        { "pq.hiboost", "scope.pq.hi" }, { "pq.bw", "scope.pq.hi" }, { "pq.hifreq", "scope.pq.hi" },
-        { "pq.hiatten", "scope.pq.att" }, { "pq.attfreq", "scope.pq.att" }, { "pq.out", "scope.pq.out" }, { "pq.response", "scope.pq.out" },
-        { "pq.lowcut", "scope.pq.lowcut" }, { "pq.highcut", "scope.pq.highcut" },
-        { "in.trim", "scope.in.trim" }, { "in.polL", "scope.in.trim" }, { "in.polR", "scope.in.trim" },
-        { "in.sub", "scope.in.sub" }, { "in.slope", "scope.in.sub" }, { "in.hpf", "scope.in.sub" },
-        { "le.mono", "scope.le.mono" }, { "le.slope", "scope.le.mono" }, { "le.amount", "scope.le.mono" }, { "le.solo", "scope.le.mono" },
-        { "le.monoon", "scope.le.mono" }, { "le.monometer", "scope.le.mono" },
-        { "le.lift", "scope.le.lift" }, { "le.liftfreq", "scope.le.lift" }, { "le.lifton", "scope.le.lift" }, { "le.liftmeter", "scope.le.lift" },
-        { "le.trans", "scope.le.harm" }, { "le.harmtone", "scope.le.harm" }, { "le.trmix", "scope.le.harm" }, { "le.harmon", "scope.le.harm" },
-        { "le.harmchar", "scope.le.harm" }, { "le.harmmeter", "scope.le.harm" },
-        { "le.tight", "scope.le.tight" }, { "le.tightspeed", "scope.le.tight" }, { "le.tighton", "scope.le.tight" }, { "le.tightmeter", "scope.le.tight" },
-        { "le.rotfreq", "scope.le.phase" }, { "le.rotate", "scope.le.phase" }, { "le.roton", "scope.le.phase" }, { "le.auto", "scope.le.phase" },
-        { "le.phase", "scope.le.phase" },
-        { "st.mid", "scope.st.mid" }, { "st.high", "scope.st.high" }, { "st.split", "scope.st.split" }, { "st.bal", "scope.st.all" },
-        { "st.guard", "scope.st.guard" }, { "st.guardon", "scope.st.guard" },
-        { "li.clip", "scope.li.clip" }, { "li.again", "scope.li.bands" }, { "li.aspeed", "scope.li.bands" }, { "li.soft", "scope.li.bands" },
-        { "li.atrans", "scope.li.bands" }, { "li.oclip", "scope.li.bands" },
-        { "mb.solo", "scope.mb" }, { "mb.bypass", "scope.mb" }, { "mb.ms", "scope.mb" }, { "mb.autogain", "scope.mb" },
-        { "sat.type", "scope.sat" }, { "sat.solo", "scope.sat" }, { "sat.mute", "scope.sat" },
-    };
-    for (const auto& [k, v] : exact)
-        if (key == k)
-            return v;
-    if (key.startsWith ("le.sub"))
-        return "scope.le.sub";
-    static const std::vector<std::pair<const char*, const char*>> prefix {
-        { "mb.", "scope.mb" }, { "bc.", "scope.bc" }, { "sat.", "scope.sat" }, { "if.", "scope.if" }, { "li.", "scope.li" } };
-    for (const auto& [k, v] : prefix)
-        if (key.startsWith (k) && ! key.startsWith ("sat.band") && key != "sat.graph" && key != "sat.curve" && key != "li.time" && key != "li.bview")
-            return v;
-    return nullptr;
+    static const std::vector<std::pair<const char*, const char*>> names {
+        { "pq", "Pultec EQ" }, { "in", "Input" }, { "le", "Low-End" }, { "bc", "Bus Comp" }, { "sat", "Saturation" },
+        { "if", "Inflator" }, { "li", "Limiter" }, { "mb", "Multiband" }, { "st", "Stereo" }, { "out", "Output" },
+        { "pre", "Preset" }, { "lib", "References" }, { "hex", "References" }, { "ref", "Reference" }, { "am", "Auto match" },
+        { "an", "Analyse" }, { "sp", "Spectrum" }, { "tb", "Tonal balance" }, { "lo", "Low-band listen" }, { "sg", "Spectrogram" },
+        { "al", "Album" } };
+    const auto prefix = key.upToFirstOccurrenceOf (".", false, false);
+    if (! key.containsChar ('.'))
+        return {};
+    for (const auto& [p, n] : names)
+        if (prefix == p)
+            return n;
+    return {};
 }
 
-/** "Where it works" with the current values, and the Saturation band advice (D-055). */
-void addScope (std::vector<TipBubble::Section>& s, const juce::String& key, juce::Component* source, juce::AudioProcessorValueTreeState& state)
+/** The module card key whose power switch matters for a tip key prefix. */
+juce::String cardKeyFor (const juce::String& prefix)
 {
-    using namespace tips;
-    const char* scopeKey = scopeKeyFor (key);
-    if (scopeKey == nullptr)
-        return;
+    if (prefix == "pq")
+        return "eq";
+    if (prefix == "if")
+        return "cl";
+    return prefix;
+}
+
+/** Band of a Multiband or Saturation control: index (or -1) and "полоса Bass · 60–150 Hz". */
+std::pair<int, juce::String> bandOf (const juce::String& key, juce::Component* source, juce::AudioProcessorValueTreeState& state)
+{
+    using tips::u;
+    if (source == nullptr)
+        return { -1, {} };
     const auto p = [&] (const char* id) { auto* v = state.getRawParameterValue (id); return v != nullptr ? v->load() : 0.0f; };
-    const auto choice = [&] (const char* id)
-    {
-        auto* prm = state.getParameter (id);
-        return prm != nullptr ? prm->getCurrentValueAsText() : juce::String();
-    };
-    juce::StringPairArray v;
-    v.set ("{lo}", choice ("pq_lo_freq"));
-    v.set ("{hf}", choice ("pq_hi_freq"));
-    v.set ("{af}", choice ("pq_hi_atten_freq"));
-    v.set ("{lc}", p ("pq_lowcut") <= 10.5f ? juce::String ("Off") : hzLabel (p ("pq_lowcut")));
-    v.set ("{hc}", p ("pq_highcut") >= 21990.0f ? juce::String ("Off") : hzLabel (p ("pq_highcut")));
-    v.set ("{sub}", hzLabel (p ("hpf_freq")));
-    v.set ("{hpf}", p ("hpf_on") >= 0.5f ? "On" : "Off");
-    v.set ("{mono}", hzLabel (p ("lem_mono_freq")));
-    v.set ("{submode}", choice ("lem_sub_mode"));
-    v.set ("{tune}", hzLabel (p ("lem_sub_tune")));
-    v.set ("{tune15}", hzLabel (1.5 * p ("lem_sub_tune")));
-    v.set ("{lift}", hzLabel (p ("lem_lift_freq")));
-    v.set ("{rot}", hzLabel (p ("lem_rot_freq")));
-    v.set ("{schpf}", hzLabel (p ("bus_sc_hpf")));
-    v.set ("{split}", hzLabel (p ("st_split_freq")));
-    const bool monoActive = p ("lem_on") >= 0.5f && p ("lem_mono_on") >= 0.5f;
-    v.set ("{stlow}", hzLabel (monoActive ? p ("lem_mono_freq") : 120.0f)); // the Stereo low split follows the mono maker
-    v.set ("{ifsplit}", p ("infl_split") >= 0.5f ? "On" : "Off");
-    v.set ("{limbands}", choice ("lim_bands"));
     const auto rangeText = [] (double lo, double hi)
     {
         if (lo <= 0.0)
             return "< " + hzLabel (hi);
         if (hi <= 0.0)
             return "> " + hzLabel (lo);
-        return hzLabel (lo) + " \xe2\x80\x93 " + hzLabel (hi);
+        return hzLabel (lo) + u (" – ") + hzLabel (hi);
     };
-    int satBand = -1;
-    if (source != nullptr && source->getProperties().contains ("band"))
+    if (key.startsWith ("mb.") && source->getProperties().contains ("band"))
     {
         const int b = juce::jlimit (0, params::mbBands - 1, (int) source->getProperties()["band"]);
         const double xo[3] = { p ("mb_xo1_freq"), p ("mb_xo2_freq"), p ("mb_xo3_freq") };
-        v.set ("{band}", params::mbBandNames[b]);
-        v.set ("{range}", rangeText (b == 0 ? 0.0 : xo[b - 1], b == params::mbBands - 1 ? 0.0 : xo[b]));
+        return { b, u ("полоса ") + params::mbBandNames[b] + u (" · ") + rangeText (b == 0 ? 0.0 : xo[b - 1], b == params::mbBands - 1 ? 0.0 : xo[b]) };
     }
-    if (source != nullptr && source->getProperties().contains ("satBand"))
+    if (key.startsWith ("sat.") && source->getProperties().contains ("satBand"))
     {
-        satBand = juce::jlimit (0, params::satBands - 1, (int) source->getProperties()["satBand"]);
+        const int b = juce::jlimit (0, params::satBands - 1, (int) source->getProperties()["satBand"]);
         static constexpr double edges[] = { 60.0, 150.0, 500.0, 2000.0, 6000.0 }; // dsp::Saturation::edges
-        v.set ("{band}", params::satBandNames[satBand]);
-        v.set ("{range}", rangeText (satBand == 0 ? 0.0 : edges[satBand - 1], satBand == params::satBands - 1 ? 0.0 : edges[satBand]));
+        return { b, u ("полоса ") + params::satBandNames[b] + u (" · ") + rangeText (b == 0 ? 0.0 : edges[b - 1], b == params::satBands - 1 ? 0.0 : edges[b]) };
     }
-    if (juce::String (scopeKey).startsWith ("scope.mb") && v["{band}"].isEmpty())
+    return { -1, {} };
+}
+
+/** The v26 advice of a key: the band-specific entry first ("sat.drive.2"), then the key itself. */
+const tips::DirText* directionFor (juce::String key, int band)
+{
+    if (key.startsWith ("in.pol"))
+        key = "in.pol";
+    if (band >= 0)
+        for (const auto& d : tips::directions())
+            if (key + "." + juce::String (band + 1) == d.id)
+                return &d;
+    for (const auto& d : tips::directions())
+        if (key == d.id)
+            return &d;
+    return nullptr;
+}
+
+void applyDirection (TipContent& t, const tips::DirText* d)
+{
+    if (d == nullptr)
         return;
-    if (juce::String (scopeKey) == "scope.sat" && satBand < 0)
-        return;
-    for (const auto& c : controls())
-        if (juce::String (c.id) == scopeKey)
-        {
-            auto text = u (c.text);
-            for (const auto& k : v.getAllKeys())
-                text = text.replace (k, v[k]);
-            s.push_back ({ u (c.title), text, false });
-        }
-    if (satBand >= 0)
-        for (const auto& c : controls())
-            if (juce::String (c.id) == "sat.band." + juce::String (satBand + 1))
-                s.push_back ({ u (c.title), u (c.text), false });
+    if (juce::String (d->start).isNotEmpty())
+        t.start = tips::u (d->start);
+    for (const auto& [l, x] : d->rows)
+        t.rows.push_back ({ tips::u (l), tips::u (x) });
 }
 } // namespace
 
-void fillTip (TipBubble& bubble, const juce::String& tip, juce::Component* source, juce::AudioProcessorValueTreeState& state)
+TipContent makeTip (const juce::String& tip, juce::Component* source, juce::AudioProcessorValueTreeState& state)
 {
     using namespace tips;
-    bubble.width = 356;
+    TipContent t;
     const auto kind = tip.upToFirstOccurrenceOf (":", false, false);
     const auto key = tip.fromFirstOccurrenceOf (":", false, false);
     static const std::map<juce::String, juce::String> moduleOn { { "in", "in_on" }, { "eq", "eq_on" }, { "mb", "mb_on" }, { "le", "lem_on" },
                                                                  { "bc", "bus_on" }, { "sat", "sat_on" }, { "st", "st_on" }, { "cl", "clip_on" },
                                                                  { "li", "lim_on" } };
-    const auto moduleText = [] (const juce::String& m) -> std::pair<juce::String, juce::String>
+    const auto isOff = [&] (const juce::String& cardKey)
     {
-        for (const auto& mt : modules())
-            if (m == mt.key)
-                return { u (mt.name), u (mt.text) };
-        return { m, {} };
-    };
-    const auto isOff = [&] (const juce::String& m)
-    {
-        const auto it = moduleOn.find (m);
+        const auto it = moduleOn.find (cardKey);
         return it != moduleOn.end() && state.getRawParameterValue (it->second)->load() < 0.5f;
     };
-    const juce::String advice = u ("\xd0\xa1\xd0\xbe\xd0\xb2\xd0\xb5\xd1\x82");
-    const juce::String warning = u ("\xd0\x92\xd0\xbd\xd0\xb8\xd0\xbc\xd0\xb0\xd0\xbd\xd0\xb8\xd0\xb5");
+    const auto titled = [] (const juce::String& module, const juce::String& name) { return module.isEmpty() ? name : module + u (" — ") + name; };
+    const auto offText = u ("Модуль выключен (Bypassed). Сейчас этот элемент не изменяет звук.");
 
     if (kind == "k")
     {
-        const auto m = key.upToFirstOccurrenceOf (".", false, false);
-        const auto [modName, modText] = moduleText (m);
+        const auto prefix = key.upToFirstOccurrenceOf (".", false, false);
+        const auto [band, sub] = bandOf (key, source, state);
         for (const auto& k : knobs())
             if (key == k.id)
             {
-                std::vector<TipBubble::Section> s;
-                if (isOff (m))
-                    s.push_back ({ u ("\xd0\xa1\xd1\x82\xd0\xb0\xd1\x82\xd1\x83\xd1\x81"), u ("\xd0\x9c\xd0\xbe\xd0\xb4\xd1\x83\xd0\xbb\xd1\x8c \xd0\xb2\xd1\x8b\xd0\xba\xd0\xbb\xd1\x8e\xd1\x87\xd0\xb5\xd0\xbd (Bypassed). \xd0\xa0\xd1\x83\xd1\x87\xd0\xba\xd0\xb0 \xd1\x81\xd0\xb5\xd0\xb9\xd1\x87\xd0\xb0\xd1\x81 \xd0\xbd\xd0\xb5 \xd0\xb8\xd0\xb7\xd0\xbc\xd0\xb5\xd0\xbd\xd1\x8f\xd0\xb5\xd1\x82 \xd0\xb7\xd0\xb2\xd1\x83\xd0\xba."), true });
-                juce::ignoreUnused (modText); // no module section in knob tooltips (mockup v13)
-                s.push_back ({ u ("\xd0\xa0\xd1\x83\xd1\x87\xd0\xba\xd0\xb0"), u (k.text), false });
-                addScope (s, key, source, state);
+                t.title = titled (moduleNameFor (key), u (k.label));
+                t.sub = sub;
+                if (isOff (cardKeyFor (prefix)))
+                    t.status = offText;
+                t.description = u (k.text);
                 if (auto* knob = dynamic_cast<Knob*> (source); knob != nullptr && knob->hasRing())
                     for (const auto& c : controls())
                         if (juce::String (c.id) == (knob->meterInverse ? "thr.ring.inv" : "thr.ring"))
-                            s.push_back ({ u ("\xd0\x98\xd0\xbd\xd0\xb4\xd0\xb8\xd0\xba\xd0\xb0\xd1\x82\xd0\xbe\xd1\x80"), u (c.text), false });
-                s.push_back ({ u (k.kind), u (k.tip), u (k.kind) == warning });
-                if (source != nullptr && source->getProperties().contains ("band"))
-                {
-                    const int band = juce::jlimit (0, params::mbBands - 1, (int) source->getProperties()["band"]);
-                    const auto* bandNames = params::mbBandNames;
+                            t.description << " " << u (c.text);
+                t.start = u (k.tip);
+                t.startWarning = u (k.kind) == u ("Внимание");
+                applyDirection (t, directionFor (key, band));
+                if (band >= 0 && key.startsWith ("mb."))
                     for (const auto& a : multibandAdvice())
                         if (key == a.id)
-                            s.push_back ({ u ("\xd0\x9f\xd0\xbe\xd0\xbb\xd0\xbe\xd1\x81\xd0\xb0 ") + bandNames[band], u (a.perBand[(size_t) band]), false });
-                }
-                bubble.setContent (modName + " \xc2\xb7 " + u (k.label), u (k.range), s,
-                                   u ("\xd0\x94\xd0\xb2\xd0\xbe\xd0\xb9\xd0\xbd\xd0\xbe\xd0\xb9 \xd0\xba\xd0\xbb\xd0\xb8\xd0\xba \xe2\x80\x94 \xd1\x81\xd0\xb1\xd1\x80\xd0\xbe\xd1\x81 \xc2\xb7 Shift \xe2\x80\x94 \xd1\x82\xd0\xbe\xd1\x87\xd0\xbd\xd0\xbe"));
-                return;
+                            t.start << " " << u (a.perBand[(size_t) band]);
+                return t;
             }
-        // generic knob without an approved text: name and range only
+        // a knob without an approved text: name and range only
         if (auto* knob = dynamic_cast<Knob*> (source))
             if (const auto* spec = params::find (knob->getParamId()))
             {
-                bubble.setContent (spec->name, params::formatValue (*spec, spec->minValue) + " \xe2\x80\xa6 " + params::formatValue (*spec, spec->maxValue),
-                                   {},
-                                   u ("\xd0\x94\xd0\xb2\xd0\xbe\xd0\xb9\xd0\xbd\xd0\xbe\xd0\xb9 \xd0\xba\xd0\xbb\xd0\xb8\xd0\xba \xe2\x80\x94 \xd1\x81\xd0\xb1\xd1\x80\xd0\xbe\xd1\x81 \xc2\xb7 Shift \xe2\x80\x94 \xd1\x82\xd0\xbe\xd1\x87\xd0\xbd\xd0\xbe"));
-                return;
+                t.title = spec->name;
+                t.sub = params::formatValue (*spec, spec->minValue) + u (" … ") + params::formatValue (*spec, spec->maxValue);
+                return t;
             }
     }
     if (kind == "m")
     {
-        const auto [modName, modText] = moduleText (key);
-        std::vector<TipBubble::Section> s;
-        const bool off = isOff (key);
-        if (off)
-            s.push_back ({ u ("\xd0\xa1\xd1\x82\xd0\xb0\xd1\x82\xd1\x83\xd1\x81"), u ("\xd0\x9c\xd0\xbe\xd0\xb4\xd1\x83\xd0\xbb\xd1\x8c \xd0\xb2\xd1\x8b\xd0\xba\xd0\xbb\xd1\x8e\xd1\x87\xd0\xb5\xd0\xbd (Bypassed). \xd0\x9e\xd0\xbd \xd0\xbd\xd0\xb5 \xd0\xb8\xd0\xb7\xd0\xbc\xd0\xb5\xd0\xbd\xd1\x8f\xd0\xb5\xd1\x82 \xd0\xb7\xd0\xb2\xd1\x83\xd0\xba."), true });
-        s.push_back ({ u ("\xd0\xa7\xd1\x82\xd0\xbe \xd0\xb4\xd0\xb5\xd0\xbb\xd0\xb0\xd0\xb5\xd1\x82"), modText, false });
-        s.push_back ({ advice, u ("\xd0\x97\xd0\xb5\xd0\xbb\xd1\x91\xd0\xbd\xd0\xb0\xd1\x8f \xd1\x82\xd0\xbe\xd1\x87\xd0\xba\xd0\xb0 \xd0\xbf\xd0\xbe\xd0\xba\xd0\xb0\xd0\xb7\xd1\x8b\xd0\xb2\xd0\xb0\xd0\xb5\xd1\x82, \xd1\x87\xd1\x82\xd0\xbe \xd0\xbc\xd0\xbe\xd0\xb4\xd1\x83\xd0\xbb\xd1\x8c \xd0\xb2\xd0\xba\xd0\xbb\xd1\x8e\xd1\x87\xd1\x91\xd0\xbd. \xd0\x9a\xd0\xbb\xd0\xb8\xd0\xba \xd0\xbf\xd0\xbe \xd1\x82\xd0\xbe\xd1\x87\xd0\xba\xd0\xb5 \xd0\xb2\xd0\xba\xd0\xbb\xd1\x8e\xd1\x87\xd0\xb0\xd0\xb5\xd1\x82 \xd0\xb8 \xd0\xb2\xd1\x8b\xd0\xba\xd0\xbb\xd1\x8e\xd1\x87\xd0\xb0\xd0\xb5\xd1\x82 \xd0\xbc\xd0\xbe\xd0\xb4\xd1\x83\xd0\xbb\xd1\x8c. \xd0\xa1\xd1\x80\xd0\xb0\xd0\xb2\xd0\xbd\xd0\xb8\xd0\xb2\xd0\xb0\xd0\xb9\xd1\x82\xd0\xb5 \xd0\xb7\xd0\xb2\xd1\x83\xd0\xba \xd0\xbd\xd0\xb0 \xd0\xbe\xd0\xb4\xd0\xbd\xd0\xbe\xd0\xbc \xd0\xb8 \xd1\x82\xd0\xbe\xd0\xbc \xd0\xb6\xd0\xb5 \xd0\xbc\xd0\xb5\xd1\x81\xd1\x82\xd0\xb5 \xd0\xbf\xd0\xb5\xd1\x81\xd0\xbd\xd0\xb8."), false });
-        bubble.setContent (modName, off ? juce::String ("off") : juce::String ("on"), s,
-                           u ("\xd0\x9a\xd0\xbb\xd0\xb8\xd0\xba \xd0\xbf\xd0\xbe \xd1\x82\xd0\xbe\xd1\x87\xd0\xba\xd0\xb5 \xe2\x80\x94 \xd0\xb2\xd0\xba\xd0\xbb/\xd0\xb2\xd1\x8b\xd0\xba\xd0\xbb \xc2\xb7 \xd0\x94\xd0\xb2\xd0\xbe\xd0\xb9\xd0\xbd\xd0\xbe\xd0\xb9 \xd0\xba\xd0\xbb\xd0\xb8\xd0\xba \xd0\xbf\xd0\xbe \xd0\xb8\xd0\xbc\xd0\xb5\xd0\xbd\xd0\xb8 \xe2\x80\x94 \xd0\xb2\xd1\x81\xd0\xb5 \xd0\xbf\xd0\xb0\xd1\x80\xd0\xb0\xd0\xbc\xd0\xb5\xd1\x82\xd1\x80\xd1\x8b"));
-        return;
+        for (const auto& mt : modules())
+            if (key == mt.key)
+            {
+                t.title = u (mt.name);
+                t.description = u (mt.text);
+            }
+        if (t.title.isEmpty())
+            t.title = key;
+        t.sub = isOff (key) ? "off" : "on";
+        t.start = u ("Клик по зелёной точке включает и выключает модуль. Двойной клик по имени возвращает все параметры модуля. Сравнивайте звук на одном и том же месте песни.");
+        t.rows = { { "on", u ("Модуль обрабатывает звук.") }, { "off", u ("Модуль пропускает звук без изменений.") } };
+        return t;
     }
     if (kind == "a")
     {
@@ -905,7 +911,6 @@ void fillTip (TipBubble& bubble, const juce::String& tip, juce::Component* sourc
         const double dev = parts[1].getDoubleValue(), cor = parts[2].getDoubleValue();
         const auto& adv = tonalAdvice()[(size_t) b];
         const bool up = dev > 0.0;
-        const bool bad = std::abs (dev) > 2.5;
         juce::StringArray steps;
         if (parts[3].isNotEmpty())
             steps.add (parts[3]);
@@ -915,31 +920,36 @@ void fillTip (TipBubble& bubble, const juce::String& tip, juce::Component* sourc
         juce::String list;
         for (int i = 0; i < steps.size(); ++i)
             list << (i > 0 ? "\n" : "") << juce::String (i + 1) << ". " << steps[i];
-        const auto status = (up ? u ("\xd0\x92\xd1\x8b\xd1\x88\xd0\xb5 \xd1\x86\xd0\xb5\xd0\xbb\xd0\xb8 \xd0\xbd\xd0\xb0 ") : u ("\xd0\x9d\xd0\xb8\xd0\xb6\xd0\xb5 \xd1\x86\xd0\xb5\xd0\xbb\xd0\xb8 \xd0\xbd\xd0\xb0 ")) + juce::String (std::abs (dev), 1) + u (" dB. \xd0\x9d\xd0\xbe\xd1\x80\xd0\xbc\xd0\xb0: \xc2\xb1") + juce::String (cor, 1) + " dB.";
-        std::vector<TipBubble::Section> s { { u ("\xd0\xa1\xd1\x82\xd0\xb0\xd1\x82\xd1\x83\xd1\x81"), status, bad }, { u ("\xd0\xa1\xd0\xbb\xd1\x8b\xd1\x88\xd0\xbd\xd0\xbe"), u (up ? adv.upHeard : adv.dnHeard), false }, { u ("\xd0\x98\xd1\x81\xd0\xbf\xd1\x80\xd0\xb0\xd0\xb2\xd1\x8c\xd1\x82\xd0\xb5"), list, false } };
-        bubble.width = 410;
-        bubble.setContent (juce::String (analysis::tonalBandName (b)) + u (" \xc2\xb7 ") + u (analysis::tonalBandRange (b)), fmtSigned (dev) + " dB", s, u ("\xd0\x9c\xd0\xb5\xd0\xbd\xd1\x8f\xd0\xb9\xd1\x82\xd0\xb5 \xd0\xbd\xd0\xb0 1 dB \xd0\xb7\xd0\xb0 \xd1\x88\xd0\xb0\xd0\xb3. \xd0\x9d\xd1\x83\xd0\xb6\xd0\xbd\xd0\xbe \xd0\xb1\xd0\xbe\xd0\xbb\xd1\x8c\xd1\x88\xd0\xb5 3 dB \xe2\x80\x94 \xd0\xb8\xd1\x81\xd0\xbf\xd1\x80\xd0\xb0\xd0\xb2\xd1\x8c\xd1\x82\xd0\xb5 \xd0\xbc\xd0\xb8\xd0\xba\xd1\x81."));
-        return;
+        t.title = juce::String (analysis::tonalBandName (b));
+        t.sub = u (analysis::tonalBandRange (b)) + u (" · ") + fmtSigned (dev) + " dB";
+        t.description = (up ? u ("Выше цели на ") : u ("Ниже цели на ")) + juce::String (std::abs (dev), 1) + u (" dB. Норма: ±") + juce::String (cor, 1)
+                        + " dB. " + u (up ? adv.upHeard : adv.dnHeard);
+        t.start = list;
+        return t;
     }
     if (kind == "c")
     {
         const auto id = key.upToFirstOccurrenceOf (":", false, false);
         const auto n = key.fromFirstOccurrenceOf (":", false, false);
+        const auto [band, sub] = bandOf (id, source, state);
         for (const auto& c : controls())
             if (id == c.id)
             {
-                const auto f = [&] (const char* s) { return u (s).replace ("{n}", n); };
-                std::vector<TipBubble::Section> s { { u ("\xd0\xa7\xd1\x82\xd0\xbe \xd0\xb4\xd0\xb5\xd0\xbb\xd0\xb0\xd0\xb5\xd1\x82"), f (c.text), false } };
-                addScope (s, id, source, state);
-                if (juce::String (c.tip).isNotEmpty())
-                    s.push_back ({ u (c.kind), f (c.tip), u (c.kind) == warning });
-                bubble.setContent (f (c.title), f (c.values), s, u (c.gesture));
-                return;
+                const auto f = [&] (const juce::String& s) { return s.replace ("{n}", n); };
+                t.title = titled (moduleNameFor (id), f (u (c.title)));
+                t.sub = sub;
+                if (moduleNameFor (id).isNotEmpty() && isOff (cardKeyFor (id.upToFirstOccurrenceOf (".", false, false))))
+                    t.status = offText;
+                t.description = f (u (c.text));
+                t.start = f (u (c.tip));
+                t.startWarning = u (c.kind) == u ("Внимание");
+                applyDirection (t, directionFor (id, band));
+                return t;
             }
     }
-    // free text: "t:Title\nBody"
-    const auto title = key.upToFirstOccurrenceOf ("\n", false, false);
-    const auto body = key.fromFirstOccurrenceOf ("\n", false, false);
-    bubble.setContent (title, {}, body.isNotEmpty() ? std::vector<TipBubble::Section> { { "", body, false } } : std::vector<TipBubble::Section> {}, {});
+    // free text: "t:Title\nBody" (the Checks rows)
+    t.title = key.upToFirstOccurrenceOf ("\n", false, false);
+    t.start = key.fromFirstOccurrenceOf ("\n", false, false);
+    return t;
 }
 } // namespace mm::ui

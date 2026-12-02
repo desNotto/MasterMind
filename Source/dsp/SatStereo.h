@@ -16,7 +16,7 @@ public:
         float driveDb = 0.0f;
         int type = 0; // Tube, Tape, Transformer, Diode
         float bias = 0.0f, mix = 1.0f, outDb = 0.0f;
-        bool solo = false, mute = false; // D-032: listen to one band, remove a band
+        bool solo = false, mute = false; // D-032: listen to one band; D-058: mute = the band without saturation
     };
     /** Six bands at the limits of the tonal balance (D-047): Sub, Bass, Low-mid, Mid, Presence, Air. */
     static constexpr int numBands = 6;
@@ -71,7 +71,7 @@ private:
     std::array<Biquad, 2> dc;
     struct BandRamp
     {
-        Ramp drive, mix, out, bias, level, solo; // level: mute gain, solo: solo-listen gain, ramped (no clicks)
+        Ramp drive, mix, out, bias, level, solo; // level: 1 saturated, 0 clean (mute); solo: solo-listen gain; ramped (no clicks)
     };
     std::array<BandRamp, numBands> ramps;
     std::array<Meter, numBands> peakMeters;

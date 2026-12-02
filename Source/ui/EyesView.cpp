@@ -241,6 +241,7 @@ void TonalPanel::mouseMove (const juce::MouseEvent& e)
         if (rows[(size_t) b].area.contains (e.getPosition()))
         {
             const auto& row = rows[(size_t) b];
+            setTipRow (*this, row.area); // D-058: the advice opens under the row
             setTip (*this, tonalTip (ctx, b, row.kind, row.dev, row.corridor));
             return;
         }
@@ -446,6 +447,9 @@ void ChecksPanel::mouseMove (const juce::MouseEvent& e)
         }
         else if (h >= 0)
             tip = "t:" + checks[(size_t) h].title + " " + checks[(size_t) h].value + "\n" + checks[(size_t) h].tooltip;
+        // D-058: the advice opens under the row (the panel stays under the mouse)
+        if (h >= 0)
+            setTipRow (*this, { listArea.getX(), listArea.getY() + (h - first) * rowH, listArea.getWidth(), rowH });
         setTip (*this, tip);
         repaint();
     }

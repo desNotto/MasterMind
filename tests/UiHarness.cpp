@@ -243,6 +243,94 @@ int runGallery (const juce::File& dir)
     shot (1600, 1000, "Master", 3, "scale125-master-le.png");
     shot (1920, 1200, "Master", 8, "scale150-master-li.png");
     shot (640, 400, "Master", 3, "compact-master-le.png");
+    // D-058: the tip card in place of Checks, inline under a row, floating where no Checks panel is shown
+    {
+        const std::function<juce::Component* (juce::Component&, const juce::String&, const char*, int)> find =
+            [&] (juce::Component& c, const juce::String& tip, const char* prop, int val) -> juce::Component*
+        {
+            if (c.isVisible() && c.getProperties()[mm::ui::tipProperty].toString() == tip
+                && (prop == nullptr || (int) c.getProperties()[prop] == val))
+                return &c;
+            for (auto* ch : c.getChildren())
+                if (ch->isVisible())
+                    if (auto* r = find (*ch, tip, prop, val))
+                        return r;
+            return nullptr;
+        };
+        const auto tipShot = [&] (int w, int h, const char* tab, int module, const char* tip, const char* prop, int val, const juce::String& file)
+        {
+            editor->setSize (w, h);
+            editor->showTab (tab);
+            if (module >= 0)
+                editor->selectModule (module);
+            for (int i = 0; i < 4; ++i)
+            {
+                feedAudio (proc, 0.2);
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (30);
+                editor->forceUpdate();
+            }
+            auto* src = find (editor->getRoot(), tip, prop, val);
+            if (src == nullptr)
+            {
+                std::printf ("FAIL no component with the tip %s\n", tip);
+                return;
+            }
+            editor->showTipFor (src);
+            auto image = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
+            editor->showTipFor (nullptr);
+            const auto f = dir.getChildFile (file);
+            f.deleteFile();
+            juce::FileOutputStream os (f);
+            juce::PNGImageFormat().writeImageToStream (image, os);
+            std::printf ("%s\n", f.getFileName().toRawUTF8());
+        };
+        mm::ui::setLanguage (mm::ui::Language::russian);
+        tipShot (1280, 800, "Master", 5, "k:sat.drive", "satBand", 1, "tip-master-sat-drive.png");
+        tipShot (1280, 800, "Master", 5, "c:sat.mute", "satBand", 1, "tip-master-sat-mute.png");
+        tipShot (1280, 800, "Master", 2, "k:mb.thresh", "band", 1, "tip-master-mb-thresh.png");
+        tipShot (1280, 800, "Eyes", -1, "c:tb.mode", nullptr, 0, "tip-eyes-tbmode.png");
+        tipShot (1280, 800, "Low-End", -1, "c:lo.listen", nullptr, 0, "tip-lowend-listen.png");
+        tipShot (1600, 1000, "Master", 3, "k:le.lift", nullptr, 0, "tip-scale125-le-lift.png");
+        tipShot (640, 400, "Master", 3, "k:le.lift", nullptr, 0, "tip-compact-le-lift.png");
+        // a row of Checks: the advice opens under the row
+        {
+            editor->setSize (1280, 800);
+            editor->showTab ("Eyes");
+            for (int i = 0; i < 4; ++i)
+            {
+                feedAudio (proc, 0.2);
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (30);
+                editor->forceUpdate();
+            }
+            std::function<mm::ui::ChecksPanel* (juce::Component&)> checks = [&] (juce::Component& c) -> mm::ui::ChecksPanel*
+            {
+                if (auto* cp = dynamic_cast<mm::ui::ChecksPanel*> (&c); cp != nullptr && cp->isVisible())
+                    return cp;
+                for (auto* ch : c.getChildren())
+                    if (ch->isVisible())
+                        if (auto* r = checks (*ch))
+                            return r;
+                return nullptr;
+            };
+            if (auto* cp = checks (editor->getRoot()))
+            {
+                const auto b = cp->getLocalBounds().withTrimmedTop (34).reduced (6, 2);
+                const int rowH = b.getHeight() / 11;
+                mm::ui::setTipRow (*cp, { b.getX(), b.getY() + 8 * rowH, b.getWidth(), rowH });
+                mm::ui::setTip (*cp, juce::String::fromUTF8 ("t:PLR 7.8 LU\nМало пиков: барабаны сжаты. Уменьшите Drive лимитера на 1–2 dB или включите Transients."));
+                editor->showTipFor (cp);
+                auto image = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
+                editor->showTipFor (nullptr);
+                mm::ui::setTip (*cp, {});
+                const auto f = dir.getChildFile ("tip-eyes-checks-row.png");
+                f.deleteFile();
+                juce::FileOutputStream os (f);
+                juce::PNGImageFormat().writeImageToStream (image, os);
+                std::printf ("%s\n", f.getFileName().toRawUTF8());
+            }
+        }
+        mm::ui::setLanguage (mm::ui::Language::english);
+    }
     // D-057: the reference player with its volume bar
     {
         auto ra = std::make_unique<mm::monitoring::ReferenceAudio>();
@@ -526,26 +614,47 @@ int main (int argc, char** argv)
         feedAudio (proc, 0.1);
     }
 
-    // D-055: every knob and control tooltip names where it works; print a few for the review
+    // D-058: every v26 advice key belongs to a knob or a control (no typos in the table)
+    for (const auto& d : mm::ui::tips::directions())
+    {
+        juce::String id (d.id);
+        if (id.getLastCharacter() >= '1' && id.getLastCharacter() <= '6' && id.dropLastCharacters (1).endsWithChar ('.'))
+            id = id.dropLastCharacters (2);
+        bool found = id == "in.pol";
+        for (const auto& k : mm::ui::tips::knobs())
+            found = found || id == k.id;
+        for (const auto& c : mm::ui::tips::controls())
+            found = found || id == c.id;
+        if (! found)
+        {
+            std::printf ("FAIL advice key without a knob or control: %s\n", d.id);
+            ++failures;
+        }
+    }
+
+    // D-058: print a few tips for the review (MM_TIP_DUMP=<file>)
     if (const auto dump = juce::SystemStats::getEnvironmentVariable ("MM_TIP_DUMP", {}); dump.isNotEmpty())
     {
         const juce::File dumpFile { dump };
         dumpFile.deleteFile();
         juce::FileOutputStream os (dumpFile);
-        mm::ui::TipBubble bubble;
         juce::Component fake;
         for (auto [tip, prop, val] : { std::tuple { "k:mb.thresh", "band", 1 }, { "k:sat.drive", "satBand", 1 }, { "k:sat.drive", "satBand", 5 },
                                         { "k:pq.loboost", "", 0 }, { "k:pq.lowcut", "", 0 }, { "k:le.sub.amount", "", 0 }, { "k:le.lift", "", 0 },
                                         { "k:le.trans", "", 0 }, { "k:st.mid", "", 0 }, { "k:li.again", "", 0 }, { "k:bc.thr", "", 0 }, { "c:le.solo", "", 0 },
-                                        { "c:in.hpf", "", 0 }, { "c:mb.bypass", "band", 3 }, { "k:if.effect", "", 0 } })
+                                        { "c:in.hpf", "", 0 }, { "c:mb.bypass", "band", 3 }, { "k:if.effect", "", 0 }, { "c:sat.mute", "satBand", 2 },
+                                        { "c:sat.type", "satBand", 0 }, { "c:in.polL", "", 0 }, { "m:li", "", 0 } })
         {
             fake.getProperties().clear();
             if (juce::String (prop).isNotEmpty())
                 fake.getProperties().set (prop, val);
-            mm::ui::fillTip (bubble, tip, &fake, proc.getValueTreeState());
-            os << "== " << tip << " " << prop << "=" << val << "\n";
-            for (const auto& sct : bubble.getSections())
-                os << "  [" << sct.label << "] " << sct.text << "\n";
+            const auto t = mm::ui::makeTip (tip, &fake, proc.getValueTreeState());
+            os << "== " << tip << " " << prop << "=" << val << "\n  " << t.title << "   " << t.sub << "\n";
+            if (t.status.isNotEmpty())
+                os << "  ! " << t.status << "\n";
+            os << "  [Description] " << t.description << "\n  [Advice] " << t.start << "\n";
+            for (const auto& [l, x] : t.rows)
+                os << "    " << l << ": " << x << "\n";
         }
     }
 

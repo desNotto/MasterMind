@@ -78,7 +78,7 @@ void Saturation::reset()
         ramps[(size_t) b].out.reset (dbToGain (s.outDb));
         ramps[(size_t) b].bias.reset (s.bias);
         ramps[(size_t) b].level.reset (s.mute ? 0.0 : 1.0);
-        ramps[(size_t) b].solo.reset ((s.mute || ! s.solo) ? 0.0 : 1.0);
+        ramps[(size_t) b].solo.reset (s.solo ? 1.0 : 0.0);
     }
 }
 
@@ -118,9 +118,10 @@ void Saturation::process (float* left, float* right, int numSamples) noexcept
         ramps[(size_t) b].mix.setTarget (s.mix, n);
         ramps[(size_t) b].out.setTarget (dbToGain (s.outDb), n);
         ramps[(size_t) b].bias.setTarget (s.bias * 0.5, n);
-        // D-050: solo does not change the output (the analysis hears the mix); it feeds the solo tap
+        // D-050: solo does not change the output (the analysis hears the mix); it feeds the solo tap.
+        // D-058: mute removes the saturation of the band, the band itself stays (level = how much is processed)
         ramps[(size_t) b].level.setTarget (s.mute ? 0.0 : 1.0, n);
-        ramps[(size_t) b].solo.setTarget ((s.mute || ! s.solo) ? 0.0 : 1.0, n);
+        ramps[(size_t) b].solo.setTarget (s.solo ? 1.0 : 0.0, n);
     }
 
     // D-050 solo listen: the soloed bands are summed into the top-rate buffer of the tap oversampler
@@ -221,8 +222,9 @@ void Saturation::process (float* left, float* right, int numSamples) noexcept
                 peaks[(size_t) b] = std::max (peaks[(size_t) b], std::abs (x));
                 // drive into the shaper, then divide by the drive so the level stays comparable
                 const double wet = shapeWith (type, x * drive[(size_t) b], bias[(size_t) b], offset[(size_t) b]) / drive[(size_t) b];
-                const double y = (x + mixv[(size_t) b] * (wet - x)) * out[(size_t) b];
-                sum += y * level[(size_t) b];
+                const double processed = (x + mixv[(size_t) b] * (wet - x)) * out[(size_t) b];
+                const double y = x + level[(size_t) b] * (processed - x);
+                sum += y;
                 if (tapUpPtr != nullptr)
                     soloSum += y * soloLv[(size_t) b];
             }

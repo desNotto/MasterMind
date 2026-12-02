@@ -92,6 +92,14 @@ lines += ['    };', '    return v;', '}', '', 'const std::vector<BandAdvice>& mu
           '    static const std::vector<BandAdvice> v {']
 for k, texts in mbrec:
     lines.append('        { "mb.%s", { %s } },' % (k, ', '.join(cstr(t) for t in texts)))
+lines += ['    };', '    return v;', '}', '', 'const std::vector<DirText>& directions()', '{',
+          '    static const std::vector<DirText> v {']
+# v26 advice (D-058): key: ['start', label, text, label, text, ...]
+dirs = parse_entries(block('DIRS'))
+for k, v in dirs:
+    assert len(v) % 2 == 1, (k, len(v))
+    rows = ', '.join('{ %s, %s }' % (cstr(v[i]), cstr(v[i + 1])) for i in range(1, len(v), 2))
+    lines.append('        { "%s", %s, { %s } },' % (k, cstr(v[0]), rows))
 lines += ['    };', '    return v;', '}', '} // namespace mm::ui::tips', '']
 (root / 'Source/ui/TooltipText.cpp').write_text('\n'.join(lines), encoding='utf-8')
-print(len(kmod), len(ktips), len(uitips), len(bands), len(mbrec))
+print(len(kmod), len(ktips), len(uitips), len(bands), len(mbrec), len(dirs))

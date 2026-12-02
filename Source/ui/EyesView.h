@@ -96,6 +96,7 @@ public:
     void resized() override;
     void update();
     void setMedium (bool m);
+    ChecksPanel& getChecks() noexcept { return checks; } // the tip card takes its place (D-058)
 
 private:
     Context& ctx;

@@ -59,5 +59,15 @@ struct BandAdvice
 };
 const std::vector<BandAdvice>& multibandAdvice();
 
+/** Advice in the v26 card format (D-058): a first step and what each direction does to the sound.
+    Row labels "+", "-", "on", "off" become the arrows; other labels are shown as they are (options). */
+struct DirText
+{
+    const char* id;
+    const char* start; // empty: keep the advice of the knob or control table
+    std::vector<std::pair<const char*, const char*>> rows;
+};
+const std::vector<DirText>& directions();
+
 inline juce::String u (const char* s) { return juce::String (juce::CharPointer_UTF8 (s)); }
 } // namespace mm::ui::tips

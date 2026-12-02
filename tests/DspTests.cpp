@@ -867,6 +867,40 @@ TEST_CASE ("Saturation: six bands sum to an allpass of the input at Drive 0", "[
     }
 }
 
+TEST_CASE ("Saturation Mute removes the saturation of the band, the band stays (D-058)", "[dsp][saturation]")
+{
+    // a loud 100 Hz tone in the Bass band, Drive 18 dB, Out -6 dB: Mute must give the clean tone back
+    const double fs = 48000.0;
+    const auto run = [&] (bool mute, double& fundamental, double& third)
+    {
+        Host h;
+        h.set ("sat_on", 1.0f);
+        h.set (mm::params::sat (2, "drive"), 18.0f);
+        h.set (mm::params::sat (2, "out"), -6.0f);
+        h.set (mm::params::sat (2, "mute"), mute ? 1.0f : 0.0f);
+        h.chain.prepare (fs, 512, false);
+        const int n = (int) fs;
+        juce::AudioBuffer<float> b (2, n);
+        for (int i = 0; i < n; ++i)
+        {
+            const float v = (float) (0.5 * std::sin (twoPi * 100.0 * i / fs));
+            b.setSample (0, i, v);
+            b.setSample (1, i, v);
+        }
+        mmtest::runChain (h, b, 512);
+        fundamental = toneAmp (b, fs, 100.0, n / 2, n / 4);
+        third = toneAmp (b, fs, 300.0, n / 2, n / 4);
+    };
+    double f0 = 0, h0 = 0, f1 = 0, h1 = 0;
+    run (false, f0, h0);
+    run (true, f1, h1);
+    INFO ("saturated: " << 20 * std::log10 (f0 / 0.5) << " dB, 3rd " << 20 * std::log10 (h0 / 0.5) << " dB; muted: "
+                        << 20 * std::log10 (f1 / 0.5) << " dB, 3rd " << 20 * std::log10 (h1 / 0.5) << " dB");
+    CHECK (std::abs (20.0 * std::log10 (f1 / 0.5)) < 0.25); // the band is there, at its own level (not silent)
+    CHECK (20.0 * std::log10 (h1 / 0.5) < -80.0);           // and clean
+    CHECK (20.0 * std::log10 (h0 / 0.5) > -40.0);           // while the saturated band has harmonics
+}
+
 TEST_CASE ("Saturation: a three-band project gets six bands with the old settings", "[state][saturation]")
 {
     // D-047: Low (below 150 Hz) -> Sub and Bass, Mid -> Low-mid and Mid, High (above 3 kHz) -> Presence and Air

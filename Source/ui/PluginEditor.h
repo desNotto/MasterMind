@@ -49,6 +49,14 @@ public:
     juce::Component& getRoot() noexcept;
     void showTab (const juce::String& name);
     void forceUpdate() { timerCallback(); }
+    /** For the layout harness: show the tip of a component as if the mouse were on it (nullptr: release). */
+    void showTipFor (juce::Component* c)
+    {
+        tipPinned = c != nullptr;
+        tipSource = c;
+        tipText = c != nullptr ? c->getProperties()[mm::ui::tipProperty].toString() : juce::String();
+        placeTip();
+    }
     void selectModule (int index);
     bool isCompactTab (const juce::String& t) const;
 
@@ -59,6 +67,7 @@ private:
 
     void timerCallback() override;
     void updateTooltip();
+    void placeTip();
     void notify (const juce::String& message);
     void layoutContent();
 
@@ -82,12 +91,13 @@ private:
     std::unique_ptr<mm::ui::AlbumView> albumView;
     std::unique_ptr<mm::ui::ReferencesView> refsView;
     std::unique_ptr<mm::ui::RefPlayer> player;
-    mm::ui::TipBubble bubble;
+    std::unique_ptr<mm::ui::TipCard> tipCard;
     juce::String currentTab = "Master";
     mm::ui::LayoutMode mode = mm::ui::LayoutMode::full;
 
     juce::Component* tipSource = nullptr;
     juce::String tipText;
+    bool tipPinned = false;
     juce::String toast;
     double toastUntil = 0.0;
     bool lastPlayer = false, lastBypass = false;

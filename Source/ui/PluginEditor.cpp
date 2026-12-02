@@ -257,36 +257,11 @@ public:
         });
     }
 
-    /** Hint bar (mockup v18): the tooltip of the control under the mouse in two lines, otherwise
-        the version. Line 1: name, range and what it does; line 2: advice and the other sections. */
-    void setHint (const TipBubble* tip)
-    {
-        hint.clear();
-        if (tip != nullptr && tip->getTitle().isNotEmpty())
-        {
-            const auto& secs = tip->getSections();
-            hint.push_back ({ tip->getTitle(), 0 });
-            if (tip->getValues().isNotEmpty())
-                hint.push_back ({ juce::String (juce::CharPointer_UTF8 (" \xc2\xb7 ")) + tip->getValues(), 1 });
-            if (! secs.empty())
-                hint.push_back ({ juce::String (juce::CharPointer_UTF8 (" \xe2\x80\x94 ")) + secs.front().text, 2 });
-            hint.push_back ({ {}, -1 }); // line break
-            for (size_t i = 1; i < secs.size(); ++i)
-            {
-                hint.push_back ({ juce::String (i > 1 ? "   " : "") + secs[i].label + ": ", secs[i].warning ? 4 : 3 });
-                hint.push_back ({ secs[i].text.replace ("\n", " "), 2 });
-            }
-            if (tip->getFooter().isNotEmpty())
-                hint.push_back ({ "   " + tip->getFooter(), 5 });
-        }
-        repaint();
-    }
-
     void paint (juce::Graphics& g) override
     {
         const bool small = getHeight() < 34;
         const float fsz = small ? 10.5f : 12.0f;
-        g.fillAll (hint.empty() ? col::bg : juce::Colour (0xff1d2027));
+        g.fillAll (col::bg);
         g.setColour (col::line);
         g.drawHorizontalLine (0, 0.0f, (float) getWidth());
         auto r = getLocalBounds().reduced (small ? 8 : 12, 0).withTrimmedRight (26 + 18);
@@ -314,44 +289,11 @@ public:
         g.drawText (r2, lines.removeFromTop (lineH), juce::Justification::centredRight, true);
         bypassArea = r.withTrimmedLeft (r.getWidth() / 2);
 
-        // left block: the hint, or the version
-        auto left = r.withSizeKeepingCentre (r.getWidth(), 2 * lineH + 2);
-        if (hint.empty())
-        {
-            g.setColour (col::text3);
-            g.setFont (f);
-            g.drawText (juce::String (mm::build::productName) + " " + mm::build::version + " (" + mm::build::gitHash + ")", left.removeFromTop (lineH), juce::Justification::centredLeft);
-            left.removeFromTop (2);
-            g.drawText (tr ("Hover over a knob or a button: its hint and advice appear here."), left.removeFromTop (lineH), juce::Justification::centredLeft, true);
-            return;
-        }
-        g.setColour (col::magenta);
-        g.fillRect (0, 1, 2, getHeight() - 1);
-        auto line = left.removeFromTop (lineH);
-        left.removeFromTop (2);
-        int x = line.getX();
-        bool full = false;
-        const juce::Colour colours[] = { col::text, col::text2, col::text2, juce::Colour (0xffffb877), juce::Colour (0xffff8a95), col::text3 };
-        for (const auto& run : hint)
-        {
-            if (run.style < 0)
-            {
-                line = left.removeFromTop (lineH);
-                x = line.getX();
-                full = false;
-                continue;
-            }
-            if (full || run.text.isEmpty())
-                continue;
-            const auto rf = (run.style == 0 || run.style == 3 || run.style == 4) ? font (fsz, true) : font (fsz);
-            g.setColour (colours[(size_t) run.style]);
-            g.setFont (rf);
-            const int w = juce::roundToInt (juce::GlyphArrangement::getStringWidth (rf, run.text)) + 1;
-            const int avail = line.getRight() - x;
-            g.drawText (run.text, juce::Rectangle<int> (x, line.getY(), std::min (w, avail), lineH), juce::Justification::centredLeft, true);
-            x += w;
-            full = x >= line.getRight();
-        }
+        // left block: the version (D-058: the tips are in the tip card, not in this bar)
+        g.setColour (col::text3);
+        g.setFont (f);
+        g.drawText (juce::String (mm::build::productName) + " " + mm::build::version + " (" + mm::build::gitHash + ")",
+                    r.withSizeKeepingCentre (r.getWidth(), lineH), juce::Justification::centredLeft);
     }
 
     juce::Rectangle<int> bypassArea;
@@ -360,12 +302,6 @@ public:
 
     Context& ctx;
     Btn options { juce::String (juce::CharPointer_UTF8 ("\xe2\x9a\x99")) };
-    struct Run
-    {
-        juce::String text;
-        int style = 0; // 0 title, 1 values, 2 text, 3 label, 4 warning label, 5 footer, -1 line break
-    };
-    std::vector<Run> hint;
 };
 
 // ---- Editor ---------------------------------------------------------------------------------------------
@@ -412,6 +348,8 @@ MasterMindEditor::MasterMindEditor (MasterMindProcessor& p) : AudioProcessorEdit
                                                                          eyes.get(), checksCompact.get(), lowEnd.get(), stereo.get(), spectrogram.get(), albumView.get(), refsView.get(),
                                                                          player.get() })
         root->addChildComponent (c);
+    tipCard = std::make_unique<TipCard>();
+    root->addChildComponent (*tipCard); // last: above every view (D-058)
     topBar->onScale = [this] (int i)
     {
         // D-056: 100 / 125 / 150 %, never larger than the screen
@@ -622,6 +560,8 @@ void MasterMindEditor::layoutContent()
         layoutContent();
         return;
     }
+    if (tipCard != nullptr && tipCard->isVisible())
+        placeTip(); // the panels moved
 }
 
 void MasterMindEditor::saveSizeIfChanged()
@@ -654,13 +594,81 @@ void MasterMindEditor::updateTooltip()
         return;
     tipSource = source;
     tipText = text;
-    if (source != nullptr)
+    placeTip();
+}
+
+void MasterMindEditor::placeTip()
+{
+    // D-058 (mockup v26): the tip card takes the place of the Checks panel; a row of Checks or Tonal
+    // balance gets its advice inline under the row; without a Checks panel the card floats in a corner
+    // visible inside the root (isShowing() is false in the off-screen harness)
+    const auto shown = [this] (const juce::Component* c)
     {
-        fillTip (bubble, tipText, tipSource, ctx.apvts);
-        footer->setHint (&bubble);
+        for (; c != nullptr && c != root.get(); c = c->getParentComponent())
+            if (! c->isVisible())
+                return false;
+        return c == root.get();
+    };
+    if (tipSource == nullptr || ! shown (tipSource))
+    {
+        tipCard->setVisible (false);
+        return;
+    }
+    auto content = makeTip (tipText, tipSource, ctx.apvts);
+    if (content.empty())
+    {
+        tipCard->setVisible (false);
+        return;
+    }
+    const auto sourceArea = root->getLocalArea (tipSource, tipSource->getLocalBounds());
+    if (const auto rowText = tipSource->getProperties()[tipRowProperty].toString(); rowText.isNotEmpty())
+    {
+        const auto row = root->getLocalArea (tipSource, juce::Rectangle<int>::fromString (rowText));
+        tipCard->setContent (std::move (content), TipCard::Style::inline_);
+        const int w = row.getWidth();
+        const int h = tipCard->heightFor (w);
+        const bool below = row.getBottom() + h <= sourceArea.getBottom() - 2 || row.getY() - h < sourceArea.getY();
+        tipCard->setBounds (row.getX(), below ? row.getBottom() + 1 : row.getY() - h - 1, w, h);
     }
     else
-        footer->setHint (nullptr);
+    {
+        const auto content0 = root->getLocalBounds().withTrimmedTop (tabBar->getBottom()).withTrimmedBottom (footer->getHeight());
+        ChecksPanel* checks = nullptr;
+        for (auto* c : { &master->getChecks(), &eyes->getChecks(), checksCompact.get() })
+            if (shown (c) && c->getWidth() > 0)
+                checks = c;
+        if (checks != nullptr)
+        {
+            tipCard->setContent (std::move (content), TipCard::Style::panel);
+            auto area = root->getLocalArea (checks, checks->getLocalBounds());
+            const int h = tipCard->heightFor (area.getWidth());
+            if (h > area.getHeight()) // a long tip grows upwards over the panels above
+                area.setTop (std::max (content0.getY() + 4, area.getBottom() - h));
+            tipCard->setBounds (area);
+        }
+        else
+        {
+            if (mode == LayoutMode::compact) // small window: the first sentence of the description (mockup v26)
+                if (const int dot = content.description.indexOf (". "); dot > 0)
+                    content.description = content.description.substring (0, dot + 1);
+            tipCard->setContent (std::move (content), TipCard::Style::floating);
+            const auto zone = content0.reduced (8);
+            const int w = std::min (zone.getWidth(), std::max (300, std::min (400, zone.getWidth() * 45 / 100)));
+            const int h = std::min (zone.getHeight(), tipCard->heightFor (w - 4) + 4);
+            const juce::Rectangle<int> spots[] = { { zone.getRight() - w, zone.getBottom() - h, w, h }, { zone.getRight() - w, zone.getY(), w, h },
+                                                   { zone.getX(), zone.getBottom() - h, w, h } };
+            auto pick = spots[0];
+            for (const auto& sp : spots)
+                if (! sp.intersects (sourceArea))
+                {
+                    pick = sp;
+                    break;
+                }
+            tipCard->setBounds (pick);
+        }
+    }
+    tipCard->setVisible (true);
+    tipCard->toFront (false);
 }
 
 void MasterMindEditor::timerCallback()
@@ -708,7 +716,8 @@ void MasterMindEditor::timerCallback()
         spectrogram->update();
     if (albumView->isVisible() && frame % 15 == 0)
         albumView->update();
-    updateTooltip();
+    if (! tipPinned)
+        updateTooltip();
     if (toast.isNotEmpty() && juce::Time::getMillisecondCounterHiRes() > toastUntil)
     {
         toast.clear();
