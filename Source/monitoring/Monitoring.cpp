@@ -85,6 +85,8 @@ void Monitoring::prepare (double sampleRate, int maxBlockSize)
         c.prepare (spec);
     bandForFilters = -2;
     matchGain = refGain = 1.0;
+    refHeldFor = nullptr;
+    refWasPlaying = false;
 }
 
 void Monitoring::setCorrection (int slot, std::unique_ptr<FilterSet> set)
@@ -199,6 +201,10 @@ bool Monitoring::process (juce::AudioBuffer<float>& buffer, const juce::AudioBuf
             refPos = std::clamp (seek * fs, 0.0, len - 1.0);
         refPositionSeconds.store (refPos / fs);
     }
+    if (const float oi = outIntegrated.load(); oi > -70.0f)
+        lastOutIntegrated = oi;
+    const bool wasPlaying = refWasPlaying;
+    refWasPlaying = useRef;
     if (useRef)
     {
         const double len = ref->audio.getNumSamples();
@@ -222,18 +228,44 @@ bool Monitoring::process (juce::AudioBuffer<float>& buffer, const juce::AudioBuf
         if (refPos >= loopB || refPos < 0.0)
             refPos = loopA;
 
-        // loudness match (spec 7.1): reference gain = our loudness minus reference loudness
+        // loudness match (spec 7.1): reference gain = our loudness minus reference loudness.
+        // Whole track (default, D-057): computed once when the song starts, then fixed while it plays.
         double targetDb = refManualGainDb.load();
         const int mode = refMatchMode.load();
+        // a new song (or new settings) takes a new gain; a resume keeps it unless our track changed by more than 1 LU
+        const bool newSong = ref != refHeldFor || mode != refHeldMode || refManualGainDb.load() != refHeldManualDb || ! refMatchMeasured.load();
+        const bool songStart = newSong || ! wasPlaying;
         const auto stIndex = (size_t) std::clamp ((int) (refPos / fs * 10.0), 0, std::max (0, (int) ref->shortTerm.size() - 1));
-        if (mode == (int) RefMatch::autoSection && ! ref->shortTerm.empty() && outShortTerm.load() > -70.0f && ref->shortTerm[stIndex] > -70.0f)
+        if (mode == (int) RefMatch::autoWhole)
+        {
+            if (songStart)
+            {
+                const bool measured = lastOutIntegrated > -70.0f && ref->integrated > -70.0;
+                const double now = measured ? std::clamp ((double) lastOutIntegrated - ref->integrated, -24.0, 24.0) : refHeldDb;
+                if (newSong || std::abs (now - refHeldDb) > 1.0)
+                    refHeldDb = now;
+                refMatchMeasured.store (measured);
+            }
+            targetDb = refHeldDb;
+        }
+        else if (mode == (int) RefMatch::autoSection && ! ref->shortTerm.empty() && outShortTerm.load() > -70.0f && ref->shortTerm[stIndex] > -70.0f)
             targetDb = outShortTerm.load() - ref->shortTerm[stIndex];
-        else if (mode == (int) RefMatch::autoWhole && outIntegrated.load() > -70.0f && ref->integrated > -70.0)
-            targetDb = outIntegrated.load() - ref->integrated;
         else if (mode != (int) RefMatch::manual)
             targetDb = dsp::gainToDb (refGain); // keep the last gain while there is no measurement
+        if (mode != (int) RefMatch::autoWhole)
+            refMatchMeasured.store (true);
         targetDb = std::clamp (targetDb, -24.0, 24.0);
-        const double targetGain = dsp::dbToGain (targetDb);
+        if (songStart)
+        {
+            refHeldFor = ref;
+            refHeldMode = mode;
+            refHeldManualDb = refManualGainDb.load();
+        }
+        // the player volume: listening only, on top of the match (D-057)
+        const double volumeDb = std::clamp ((double) refVolumeDb.load(), -30.0, 12.0);
+        const double targetGain = dsp::dbToGain (targetDb + volumeDb);
+        if (songStart)
+            refGain = targetGain; // no fade at the start of a song
 
         const float* rl = ref->audio.getReadPointer (0);
         const float* rr = ref->audio.getReadPointer (ref->audio.getNumChannels() > 1 ? 1 : 0);
@@ -249,7 +281,7 @@ bool Monitoring::process (juce::AudioBuffer<float>& buffer, const juce::AudioBuf
                 refPos = loopA;
         }
         refPositionSeconds.store (refPos / fs);
-        appliedRefGainDb.store ((float) dsp::gainToDb (refGain));
+        appliedRefGainDb.store ((float) (dsp::gainToDb (refGain) - volumeDb));
         changed = true;
     }
     else if (chainBypass.load())

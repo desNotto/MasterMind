@@ -515,3 +515,10 @@ No mockup before the code (the user asked for the code first and a detailed mock
 - **Limiter**: idle while Drive is 0 dB and every loudness stage is 0 (Clip, Leveler, Soften, Density, Out Clip, Transients, Last Stand): the chain takes the bypass path (same latency), so switching the Limiter on never changes the sound (audit: identical output at 0 dBFS peaks). The editor shows six numbered steps in the order of work (1 Ceiling, 2 Drive, 3 Release, 4 Bands, 5 Loudness stages, 6 Last Stand); the next step is outlined; the header shows "idle: raise Drive".
 - **Scale**: the size button becomes one switch with three sectors, 100 % (1280 x 800), 125 % (1600 x 1000) and 150 % (1920 x 1200), clamped to the screen (spec section 8 named 100 and 120 %).
 - **Tooltips**: new `hex.*`, `mb.relauto`, `li.steps`; `size`, `mb.xotype`, `mb.bypass`, `li.drive`, `scope.li` rewritten.
+
+## D-057 Reference loudness match fixed per song, player volume (2026-12-02)
+
+No mockup before the code (the user asked for the change directly; a render of the player follows).
+
+- **Match**: the default mode is now "Auto: whole track, fixed per song (integrated)". The gain is our integrated loudness minus the integrated loudness of the reference, computed once when the song starts (a new song, a new mode), and it does not move while the song plays. A resume keeps the gain unless our integrated loudness moved by more than 1 LU since. Without a measurement of our track, the player shows "play your track first". The old default (short-term of the current section, spec 7.1 "Auto: short-term for the current section") moved the level all the time with the sections of both songs; it stays in the menu as "Auto: follows the sections". The gain no longer fades in at the start of a song.
+- **Player volume**: a "Vol" bar in the reference player, -30 to +12 dB in 0.5 dB steps, on top of the match; a double click returns 0 dB, the wheel moves 0.5 dB. It changes only the monitoring output: the analysis of reference files (tonal balance, hexagon, loudness) reads the files and never sees it; the "match" readout excludes it. Kept in settings.json (`refVolumeDb`) for every project.

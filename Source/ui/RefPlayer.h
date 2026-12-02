@@ -47,6 +47,27 @@ private:
         const std::atomic<bool>* playing;
     };
     IconBtn play, restart, close;
+    /** Player volume (D-057): -30 ... +12 dB on top of the loudness match, listening only. Drag or wheel;
+        a double click returns 0 dB. Kept in settings.json for every project. */
+    class VolumeBar final : public juce::Component
+    {
+    public:
+        explicit VolumeBar (Context& c);
+        void paint (juce::Graphics&) override;
+        void mouseDown (const juce::MouseEvent&) override;
+        void mouseDrag (const juce::MouseEvent&) override;
+        void mouseUp (const juce::MouseEvent&) override;
+        void mouseDoubleClick (const juce::MouseEvent&) override;
+        void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+        static constexpr float minDb = -30.0f, maxDb = 12.0f;
+
+    private:
+        juce::Rectangle<float> track() const;
+        void setDb (float db, bool save);
+        Context& ctx;
+        float downDb = 0.0f;
+    };
+    VolumeBar volume;
     juce::Rectangle<int> infoArea, waveArea;
     double dragFraction = -1.0, hoverFraction = -1.0;
     // metrics region (mockup v19, D-041): drag over the waveform selects, the edges can be dragged

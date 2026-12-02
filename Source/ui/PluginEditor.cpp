@@ -214,8 +214,8 @@ public:
         m.addItem (10, "Reset analysis on transport start", true, ctx.proc.resetOnPlay.load());
         // moved here from the right click of the buttons 1-6 (D-041)
         juce::PopupMenu refMatch;
-        refMatch.addItem (40, "Auto: current section (short-term)", true, ctx.monitoring.refMatchMode == 0);
-        refMatch.addItem (41, "Auto: whole track (integrated)", true, ctx.monitoring.refMatchMode == 1);
+        refMatch.addItem (41, "Auto: whole track, fixed per song (integrated)", true, ctx.monitoring.refMatchMode == 1);
+        refMatch.addItem (40, "Auto: follows the sections (short-term, the level moves)", true, ctx.monitoring.refMatchMode == 0);
         refMatch.addItem (42, "Manual (0 dB)", true, ctx.monitoring.refMatchMode == 2);
         m.addSubMenu ("Reference loudness matching", refMatch);
         juce::PopupMenu lang;

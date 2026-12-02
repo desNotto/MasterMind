@@ -49,11 +49,82 @@ void RefPlayer::IconBtn::paintButton (juce::Graphics& g, bool highlighted, bool 
     g.fillPath (p);
 }
 
+RefPlayer::VolumeBar::VolumeBar (Context& c) : ctx (c)
+{
+    const float saved = (float) (double) ctx.settings.get ("refVolumeDb", 0.0);
+    ctx.monitoring.refVolumeDb = juce::jlimit (minDb, maxDb, std::isfinite (saved) ? saved : 0.0f);
+    setTip (*this, "c:ref.volume");
+    setMouseCursor (juce::MouseCursor::LeftRightResizeCursor);
+}
+
+juce::Rectangle<float> RefPlayer::VolumeBar::track() const
+{
+    auto r = getLocalBounds().toFloat();
+    r.removeFromLeft (30.0f); // "Vol"
+    return r.withSizeKeepingCentre (r.getWidth() - 4.0f, 6.0f);
+}
+
+void RefPlayer::VolumeBar::setDb (float db, bool save)
+{
+    db = juce::jlimit (minDb, maxDb, std::round (db * 2.0f) / 2.0f);
+    ctx.monitoring.refVolumeDb = db;
+    if (save)
+        ctx.settings.set ("refVolumeDb", (double) db);
+    repaint();
+}
+
+void RefPlayer::VolumeBar::paint (juce::Graphics& g)
+{
+    const float db = ctx.monitoring.refVolumeDb.load();
+    auto r = getLocalBounds().toFloat();
+    g.setColour (col::text2);
+    g.setFont (font (11.0f));
+    g.drawText ("Vol", r.removeFromLeft (30.0f).toNearestInt(), juce::Justification::centredLeft);
+    const auto t = track();
+    const auto xOf = [&] (float v) { return t.getX() + t.getWidth() * (v - minDb) / (maxDb - minDb); };
+    g.setColour (col::panel2);
+    g.fillRoundedRectangle (t, 3.0f);
+    g.setColour (db > 0.0f ? col::orange : col::blue);
+    g.fillRoundedRectangle (t.withRight (xOf (db)), 3.0f);
+    g.setColour (col::line2);
+    g.fillRect (juce::Rectangle<float> (xOf (0.0f) - 0.5f, t.getY() - 3.0f, 1.0f, t.getHeight() + 6.0f)); // 0 dB
+    g.setColour (col::text);
+    g.fillEllipse (juce::Rectangle<float> (10.0f, 10.0f).withCentre ({ xOf (db), t.getCentreY() }));
+    g.setColour (db == 0.0f ? col::text3 : col::text);
+    g.setFont (font (10.5f));
+    g.drawText ((db > 0.0f ? "+" : "") + juce::String (db, 1) + " dB", getLocalBounds().withTrimmedLeft (30).withHeight (getHeight() / 2 - 3),
+                juce::Justification::centredRight);
+}
+
+void RefPlayer::VolumeBar::mouseDown (const juce::MouseEvent& e)
+{
+    downDb = ctx.monitoring.refVolumeDb.load();
+    const auto t = track();
+    if (e.x >= (int) t.getX())
+        setDb (minDb + (maxDb - minDb) * juce::jlimit (0.0f, 1.0f, (e.position.x - t.getX()) / t.getWidth()), false);
+}
+
+void RefPlayer::VolumeBar::mouseDrag (const juce::MouseEvent& e)
+{
+    const auto t = track();
+    setDb (minDb + (maxDb - minDb) * juce::jlimit (0.0f, 1.0f, (e.position.x - t.getX()) / t.getWidth()), false);
+}
+
+void RefPlayer::VolumeBar::mouseUp (const juce::MouseEvent&) { setDb (ctx.monitoring.refVolumeDb.load(), true); }
+
+void RefPlayer::VolumeBar::mouseDoubleClick (const juce::MouseEvent&) { setDb (0.0f, true); }
+
+void RefPlayer::VolumeBar::mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& w)
+{
+    setDb (ctx.monitoring.refVolumeDb.load() + (w.deltaY > 0.0f ? 0.5f : -0.5f), true);
+}
+
 RefPlayer::RefPlayer (Context& c)
-    : ctx (c), play (IconBtn::Icon::playPause, &c.monitoring.refPlaying), restart (IconBtn::Icon::restart), close (IconBtn::Icon::close)
+    : ctx (c), play (IconBtn::Icon::playPause, &c.monitoring.refPlaying), restart (IconBtn::Icon::restart), close (IconBtn::Icon::close), volume (c)
 {
     for (auto* b : { &play, &restart, &close })
         addAndMakeVisible (*b);
+    addAndMakeVisible (volume);
     play.onClick = [this] { ctx.monitoring.refPlaying = ! ctx.monitoring.refPlaying.load(); };
     restart.onClick = [this]
     {
@@ -98,6 +169,8 @@ void RefPlayer::resized()
     r.removeFromLeft (10);
     close.setBounds (r.removeFromRight (bw));
     r.removeFromRight (10);
+    volume.setBounds (r.removeFromRight (compact ? 110 : 140));
+    r.removeFromRight (12);
     infoArea = r.removeFromLeft (compact ? std::min (150, r.getWidth() / 3) : std::min (250, r.getWidth() / 3));
     r.removeFromLeft (10);
     waveArea = r;
@@ -245,7 +318,8 @@ void RefPlayer::paint (juce::Graphics& g)
         r.removeFromLeft (8);
         const juce::String name = ref != nullptr ? ref->name : (loading ? tr ("Loading...") : juce::String ("-"));
         const juce::String sub = clockText (dragFraction >= 0.0 ? frac * len : pos) + " / " + clockText (len) + u8 ("  \xc2\xb7  ")
-                               + tr ("match") + " " + fmtSigned (ctx.monitoring.appliedRefGainDb.load()) + " dB";
+                               + tr ("match") + " " + fmtSigned (ctx.monitoring.appliedRefGainDb.load()) + " dB"
+                               + (ctx.monitoring.refMatchMeasured.load() ? juce::String() : " (" + tr ("play your track first") + ")");
         if (compact)
         {
             g.setColour (col::text);

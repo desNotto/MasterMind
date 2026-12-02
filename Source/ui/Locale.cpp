@@ -149,6 +149,7 @@ const std::map<juce::String, juce::String>& russianTable()
         add ("optional, more density", "по желанию, больше плотности");
         add ("the final level", "итоговый уровень");
         add ("idle", "не работает");
+        add ("play your track first", "сначала включите свой трек");
         add ("idle: raise Drive", "не работает: поднимите Drive");
         add ("no change to the sound until Drive moves", "звук не меняется, пока Drive на нуле");
         add ("GR now; aim at 2-4 dB on hits", "GR сейчас; цель — 2–4 dB на ударах");

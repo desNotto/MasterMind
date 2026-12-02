@@ -204,6 +204,69 @@ TEST_CASE ("Monitoring is bit-identical to disabled when rendering offline", "[m
     REQUIRE (m.process (b, delayed, false));
 }
 
+TEST_CASE ("Reference match gain stays fixed while the song plays (D-057)", "[monitoring][reference]")
+{
+    using mm::monitoring::Monitoring;
+    const double fs = 48000.0;
+    Monitoring m;
+    m.prepare (fs, 512);
+    auto ref = std::make_unique<mm::monitoring::ReferenceAudio>();
+    ref->audio.setSize (2, 48000 * 4);
+    for (int ch = 0; ch < 2; ++ch)
+        for (int i = 0; i < ref->audio.getNumSamples(); ++i)
+            ref->audio.setSample (ch, i, 0.1f);
+    ref->integrated = -10.0;
+    ref->shortTerm.assign (40, -10.0f);
+    m.setReference (std::move (ref));
+    REQUIRE (m.refMatchMode.load() == (int) Monitoring::RefMatch::autoWhole); // the default
+    m.outIntegrated = -8.0f;
+    m.outShortTerm = -8.0f;
+    m.referenceActive = true;
+    m.refPlaying = true;
+    juce::AudioBuffer<float> b (2, 512), delayed (2, 512);
+    delayed.clear();
+    const auto play = [&] (int blocks)
+    {
+        for (int k = 0; k < blocks; ++k)
+        {
+            b.clear();
+            m.process (b, delayed, false);
+        }
+    };
+    play (4);
+    REQUIRE (m.appliedRefGainDb.load() == Catch::Approx (2.0).margin (0.01)); // -8 - (-10), at once, no fade
+    // our track gets louder and quieter while the reference plays: the gain does not move
+    for (const float out : { -4.0f, -14.0f, -6.0f })
+    {
+        m.outIntegrated = out;
+        m.outShortTerm = out;
+        play (100);
+        REQUIRE (m.appliedRefGainDb.load() == Catch::Approx (2.0).margin (0.01));
+    }
+    // a pause and a resume with almost the same loudness of our track keep the gain
+    m.refPlaying = false;
+    m.outIntegrated = -7.5f;
+    play (2);
+    m.refPlaying = true;
+    play (2);
+    REQUIRE (m.appliedRefGainDb.load() == Catch::Approx (2.0).margin (0.01));
+    // after the mix became 3 LU louder, the next start of the song takes the new gain
+    m.refPlaying = false;
+    m.outIntegrated = -5.0f;
+    play (2);
+    m.refPlaying = true;
+    play (2);
+    REQUIRE (m.appliedRefGainDb.load() == Catch::Approx (5.0).margin (0.01));
+    REQUIRE (m.refMatchMeasured.load());
+    // the player volume changes only the sound, not the match (and never the analysis of the file)
+    m.refVolumeDb = -6.0f;
+    play (800); // the volume moves with the 0.5 s smoothing
+    REQUIRE (m.appliedRefGainDb.load() == Catch::Approx (5.0).margin (0.05));
+    b.clear();
+    m.process (b, delayed, false);
+    REQUIRE (b.getSample (0, 100) == Catch::Approx (0.1 * std::pow (10.0, (5.0 - 6.0) / 20.0)).epsilon (0.01));
+}
+
 TEST_CASE ("AutoEQ/REW parametric profiles parse; corrupt input is rejected", "[monitoring][profiles]")
 {
     mm::monitoring::ParametricProfile p;

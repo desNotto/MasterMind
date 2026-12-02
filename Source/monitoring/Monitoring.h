@@ -128,8 +128,9 @@ public:
     std::atomic<bool> chainBypass { false }, matchOn { true };
     std::atomic<bool> referenceActive { false }; // B
     std::atomic<bool> refPlaying { false };
-    std::atomic<int> refMatchMode { 0 };
+    std::atomic<int> refMatchMode { 1 }; // D-057: whole track, fixed per song
     std::atomic<float> refManualGainDb { 0.0f };
+    std::atomic<float> refVolumeDb { 0.0f }; // player volume, listening only (D-057)
     std::atomic<double> refLoopStart { 0.0 }, refLoopEnd { 0.0 }; // seconds, end <= start: whole file
     std::atomic<double> seekRequest { -1.0 };
 
@@ -138,6 +139,7 @@ public:
 
     // Read back for the UI
     std::atomic<float> appliedMatchDb { 0.0f }, appliedRefGainDb { 0.0f };
+    std::atomic<bool> refMatchMeasured { true }; // false: the whole-track match had no loudness of our track yet
     std::atomic<double> refPositionSeconds { 0.0 }, refLengthSeconds { 0.0 };
 
     /** Publishes filter sets (message thread). */
@@ -179,6 +181,13 @@ private:
     double matchGain = 1.0, refGain = 1.0, smoothCoeff = 0.0;
     double refPos = 0.0;
     const ReferenceAudio* lastRef = nullptr;
+    // whole-track match: the gain is computed once when a song starts and stays fixed (D-057)
+    const ReferenceAudio* refHeldFor = nullptr;
+    int refHeldMode = -1;
+    float refHeldManualDb = 0.0f;
+    double refHeldDb = 0.0;
+    bool refWasPlaying = false;
+    float lastOutIntegrated = -100.0f;
     juce::AudioBuffer<float> scratch;
 };
 } // namespace mm::monitoring

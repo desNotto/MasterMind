@@ -243,6 +243,29 @@ int runGallery (const juce::File& dir)
     shot (1600, 1000, "Master", 3, "scale125-master-le.png");
     shot (1920, 1200, "Master", 8, "scale150-master-li.png");
     shot (640, 400, "Master", 3, "compact-master-le.png");
+    // D-057: the reference player with its volume bar
+    {
+        auto ra = std::make_unique<mm::monitoring::ReferenceAudio>();
+        ra->audio.setSize (2, 48000 * 20);
+        for (int i = 0; i < ra->audio.getNumSamples(); ++i)
+        {
+            const float v = 0.4f * std::sin ((float) i * 0.013f) * (0.5f + 0.5f * std::sin ((float) i * 0.00002f));
+            ra->audio.setSample (0, i, v);
+            ra->audio.setSample (1, i, v);
+        }
+        ra->integrated = -9.0;
+        ra->name = "Darko US - Distant World";
+        ra->slot = 1;
+        ra->computeOverview();
+        auto& mon = proc.getMonitoring();
+        mon.setReference (std::move (ra));
+        mon.refVolumeDb = -4.5f;
+        mon.referenceActive = true;
+        mon.refPlaying = true;
+        shot (1280, 800, "References", -1, "player-volume.png");
+        mon.referenceActive = false;
+        mon.refPlaying = false;
+    }
     editor.reset();
     proc.releaseResources();
     return 0;
