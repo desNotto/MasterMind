@@ -366,6 +366,7 @@ TEST_CASE ("Multiband Auto Gain gives a band back its average reduction (D-050)"
         for (auto* id : { "in_on", "eq_on", "lem_on", "bus_on", "sat_on", "st_on", "clip_on", "lim_on" })
             h.set (id, 0.0f);
         h.set ("mb_on", 1.0f);
+        h.set ("mb_xover_type", 0.0f); // the minimum-phase split (the linear-phase FIR is built by the processor)
         for (int b = 1; b <= mm::params::mbBands; ++b)
             h.set (mm::params::mb (b, "thr"), 0.0f);
         h.set (mm::params::mb (3, "thr"), -30.0f);
@@ -385,6 +386,34 @@ TEST_CASE ("Multiband Auto Gain gives a band back its average reduction (D-050)"
     std::printf ("band level change: %.2f dB without auto gain, %.2f dB with\n", level[0], level[1]);
     CHECK (level[0] < -3.0);
     CHECK (std::abs (level[1]) < 1.0);
+}
+
+TEST_CASE ("Multiband B keeps the band and switches off only its compression (D-056)", "[dsp][multiband]")
+{
+    const double fs = 48000.0;
+    double level[2] {};
+    for (int bypass = 0; bypass < 2; ++bypass)
+    {
+        Host h;
+        for (auto* id : { "in_on", "eq_on", "lem_on", "bus_on", "sat_on", "st_on", "clip_on", "lim_on" })
+            h.set (id, 0.0f);
+        h.set ("mb_on", 1.0f);
+        h.set ("mb_xover_type", 0.0f);
+        h.set (mm::params::mb (3, "thr"), -40.0f);
+        h.set (mm::params::mb (3, "bypass"), (float) bypass);
+        juce::AudioBuffer<float> x (2, (int) (fs * 4.0));
+        for (int i = 0; i < x.getNumSamples(); ++i)
+            for (int c = 0; c < 2; ++c)
+                x.setSample (c, i, (float) (0.5 * std::sin (twoPiD * 1000.0 * i / fs)));
+        h.chain.prepare (fs, 512, false);
+        mmtest::runChain (h, x, 512);
+        double sum = 0.0;
+        for (int i = (int) (fs * 2.0); i < x.getNumSamples(); ++i)
+            sum += (double) x.getSample (0, i) * x.getSample (0, i);
+        level[bypass] = 10.0 * std::log10 (sum / (fs * 2.0)) - 10.0 * std::log10 (0.125);
+    }
+    CHECK (level[0] < -3.0);                    // the band compresses
+    CHECK (std::abs (level[1]) < 0.3);          // B: the band plays at its own level
 }
 
 TEST_CASE ("Solo in Multiband and Saturation is heard but the chain output (the analysis) stays the mix (D-050)", "[dsp][solo]")
@@ -634,4 +663,214 @@ TEST_CASE ("Pultec low cut and high cut after the EQ (D-054)", "[dsp][pultec]")
     CHECK (mm::params::formatValue (*lc, 10.0f) == "Off");
     CHECK (mm::params::formatValue (*mm::params::find ("pq_highcut"), 22000.0f) == "Off");
     CHECK (mm::params::formatValue (*lc, 30.0f) == "30 Hz");
+}
+
+// ---- Audit of the tonal balance measurement and the tooltip numbers (hidden: "[.audit]") ----------
+namespace
+{
+/** Noise with a power slope of -4.5 dB/oct (the default target), shaped in the frequency domain. */
+juce::AudioBuffer<float> slopedNoise (double fs, double loHz, int seed)
+{
+    constexpr int order = 20, n = 1 << order;
+    juce::dsp::FFT fft (order);
+    std::vector<float> buf ((size_t) (2 * n), 0.0f);
+    juce::Random random (seed);
+    const double a = 4.5 / (10.0 * std::log10 (2.0));
+    for (int k = 1; k < n / 2; ++k)
+    {
+        const double f = k * fs / n;
+        if (f < loHz || f > 0.45 * fs)
+            continue;
+        const double mag = std::pow (f, -a / 2.0), ph = random.nextDouble() * twoPiD;
+        buf[(size_t) (2 * k)] = (float) (mag * std::cos (ph));
+        buf[(size_t) (2 * k + 1)] = (float) (mag * std::sin (ph));
+    }
+    fft.performRealOnlyInverseTransform (buf.data());
+    double rms = 0.0;
+    for (int i = 0; i < n; ++i)
+        rms += (double) buf[(size_t) i] * buf[(size_t) i];
+    rms = std::sqrt (rms / n);
+    juce::AudioBuffer<float> b (2, n);
+    for (int i = 0; i < n; ++i)
+    {
+        const float v = (float) (0.1 * buf[(size_t) i] / rms);
+        b.setSample (0, i, v);
+        b.setSample (1, i, v);
+    }
+    return b;
+}
+
+std::array<double, 6> tonalOf (const juce::AudioBuffer<float>& b, double fs, int order)
+{
+    mm::analysis::TapAnalyzer t;
+    t.setLightweight (true);
+    t.prepare (fs, order);
+    for (int st = 0; st < b.getNumSamples(); st += 4096)
+    {
+        const int n = std::min (4096, b.getNumSamples() - st);
+        t.process (b.getReadPointer (0) + st, b.getReadPointer (1) + st, n);
+    }
+    return t.tonalIntegrated();
+}
+} // namespace
+
+TEST_CASE ("Audit: tonal balance measurement", "[.audit]")
+{
+    const char* names[] = { "Sub", "Bass", "Low-mid", "Mid", "Presence", "Air" };
+    std::printf ("\nA. Noise with a -4.5 dB/oct slope: reading at 44.1 / 96 kHz minus 48 kHz, and with the display FFT 4096 / 16384 minus 8192, dB\n");
+    for (double lo : { 10.0, 20.0 })
+    {
+        const auto ref = tonalOf (slopedNoise (48000.0, lo, 3), 48000.0, 13);
+        std::printf ("  content from %2.0f Hz, 48 kHz absolute:", lo);
+        for (int b = 0; b < 6; ++b)
+            std::printf (" %s %+6.2f", names[b], ref[(size_t) b]);
+        std::printf ("\n");
+        for (double fs : { 44100.0, 96000.0 })
+        {
+            const auto t = tonalOf (slopedNoise (fs, lo, 3), fs, 13);
+            std::printf ("  fs %6.0f:", fs);
+            for (int b = 0; b < 6; ++b)
+                std::printf (" %s %+5.2f", names[b], t[(size_t) b] - ref[(size_t) b]);
+            std::printf ("\n");
+        }
+        for (int order : { 12, 14 })
+        {
+            const auto t = tonalOf (slopedNoise (48000.0, lo, 3), 48000.0, order);
+            std::printf ("  FFT %5d:", 1 << order);
+            for (int b = 0; b < 6; ++b)
+                std::printf (" %s %+5.2f", names[b], t[(size_t) b] - ref[(size_t) b]);
+            std::printf ("\n");
+        }
+    }
+
+    std::printf ("\nC. One note (sine), 48 kHz: share of its power counted in its own band (percent)\n");
+    for (double hz : { 22.0, 41.2, 55.0, 58.0, 61.7, 65.4, 140.0, 146.8, 155.0, 245.0, 255.0, 470.0, 523.0, 1950.0, 2050.0 })
+    {
+        int own = 0;
+        while (own < 5 && hz >= mm::analysis::tonalEdges[own + 1])
+            ++own;
+        juce::AudioBuffer<float> sn (2, (int) (48000.0 * 8.0));
+        for (int i = 0; i < sn.getNumSamples(); ++i)
+        {
+            const float v = (float) (0.3 * std::sin (twoPiD * hz * i / 48000.0));
+            sn.setSample (0, i, v);
+            sn.setSample (1, i, v);
+        }
+        const auto t = tonalOf (sn, 48000.0, 13);
+        double sum = 0.0;
+        for (double v : t)
+            sum += std::pow (10.0, v / 10.0);
+        std::printf ("  %6.1f Hz (%-8s): %5.1f%%\n", hz, names[own], 100.0 * std::pow (10.0, t[(size_t) own] / 10.0) / sum);
+    }
+
+    std::printf ("\nD. Rumble: a 15 Hz sine added to the noise: change, dB\n");
+    {
+        auto noise = slopedNoise (48000.0, 20.0, 5);
+        const auto clean = tonalOf (noise, 48000.0, 13);
+        for (int i = 0; i < noise.getNumSamples(); ++i)
+            for (int c = 0; c < 2; ++c)
+                noise.setSample (c, i, noise.getSample (c, i) + (float) (0.1 * std::sin (twoPiD * 15.0 * i / 48000.0)));
+        const auto t = tonalOf (noise, 48000.0, 13);
+        std::printf ("  ");
+        for (int b = 0; b < 6; ++b)
+            std::printf (" %s %+5.2f", names[b], t[(size_t) b] - clean[(size_t) b]);
+        std::printf ("\n");
+    }
+
+    std::printf ("\nF. Coupling: a 45 Hz sine added to the metal-like mix (Sub up): change of every band, dB\n");
+    {
+        auto mix = metalMix (48000.0, 20.0);
+        const auto before = tonalOf (mix, 48000.0, 13);
+        for (int i = 0; i < mix.getNumSamples(); ++i)
+            for (int c = 0; c < 2; ++c)
+                mix.setSample (c, i, mix.getSample (c, i) + (float) (0.25 * std::sin (twoPiD * 45.0 * i / 48000.0)));
+        const auto after = tonalOf (mix, 48000.0, 13);
+        std::printf ("  ");
+        for (int b = 0; b < 6; ++b)
+            std::printf (" %s %+5.2f", names[b], after[(size_t) b] - before[(size_t) b]);
+        std::printf ("\n");
+    }
+}
+
+TEST_CASE ("Audit: Pultec numbers in the tooltips", "[.audit]")
+{
+    using P = mm::dsp::PultecEq;
+    const std::vector<double> freqs { 20, 30, 40, 60, 100, 150, 200, 300, 1000, 3000, 5000, 8000, 10000, 12000, 16000, 20000 };
+    const auto line = [&] (const char* what, const P::Settings& s, P::Part part)
+    {
+        const auto r = P::responseDb (s, freqs, part);
+        std::printf ("  %-28s", what);
+        for (size_t k = 0; k < freqs.size(); ++k)
+            std::printf (" %5.0f:%+5.1f", freqs[k], r[k]);
+        std::printf ("\n");
+    };
+    std::printf ("\nPultec response, dB at Hz\n");
+    for (float v : { 2.0f, 3.0f, 4.0f, 10.0f })
+    {
+        P::Settings s;
+        s.loFreq = 2;
+        s.loBoost = v;
+        line (("Low boost 60 Hz " + juce::String (v, 0)).toRawUTF8(), s, P::Part::lowBoost);
+    }
+    for (float v : { 2.0f, 4.0f })
+    {
+        P::Settings s;
+        s.loFreq = 2;
+        s.loAtten = v;
+        line (("Low atten 60 Hz " + juce::String (v, 0)).toRawUTF8(), s, P::Part::lowAtten);
+    }
+    for (auto [b, at] : { std::pair { 4.0f, 2.0f }, std::pair { 4.0f, 4.0f }, std::pair { 6.0f, 4.0f } })
+    {
+        P::Settings s;
+        s.loFreq = 2;
+        s.loBoost = b;
+        s.loAtten = at;
+        line (("Low trick 60 Hz B" + juce::String (b, 0) + " A" + juce::String (at, 0)).toRawUTF8(), s, P::Part::all);
+    }
+    for (float v : { 2.0f, 3.0f, 4.0f })
+    {
+        P::Settings s;
+        s.hiFreq = 4;
+        s.hiBoost = v;
+        line (("High boost 10k bw 5, " + juce::String (v, 0)).toRawUTF8(), s, P::Part::highBoost);
+    }
+    for (float v : { 2.0f, 3.0f, 10.0f })
+        for (int af : { 0, 2 })
+        {
+            P::Settings s;
+            s.hiAttenFreq = af;
+            s.hiAtten = v;
+            line (("High atten " + juce::String (af == 0 ? "5k " : "20k ") + juce::String (v, 0)).toRawUTF8(), s, P::Part::highAtten);
+        }
+}
+
+TEST_CASE ("Audit: the Limiter switched on with its defaults", "[.audit]")
+{
+    const double fs = 48000.0;
+    for (double peakDb : { -12.0, -3.0, 0.0 })
+    {
+        juce::AudioBuffer<float> outs[2];
+        auto mix = metalMix (fs, 6.0);
+        mix.applyGain ((float) std::pow (10.0, peakDb / 20.0) / std::max (1.0e-6f, mix.getMagnitude (0, mix.getNumSamples())));
+        for (int on = 0; on < 2; ++on)
+        {
+            Host h;
+            for (auto* id : { "in_on", "eq_on", "mb_on", "lem_on", "bus_on", "sat_on", "st_on", "clip_on" })
+                h.set (id, 0.0f);
+            h.set ("lim_on", (float) on);
+            auto x = mix;
+            h.chain.prepare (fs, 512, false);
+            mmtest::runChain (h, x, 512);
+            outs[on] = x;
+        }
+        double diff = 0.0, ref = 0.0;
+        for (int c = 0; c < 2; ++c)
+            for (int i = (int) fs; i < mix.getNumSamples(); ++i)
+            {
+                const double d = outs[1].getSample (c, i) - outs[0].getSample (c, i);
+                diff += d * d;
+                ref += (double) outs[0].getSample (c, i) * outs[0].getSample (c, i);
+            }
+        std::printf ("input peak %+5.1f dBFS: limiter on vs off, difference %.1f dB below the signal\n", peakDb, 10.0 * std::log10 (ref / std::max (1.0e-30, diff)));
+    }
 }

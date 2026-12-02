@@ -143,6 +143,8 @@ TEST_CASE ("Checks give plain-language labels and lights", "[analysis][checks]")
     in.integrated = -8.9;
     in.hasSignal = true;
     Targets t;
+    t.referenceCount = 1; // D-056: without a reference the tonal rows have no light
+    t.corridor.fill (1.0); // one reference: +/-1 dB
     const auto checks = computeChecks (in, t, Thresholds {});
     REQUIRE (checks.size() == 11); // the Integrated row was removed (mockup v18)
     CHECK (checks[0].light == Light::bad);

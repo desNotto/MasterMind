@@ -63,8 +63,12 @@ reference::TrackAnalysis Album::target (const reference::ReferenceTarget* refs) 
     }
     if (tracks.empty())
         return t;
-    // mean of all passports (default without a reference set)
+    // mean of all passports (default without a reference set); D-056: the tonal mean only of passports
+    // with the current tonal method
     const double n = (double) tracks.size();
+    double nt = 0.0;
+    for (const auto& p : tracks)
+        nt += p.tonalMethod == 2 ? 1.0 : 0.0;
     t.integrated = t.lra = t.plr = t.harshness = 0.0;
     t.spectrum.assign (reference::spectrumFreqs().size(), 0.0f);
     for (const auto& p : tracks)
@@ -73,8 +77,9 @@ reference::TrackAnalysis Album::target (const reference::ReferenceTarget* refs) 
         t.lra += p.lra / n;
         t.plr += p.plr / n;
         t.harshness += p.harshness / n;
-        for (size_t b = 0; b < t.tonal.size(); ++b)
-            t.tonal[b] += p.tonal[b] / n;
+        if (p.tonalMethod == 2)
+            for (size_t b = 0; b < t.tonal.size(); ++b)
+                t.tonal[b] += p.tonal[b] / nt;
         for (size_t b = 0; b < t.crest.size(); ++b)
             t.crest[b] += p.crest[b] / n;
         for (size_t b = 0; b < t.width.size(); ++b)
@@ -172,7 +177,7 @@ juce::StringArray albumHints (const Album& a, const reference::TrackAnalysis& ta
     {
         const auto& t = a.tracks[i];
         juce::StringArray parts;
-        for (int b = 0; b < analysis::numTonalBands; ++b)
+        for (int b = 0; b < analysis::numTonalBands && t.tonalMethod == 2; ++b)
         {
             const double d = t.tonal[(size_t) b] - target.tonal[(size_t) b];
             if (std::abs (d) >= thresholdDb)

@@ -1,0 +1,593 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MasterMind Grape</title>
+<!-- Experimental look study (not part of the plugin build): MasterMind in the "grape / porcelain lavender" style
+     of grape-list.png in this folder. Every tab and every module card is clickable, knobs drag. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@1,600;1,700&family=Quicksand:wght@500;600;700&family=Nunito:wght@500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root {
+  --paper: #f6edf3; --paper2: #fbf6fa; --card: #fdf8fc; --line: #ead7e6; --line2: #dcc1d6;
+  --ink: #4b1f59; --ink2: #7f5a86; --ink3: #b493b4; --gold: #9c6a2e; --gold2: #c49a55;
+  --lemon: #d986c4; --lemon-l: #f2def0; --orange: #a65397; --orange-l: #e2badf; --grape: #7f3a7f; --grape-l: #deb3ea;
+  --lime: #8db86a; --lime-l: #dcebc9; --leaf: #6f9a4b;
+  --ok: #6da64c; --warn: #e0a23a; --bad: #e0607d; --lav: #b88bd0;
+  --shadow: 0 1px 0 rgba(255,255,255,.9) inset, 0 3px 8px rgba(120,60,110,.12);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: #e6d6e2; font-family: Nunito, "Segoe UI", sans-serif; color: var(--ink); }
+.toolbar { display: flex; gap: 8px; align-items: center; justify-content: center; padding: 10px 16px; font-size: 13px; color: #6b4a6e; flex-wrap: wrap; }
+.toolbar b { font-weight: 800; }
+.toolbar button { font: inherit; border: 1px solid var(--line2); background: var(--paper2); border-radius: 999px; padding: 4px 12px; cursor: pointer; color: var(--ink); }
+.toolbar button.on { background: var(--orange-l); border-color: #c98fc0; font-weight: 800; }
+.stage { display: flex; justify-content: center; padding: 0 16px 24px; overflow: auto; }
+.frameWrap { position: relative; }
+.plugin {
+  width: 1280px; height: 800px; position: relative; overflow: hidden; border-radius: 14px;
+  background:
+    radial-gradient(circle at 12% 18%, rgba(255,255,255,.75), transparent 42%),
+    radial-gradient(circle at 88% 85%, rgba(226,186,223,.45), transparent 45%),
+    var(--paper);
+  box-shadow: 0 12px 40px rgba(90,30,80,.25);
+  transform-origin: top left;
+}
+.plugin::before { /* paper speckle */
+  content: ""; position: absolute; inset: 0; pointer-events: none; opacity: .5;
+  background-image: radial-gradient(rgba(150,90,140,.12) 1px, transparent 1.2px), radial-gradient(rgba(150,90,140,.07) 1px, transparent 1.2px);
+  background-size: 23px 23px, 37px 37px; background-position: 0 0, 11px 7px;
+}
+.deco { position: absolute; pointer-events: none; z-index: 0; }
+.layer { position: relative; z-index: 1; height: 100%; display: flex; flex-direction: column; }
+
+/* top bar */
+.top { display: flex; align-items: center; gap: 10px; padding: 10px 16px 6px 92px; height: 66px; }
+.logo { display: flex; flex-direction: column; line-height: 1; margin-right: 4px; }
+.logo .name { font-family: "Cormorant Garamond", serif; font-style: italic; font-weight: 700; font-size: 32px; color: #6a2b6f; letter-spacing: .3px; display: flex; align-items: center; gap: 8px; }
+.stamp { display: inline-flex; }
+.logo .sub { font-size: 9.5px; letter-spacing: 1.2px; color: var(--ink2); margin-top: 4px; white-space: nowrap; }
+.logo .sub span { letter-spacing: 2px; }
+.pill { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line2); background: linear-gradient(#fffbfe, #f1e1ee); box-shadow: var(--shadow); font-weight: 700; font-size: 13px; color: var(--ink); cursor: pointer; user-select: none; white-space: nowrap; }
+.pill:hover { filter: brightness(1.03); border-color: var(--gold2); }
+.pill.on { background: linear-gradient(#f7d9f0, #e7a9d9); border-color: #cf85be; color: #4b1f59; }
+.pill.orange.on { background: linear-gradient(#e9c3f0, #c58bd8); border-color: #a66bbd; }
+.pill.lime.on { background: linear-gradient(#e3f2c8, #b6d97f); border-color: #8fb64f; }
+.pill.sm { height: 24px; padding: 0 10px; font-size: 12px; }
+.pill svg { flex: none; }
+.group { display: flex; gap: 6px; align-items: center; }
+.preset { min-width: 150px; justify-content: space-between; }
+.slots { display: flex; gap: 3px; padding: 3px; border: 1px dashed var(--line2); border-radius: 10px; }
+.slot { width: 22px; height: 24px; border-radius: 6px; display: grid; place-items: center; font-size: 11px; color: var(--ink3); cursor: pointer; background: rgba(255,255,255,.5); }
+.slot.on { background: var(--orange-l); color: var(--ink); font-weight: 800; box-shadow: 0 0 6px #e2badf; }
+.meters { margin-left: auto; display: flex; gap: 14px; align-items: baseline; padding: 6px 14px; border-radius: 12px; background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow); }
+.meters small { color: var(--ink2); font-size: 11px; margin-right: 4px; }
+.meters b { font-size: 18px; font-weight: 800; }
+
+/* tabs */
+.tabs { display: flex; align-items: center; gap: 6px; padding: 2px 16px 8px; }
+.tab { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 14px; border-radius: 10px; border: 1px solid transparent; font-weight: 700; font-size: 13.5px; color: var(--ink2); cursor: pointer; }
+.tab:hover { background: rgba(255,255,255,.6); }
+.tab.on { background: linear-gradient(#fbe9f6, #edc6e6); border-color: #d9a3cf; color: var(--ink); box-shadow: var(--shadow); }
+.tabs .right { margin-left: auto; display: flex; gap: 6px; align-items: center; font-size: 12.5px; color: var(--ink2); }
+.seg { display: inline-flex; border: 1px solid var(--line2); border-radius: 999px; overflow: hidden; background: var(--paper2); }
+.seg span { padding: 4px 9px; white-space: nowrap; font-size: 12px; font-weight: 700; cursor: pointer; color: var(--ink2); }
+.seg span.on { background: var(--orange-l); color: var(--ink); }
+.check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.check i { width: 16px; height: 16px; border-radius: 5px; border: 1.5px solid #c98fc0; display: grid; place-items: center; font-style: normal; font-size: 11px; background: #fff; }
+.check.on i { background: var(--orange-l); }
+
+/* panels */
+.main { flex: 1; display: flex; gap: 10px; padding: 0 16px 6px; min-height: 0; overflow: hidden; }
+.editor .ebody { overflow: hidden; }
+.col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.panel { background: rgba(253,248,252,.94); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); position: relative; }
+.ph { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 14px; border-bottom: 1px dashed var(--line2); }
+.ph h3 { margin: 0; white-space: nowrap; font-family: Quicksand, Nunito, sans-serif; font-size: 14px; font-weight: 700; color: var(--ink); letter-spacing: 1.4px; text-transform: uppercase; }
+.ph .sub { font-size: 12px; color: var(--ink2); }
+.ph .r { margin-left: auto; display: flex; gap: 6px; align-items: center; }
+.footer { display: flex; justify-content: space-between; padding: 0 18px 8px; font-size: 11.5px; color: var(--ink2); height: 22px; align-items: center; }
+
+/* module tiles */
+.tiles { display: grid; grid-template-columns: repeat(9, 1fr); gap: 6px; }
+.tile { border-radius: 12px; padding: 6px 6px 6px; background: var(--card); border: 1px solid var(--line); cursor: pointer; position: relative; box-shadow: var(--shadow); min-width: 0; }
+.tile:hover { border-color: var(--gold2); }
+.tile.sel { border-color: #cf85be; background: linear-gradient(#fdf1fa, #f2d5ec); }
+.tile.sel::after { content: ""; position: absolute; left: 50%; bottom: -8px; width: 12px; height: 12px; background: #f2d5ec; border-right: 1px solid #cf85be; border-bottom: 1px solid #cf85be; transform: translateX(-50%) rotate(45deg); }
+.tile .t { display: flex; align-items: center; gap: 4px; font-weight: 800; font-size: 11.5px; white-space: nowrap; overflow: hidden; padding-right: 17px; }
+.tile .t .fr { flex: none; }
+.tile .s { font-size: 11px; color: var(--ink2); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile .pw { position: absolute; right: 3px; top: 4px; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; background: radial-gradient(circle at 40% 35%, #fff, #e9d6e6); border: 1px solid #d7bdd2; box-shadow: 0 1px 2px rgba(80,30,80,.2); font-size: 0; }
+.tile.on .pw { background: radial-gradient(circle at 40% 35%, #fff, #f6c6ea); border-color: #e09ad0; box-shadow: 0 0 8px #f0a9e0; }
+.tile:not(.on) .fr { filter: grayscale(1) opacity(.5); }
+.tile .bar { height: 6px; margin-top: 5px; overflow: hidden; display: flex; gap: 2px; }
+.tile .bar i { flex: 1; height: 100%; border-radius: 2px; background: #eadbe6; box-shadow: inset 0 1px 1px rgba(80,30,80,.12); }
+
+/* editor */
+.editor { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.ehead { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 14px; border-bottom: 1px dashed var(--line2); }
+.ehead h2 { margin: 0; font-family: Quicksand, Nunito, sans-serif; font-size: 16px; font-weight: 700; letter-spacing: 1.4px; text-transform: uppercase; color: var(--ink); }
+.ehead .sub { font-size: 12px; color: var(--ink2); }
+.ehead .r { margin-left: auto; display: flex; gap: 8px; align-items: center; font-size: 12.5px; color: var(--ink2); }
+.ehead .r b { color: var(--ink); }
+.ebody { flex: 1; min-height: 0; padding: 7px 12px; display: flex; gap: 10px; }
+.box { background: rgba(255,255,255,.55); border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; min-width: 0; }
+.box .bt { display: flex; align-items: center; gap: 7px; font-weight: 800; font-size: 12px; letter-spacing: .8px; color: var(--ink); margin-bottom: 4px; }
+.box .bt .r { margin-left: auto; letter-spacing: 0; font-weight: 600; color: var(--ink2); font-size: 11.5px; }
+.dot { width: 11px; height: 11px; border-radius: 50%; cursor: pointer; flex: none; box-shadow: 0 0 0 3px rgba(0,0,0,.04); }
+.dot.off { background: transparent !important; border: 1.5px solid var(--ink3); box-shadow: none; }
+.krow { display: flex; gap: 6px; align-items: flex-start; flex-wrap: wrap; }
+
+/* knob */
+.knob { display: flex; flex-direction: column; align-items: center; width: 60px; user-select: none; cursor: ns-resize; }
+.knob svg { overflow: visible; }
+.knob .v { font-weight: 800; font-size: 12px; margin-top: 1px; white-space: nowrap; }
+.knob .l { font-size: 11px; color: var(--ink2); white-space: nowrap; }
+.knob.big { width: 74px; }
+.knob.off { opacity: .45; }
+
+/* graphs */
+.graph { background: linear-gradient(#fdf8fc, #f4e7f1); border: 1.5px solid #e2cbdd; border-radius: 12px; position: relative; overflow: hidden; box-shadow: inset 0 2px 6px rgba(120,60,110,.08); }
+.graph svg.deco { width: 46px; height: 40px; z-index: 2; }
+.glow { filter: drop-shadow(0 0 3px rgba(214,120,220,.75)); }
+.graph svg { display: block; width: 100%; height: 100%; }
+.legend { position: absolute; right: 8px; top: 6px; display: flex; gap: 10px; font-size: 11px; color: var(--ink2); background: rgba(253,248,252,.9); border: 1px solid #ead7e6; padding: 2px 8px; border-radius: 8px; }
+.legend i { display: inline-block; width: 12px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 4px; }
+
+/* right column */
+.tb-row { display: grid; grid-template-columns: 70px 1fr 54px; gap: 8px; align-items: center; padding: 3px 12px; font-size: 12px; }
+.tb-row .n b { display: block; font-size: 12.5px; }
+.tb-row .n small { color: var(--ink3); font-size: 10.5px; }
+.tb-track { position: relative; height: 12px; border-radius: 7px; background: #efe1ec; overflow: hidden; }
+.tb-track .zone { position: absolute; top: 0; bottom: 0; background: rgba(141,184,106,.22); }
+.tb-track .val { position: absolute; top: 2px; bottom: 2px; border-radius: 5px; }
+.tb-track .mid { position: absolute; left: 50%; top: -2px; bottom: -2px; width: 2px; background: #c9a7c3; }
+.tb-row .num { text-align: right; font-weight: 800; }
+.lufs { display: grid; grid-template-columns: 1.25fr 1fr 1fr; gap: 6px; padding: 8px 12px; }
+.stat { background: rgba(255,255,255,.6); border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; }
+.stat small { color: var(--ink2); font-size: 11px; display: block; }
+.stat b { font-size: 17px; font-weight: 800; }
+.stat.big { grid-row: span 2; display: flex; flex-direction: column; justify-content: center; }
+.stat.big b { font-size: 30px; }
+.checks { padding: 6px 10px; display: flex; flex-direction: column; gap: 4px; }
+.chk { display: grid; grid-template-columns: 26px 1fr auto; gap: 8px; align-items: center; padding: 5px 6px; border-radius: 10px; background: rgba(255,255,255,.55); border: 1px solid var(--line); font-size: 12.5px; }
+.chk b { font-weight: 800; }
+.chk small { display: block; color: var(--ink2); font-size: 11px; }
+.chk .v { font-weight: 800; }
+
+.view { display: none; flex: 1; min-height: 0; }
+.view.on { display: flex; }
+.hint { color: var(--ink2); font-size: 12px; }
+.dd { display: inline-flex; align-items: center; justify-content: space-between; gap: 6px; height: 24px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line2); background: #fdf8fc; font-size: 12px; font-weight: 700; cursor: pointer; min-width: 70px; }
+.dd::after { content: "▾"; color: var(--ink3); font-size: 10px; }
+table.album { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+table.album th { text-align: left; color: var(--ink2); font-weight: 700; padding: 6px 10px; border-bottom: 1px dashed var(--line2); }
+table.album td { padding: 7px 10px; border-bottom: 1px solid #f0e2ec; }
+table.album tr.sel td { background: #f8e3f3; }
+table.album tr { cursor: pointer; }
+.refslot { display: grid; grid-template-columns: 30px 1fr 90px 90px 70px; gap: 10px; align-items: center; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; background: rgba(255,255,255,.55); font-size: 12.5px; cursor: pointer; }
+.refslot.sel { border-color: #cf85be; background: #fbeaf6; }
+.refslot.empty { border-style: dashed; color: var(--ink3); justify-content: center; }
+.led { display: flex; flex-direction: column-reverse; gap: 2px; padding: 3px; border-radius: 8px; background: linear-gradient(#f7eef5, #ead9e6); border: 1px solid #dcc1d6; box-shadow: inset 0 1px 3px rgba(80,30,80,.15); }
+.led.h { flex-direction: row; }
+.led i { width: 10px; height: 6px; border-radius: 2px; background: #e6d5e2; box-shadow: inset 0 1px 1px rgba(80,30,80,.12); }
+.led.h i { width: 9px; height: 10px; }
+.led i.on { box-shadow: 0 0 4px currentColor, inset 0 1px 0 rgba(255,255,255,.6); }
+.sw { display: inline-flex; align-items: center; width: 54px; height: 24px; border-radius: 999px; padding: 2px; cursor: pointer; background: linear-gradient(#efe1ec, #e2cbdc); border: 1px solid #d7bdd2; box-shadow: inset 0 1px 3px rgba(80,30,80,.15); position: relative; }
+.sw b { position: absolute; right: 2px; top: 1px; width: 22px; height: 22px; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #fff, #e3cde0); border: 1px solid #d0b2cb; display: grid; place-items: center; transition: right .15s; }
+.sw.on { background: linear-gradient(#f9d5ef, #ec9fd8); border-color: #df8fcd; }
+.sw:not(.on) b { right: 30px; }
+.screw { position: absolute; width: 7px; height: 7px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #fff, #c9a7c3); box-shadow: 0 0 0 1px #d7bdd2; }
+</style>
+</head>
+<body>
+<div class="toolbar">
+  <b>MasterMind · grape look study</b> · experimental, not in the build ·
+  <button data-size="100" class="on">100% · 1280×800</button>
+  <button data-size="120">120% · 1536×960</button>
+  <button data-size="75">compact · 960×600</button>
+  <span id="hint2" style="margin-left:8px;color:#7f5a86"></span>
+</div>
+<div class="stage"><div class="frameWrap" id="wrap"><div class="plugin" id="plugin">
+  <!-- botanical corners -->
+  <svg class="deco" style="left:-6px;top:-8px" width="120" height="110" viewBox="0 0 120 110" id="decoTL"></svg>
+  <svg class="deco" style="right:-10px;bottom:-12px" width="150" height="120" viewBox="0 0 150 120" id="decoBR"></svg>
+  <div class="layer">
+    <div class="top">
+      <div class="logo">
+        <div class="name"><span class="stamp" id="logoGrape"></span>MasterMind</div>
+        <div class="sub"><span>MASTERING</span> · PORCELAIN · GRAPE</div>
+      </div>
+      <div class="group">
+        <span class="pill sm" data-tip="Previous preset">‹</span><span class="pill sm" data-tip="Next preset">›</span>
+        <span class="pill preset" data-tip="Preset menu">Init * <span style="color:#b493b4">▾</span></span>
+        <span class="pill" data-fruit="lemon" data-tip="Save the preset">Save</span>
+        <span class="pill" data-fruit="lemon" data-tip="Save the preset under a new name">Save As</span>
+      </div>
+      <div class="group">
+        <span class="pill toggle orange" data-fruit="orange" data-tip="Bypass: compare with the unprocessed song">Bypass</span>
+        <span class="pill toggle on" data-fruit="lemon" data-tip="Match Volume: Bypass at the same loudness">Match Volume</span>
+      </div>
+      <div class="slots" id="slots"></div>
+      <div class="meters" data-tip="Short-term loudness, true peak and PLR of the output">
+        <span><small>M</small><b>−8.4</b></span><span id="ledTop"></span><span><small>TP</small><b style="color:var(--ok)">−1.1</b></span><span><small>PLR</small><b style="color:var(--warn)">7.4</b></span>
+      </div>
+      <span class="pill sm" data-tip="Window size">100%</span>
+    </div>
+    <div class="tabs" id="tabs">
+      <span class="right">Analyse <span class="seg" id="anaSeg"><span>In</span><span>Out</span><span class="on">Both</span></span>
+        <span class="pill sm" data-tip="Reset the analysis">Reset</span>
+        <span class="check on" id="resetPlay"><i>✓</i>Reset on play</span></span>
+    </div>
+    <div class="main" id="views"></div>
+    <div class="footer"><span id="hint">Hover over a knob or a button: its hint and advice appear here.</span><span>MasterMind 0.7.32 · grape study · CPU 5.8% · 48 kHz</span></div>
+  </div>
+</div></div></div>
+
+<script>
+// ---------- helpers ----------
+const FR = { // four accents of the grape palette (keys kept from the citrus study)
+  lemon: { c: '#d986c4', l: '#f2def0', p: '#c46aad', d: '#8a3f78' },  // pink
+  orange: { c: '#a65397', l: '#e2badf', p: '#93458a', d: '#66306d' }, // violet
+  grape: { c: '#7f3a7f', l: '#deb3ea', p: '#743476', d: '#4b1f59' },  // plum
+  lime: { c: '#8db86a', l: '#dcebc9', p: '#6f9a4b', d: '#4f7a2e' },   // leaf
+};
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+let uid = 0;
+
+/** A small grape cluster (icons, decoration). */
+function slice(size, fruit = 'grape', rot = 0, opts = {}) {
+  const f = FR[fruit] || FR.grape, k = size / 40, berries = [[14, 12], [24, 12], [9, 21], [19, 21], [29, 21], [14, 30], [24, 30], [19, 38]];
+  const id = 'b' + (uid++);
+  return `<svg width="${size}" height="${size}" viewBox="0 0 40 44" class="fr"><defs><radialGradient id="${id}" cx=".35" cy=".3" r=".75"><stop offset="0" stop-color="#fff" stop-opacity=".95"/><stop offset=".35" stop-color="${f.l}"/><stop offset="1" stop-color="${f.p}"/></radialGradient></defs>
+    <path d="M20 9 C20 5 22 2 26 1" stroke="#7a5a2e" stroke-width="1.6" fill="none"/>${opts.leaf !== false ? '<path d="M22 6 C27 1 35 2 37 7 C31 10 25 10 22 6Z" fill="#8db86a"/>' : ''}
+    ${berries.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="5.6" fill="url(#${id})" stroke="${f.d}" stroke-opacity=".35" stroke-width=".6"/>`).join('')}</svg>`;
+}
+
+function fmt(v, u) {
+  const m = '−';
+  const sg = (x, d = 1) => (x < -0.0005 ? m : x > 0.0005 ? '+' : '') + Math.abs(x).toFixed(d);
+  switch (u) {
+    case 'dB': return sg(v) + ' dB';
+    case 'dBu': return (v < 0 ? m : '') + Math.abs(v).toFixed(1) + ' dB';
+    case 'dBTP': return (v < 0 ? m : '') + Math.abs(v).toFixed(1) + ' dBTP';
+    case 'Hz': return v >= 1000 ? (v / 1000).toFixed(v >= 10000 ? 1 : 2) + ' kHz' : Math.round(v) + ' Hz';
+    case '%': return Math.round(v) + '%';
+    case '±%': return (v > 0 ? '+' : v < 0 ? m : '') + Math.abs(Math.round(v)) + '%';
+    case 'ms': return v >= 1000 ? (v / 1000).toFixed(2) + ' s' : (v < 10 ? v.toFixed(1) : Math.round(v)) + ' ms';
+    case 'r': return (Math.abs(v - Math.round(v)) < .01 ? Math.round(v) : v.toFixed(1)) + ':1';
+    case 'deg': return Math.round(v) + '°';
+    case 'x': return Math.round(v).toString();
+    case 'n': return v.toFixed(2);
+    default: return v.toFixed(1);
+  }
+}
+
+/** knob(label, min, max, value, unit, fruit, {log, big, tip, off, offText}) */
+const KN = [];
+function knob(label, min, max, val, unit, fruit, o = {}) {
+  const i = KN.length;
+  KN.push({ label, min, max, val, unit, fruit, o });
+  return `<div class="knob${o.big ? ' big' : ''}${o.dim ? ' off' : ''}" data-k="${i}" data-tip="${(o.tip || label).replace(/"/g, '&quot;')}">${knobSvg(i)}<div class="v">${knobText(i)}</div><div class="l">${label}</div></div>`;
+}
+function norm(k) { const { min, max, val, o } = KN[k]; return o.log ? Math.log(val / min) / Math.log(max / min) : (val - min) / (max - min); }
+function knobText(k) {
+  const K = KN[k];
+  if (K.o.offAt === 'min' && K.val <= K.min + 1e-6) return 'Off';
+  if (K.o.offAt === 'max' && K.val >= K.max - 1e-6) return 'Off';
+  if (K.o.text) return K.o.text(K.val);
+  return fmt(K.val, K.unit);
+}
+function knobSvg(k) {
+  // porcelain knob with a ring of ticks and a grape cluster at its foot (grape-list.png, 1)
+  const K = KN[k], R = K.o.big ? 21 : 15.5, pad = 8, W = 2 * (R + pad), c = R + pad, n = norm(k), f = FR[K.fruit];
+  const a0 = -225, a1 = 45, ang = a0 + (a1 - a0) * n, rad = a => a * Math.PI / 180;
+  const ticks = [];
+  for (let i = 0; i <= 10; i++) {
+    const a = rad(a0 + (a1 - a0) * i / 10), lit = i / 10 <= n + 1e-6, r0 = R + 3, r1 = R + (i % 5 === 0 ? 7.5 : 5.5);
+    ticks.push(`<line x1="${(c + r0 * Math.cos(a)).toFixed(2)}" y1="${(c + r0 * Math.sin(a)).toFixed(2)}" x2="${(c + r1 * Math.cos(a)).toFixed(2)}" y2="${(c + r1 * Math.sin(a)).toFixed(2)}" stroke="${lit ? f.p : '#d9c3d5'}" stroke-width="${i % 5 === 0 ? 1.6 : 1.1}" stroke-linecap="round"/>`);
+  }
+  const id = 'k' + (uid++), ex = c + (R - 3) * Math.cos(rad(ang)), ey = c + (R - 3) * Math.sin(rad(ang)), ix = c + R * .3 * Math.cos(rad(ang)), iy = c + R * .3 * Math.sin(rad(ang));
+  return `<svg width="${W}" height="${W}" viewBox="0 0 ${W} ${W}">
+    <defs><radialGradient id="${id}" cx=".4" cy=".32" r=".75"><stop offset="0" stop-color="#fffafd"/><stop offset=".75" stop-color="#f3e4ef"/><stop offset="1" stop-color="#dcc1d6"/></radialGradient></defs>
+    ${ticks.join('')}
+    <circle cx="${c}" cy="${c + 1.5}" r="${R + 1.2}" fill="#c9a7c3" opacity=".55"/>
+    <circle cx="${c}" cy="${c}" r="${R}" fill="#ead8e6" stroke="#cfb2ca" stroke-width="1"/>
+    <circle cx="${c}" cy="${c}" r="${R - 2.2}" fill="url(#${id})" stroke="#e5d0e1" stroke-width="1" stroke-dasharray="1.2 1.2"/>
+    <circle cx="${c}" cy="${c}" r="${R - 5}" fill="url(#${id})"/>
+    <line x1="${ix.toFixed(2)}" y1="${iy.toFixed(2)}" x2="${ex.toFixed(2)}" y2="${ey.toFixed(2)}" stroke="${f.d}" stroke-width="2.2" stroke-linecap="round"/>
+    <g transform="translate(${c - R - 7} ${c + R * .35}) scale(${(R / 17) * .42})">${slice(40, K.fruit).replace(/<svg[^>]*>|<\/svg>/g, '')}</g>
+  </svg>`;
+}
+function refreshKnob(el) { const k = +el.dataset.k; el.querySelector('svg').outerHTML = knobSvg(k); el.querySelector('.v').textContent = knobText(k); }
+
+// ---------- data ----------
+const MODULES = [
+  { key: 'in', name: 'Input', fruit: 'lemon', on: true, sum: 'HPF 25 Hz', fill: .2 },
+  { key: 'eq', name: 'Pultec EQ', fruit: 'orange', on: true, sum: 'L 4/2  H 3/2', fill: .45 },
+  { key: 'mb', name: 'Multiband', fruit: 'grape', on: false, sum: 'Off', fill: 0 },
+  { key: 'le', name: 'Low-End', fruit: 'lime', on: true, sum: 'Mono 120 Hz', fill: .35 },
+  { key: 'bc', name: 'Bus Comp', fruit: 'lime', on: true, sum: 'GR −1.2 dB', fill: .3 },
+  { key: 'sat', name: 'Saturation', fruit: 'lemon', on: false, sum: 'Off', fill: 0 },
+  { key: 'st', name: 'Stereo', fruit: 'lemon', on: false, sum: 'Off', fill: 0 },
+  { key: 'cl', name: 'Inflator', fruit: 'grape', on: true, sum: 'Effect 30%', fill: .3 },
+  { key: 'li', name: 'Limiter', fruit: 'grape', on: true, sum: 'GR −3.6 dB', fill: .55 },
+];
+let selMod = 3, selTab = 'Master';
+const TABS = ['Master', 'Eyes', 'Low-End', 'Stereo', 'Spectrogram', 'Album', 'References'];
+const TAB_ICON = { Master: 'lemon', Eyes: 'orange', 'Low-End': 'lime', Stereo: 'grape', Spectrogram: 'orange', Album: 'lemon', References: 'lime' };
+
+// pseudo-random smooth spectrum (dB at log freq)
+function spec(seed, tilt = -4.5, bump = 0) {
+  let x = seed; const rnd = () => (x = (x * 9301 + 49297) % 233280) / 233280;
+  const pts = [];
+  for (let i = 0; i <= 140; i++) {
+    const f = 20 * Math.pow(1000, i / 140), oct = Math.log2(f / 1000);
+    let d = -22 + tilt * oct * .6 + 7 * Math.exp(-Math.pow(Math.log2(f / 55), 2) * 2) + bump * Math.exp(-Math.pow(Math.log2(f / 45), 2) * 3) + (rnd() - .5) * 2.2;
+    if (f < 30) d -= (30 - f) * .9;
+    pts.push([f, d]);
+  }
+  return pts;
+}
+function pathOf(pts, W, H, x0 = 20, x1 = 20000, top = -6, range = 54, pad = 0) {
+  return pts.map(([f, d], i) => `${i ? 'L' : 'M'}${(pad + Math.log(f / x0) / Math.log(x1 / x0) * (W - 2 * pad)).toFixed(1)} ${((top - d) / range * H).toFixed(1)}`).join(' ');
+}
+function gridX(W, H, freqs, x0 = 20, x1 = 20000, label = true) {
+  return freqs.map(f => { const x = Math.log(f / x0) / Math.log(x1 / x0) * W; return `<line x1="${x}" x2="${x}" y1="0" y2="${H}" stroke="#efdfeb"/>` + (label ? `<text x="${x + 3}" y="${H - 4}" font-size="10.5" fill="#b493b4">${f >= 1000 ? f / 1000 + 'k' : f}</text>` : ''); }).join('');
+}
+
+// ---------- module editors ----------
+function sec(title, fruit, body, opts = {}) {
+  return `<div class="box" style="${opts.style || ''}"><div class="bt">${opts.dot !== false ? `<span class="dot${opts.off ? ' off' : ''}" style="background:${FR[fruit].c}" data-tip="Click the dot: ${title.toLowerCase()} on / off"></span>` : ''}${title}<span class="r">${opts.right || ''}</span></div>${body}</div>`;
+}
+const seg = (items, on = 0, tip = '') => `<span class="seg" data-tip="${tip}">${items.map((t, i) => `<span class="${i === on ? 'on' : ''}">${t}</span>`).join('')}</span>`;
+const dd = (t, tip = '') => `<span class="dd" data-tip="${tip}">${t}</span>`;
+const bar = (frac, c, w = '100%') => `<div style="height:8px;border-radius:5px;background:#efe1ec;width:${w};overflow:hidden"><i style="display:block;height:100%;width:${Math.round(frac * 100)}%;background:${c};border-radius:5px"></i></div>`;
+function stat(v, cap, frac, c) { return `<div style="width:92px;padding-top:6px"><div style="font-weight:800;font-size:14px;color:${c}">${v}</div><div class="hint" style="font-size:11px;margin:1px 0 5px">${cap}</div>${bar(frac, c)}</div>`; }
+
+const EDITORS = {
+  in: () => ({ sub: 'trim, polarity and the subsonic filter', right: '', body: `
+    ${sec('TRIM', 'lemon', `<div class="krow">${knob('Trim', -24, 24, 0, 'dB', 'lemon', { bip: 1, big: 1 })}</div><div class="krow" style="margin-top:6px">${['Ø L', 'Ø R'].map(t => `<span class="pill sm toggle">${t}</span>`).join('')}</div>`, { style: 'width:190px' })}
+    ${sec('SUBSONIC FILTER', 'lemon', `<div class="krow">${knob('Freq', 10, 60, 25, 'Hz', 'lemon', { big: 1 })}${knob('Slope', 0, 2, 1, 'x', 'lemon', { big: 1, text: v => ['12', '24', '48'][Math.round(v)] + ' dB/oct' })}</div>`, { style: 'width:240px' })}
+    <div class="graph" style="flex:1"><svg viewBox="0 0 400 200" preserveAspectRatio="none">${gridX(400, 200, [20, 50, 100, 200, 500, 1000, 5000], 10, 20000)}<path d="${pathOf(Array.from({ length: 80 }, (_, i) => { const f = 10 * Math.pow(2000, i / 79); return [f, -10 * Math.log10(1 + Math.pow(25 / f, 4)) - 6]; }), 400, 200, 10, 20000, 0, 40)}" fill="none" stroke="${FR.lemon.p}" stroke-width="2.5"/></svg><div class="legend"><span><i style="background:${FR.lemon.p}"></i>Subsonic filter</span></div></div>` }),
+  eq: () => ({ sub: 'passive program EQ, a model of the EQP-1A circuit', right: 'Low: <b>+2.8 dB</b> @ 20 Hz', body: `
+    <div class="graph" style="width:300px"><svg viewBox="0 0 300 270" preserveAspectRatio="none">${gridX(300, 270, [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000])}
+      ${[18, 12, 6, 0, -6, -12].map(d => `<line x1="0" x2="300" y1="${(18 - d) / 36 * 250 + 6}" y2="${(18 - d) / 36 * 250 + 6}" stroke="#efdfeb"/><text x="3" y="${(18 - d) / 36 * 250 + 4}" font-size="10" fill="#b493b4">${d > 0 ? '+' + d : d}</text>`).join('')}
+      <path d="${pathOf(Array.from({ length: 100 }, (_, i) => { const f = 20 * Math.pow(1000, i / 99); return [f, 2.8 / (1 + Math.pow(f / 70, 2)) - .6 * Math.exp(-Math.pow(Math.log2(f / 180), 2)) + 1.6 * Math.exp(-Math.pow(Math.log2(f / 10000), 2) * 1.5) - 1.3 / (1 + Math.pow(20000 / f, 3))]; }), 300, 250, 20, 20000, 18, 36)}" transform="translate(0 6)" fill="none" stroke="${FR.orange.p}" stroke-width="3"/>
+      <line x1="0" x2="300" y1="131" y2="131" stroke="#c9a7c3" stroke-dasharray="4 3"/></svg><div class="legend"><span><i style="background:${FR.orange.p}"></i>Response</span></div></div>
+    <div style="flex:1;display:grid;grid-template-columns:1fr 1fr;gap:8px">
+      ${sec('LOW FREQUENCY', 'orange', `${seg(['20 Hz', '30 Hz', '60 Hz', '100 Hz'], 2, 'Low frequency')}<div class="krow" style="margin-top:6px;justify-content:space-around">${knob('Boost', 0, 10, 4, 'x', 'orange', { big: 1, text: v => v.toFixed(0) })}${knob('Atten', 0, 10, 2, 'x', 'lime', { big: 1, text: v => v.toFixed(0) })}</div>`, { dot: false, right: 'cps' })}
+      ${sec('HIGH FREQUENCY', 'lemon', `${seg(['3k', '4k', '5k', '8k', '10k', '12k', '16k'], 4, 'High boost frequency')}<div class="krow" style="margin-top:6px;justify-content:space-around">${knob('Boost', 0, 10, 3, 'x', 'lemon', { big: 1, text: v => v.toFixed(0) })}${knob('Bandwidth', 0, 10, 5, 'x', 'lime', { big: 1, text: v => v.toFixed(0) })}</div>`, { dot: false, right: 'kcs' })}
+      ${sec('HIGH ATTEN', 'grape', `${seg(['5 kHz', '10 kHz', '20 kHz'], 2, 'High atten frequency')}<div class="krow" style="margin-top:6px">${knob('Atten', 0, 10, 2, 'x', 'grape', { big: 1, text: v => v.toFixed(0) })}<span class="hint" style="width:150px;padding-top:12px">Shelf cut above the chosen frequency: tames cymbals and hiss.</span></div>`, { dot: false, right: 'kcs' })}
+      ${sec('OUTPUT', 'orange', `<div class="krow" style="justify-content:space-around;margin-top:24px">${knob('Output', -12, 12, 0, 'dB', 'orange', { bip: 1, big: 1 })}${knob('Low cut', 10, 300, 10, 'Hz', 'lime', { big: 1, log: 1, offAt: 'min' })}${knob('High cut', 3000, 22000, 22000, 'Hz', 'lemon', { big: 1, log: 1, offAt: 'max' })}</div>`, { dot: false, right: 'dB, cuts after the EQ' })}
+    </div>` }),
+  mb: () => ({ sub: 'four bands, each with its own compressor', right: dd('Linkwitz-Riley', 'Crossover type'), body: `
+    ${[['1. SUB', '<120 Hz', 'lemon'], ['2. LOW-MID', '120–650 Hz', 'orange'], ['3. HIGH-MID', '0.65–5.5 kHz', 'grape'], ['4. AIR', '>5.5 kHz', 'lime']].map(([t, r, f], i) => `
+      <div class="box" style="flex:1;padding:4px 8px;background:linear-gradient(${FR[f].l}55, #fdf8fc)"><div class="bt" style="margin-bottom:0;font-family:'Cormorant Garamond',serif;font-size:18px;color:${FR[f].d};letter-spacing:.5px">${t}<span class="r" style="font-family:Nunito">${slice(26, f)}</span></div>
+      <div class="hint" style="margin:-6px 0 2px">${r}</div>
+      <div style="display:flex;gap:8px"><div data-tip="LED meter: gain reduction of the band">${ledV(14, [5, 7, 3, 2][i], 5)}</div>
+      <div><div class="krow" style="gap:2px">${knob('Thresh', -60, 0, [-18, -20, -22, -24][i], 'dBu', f)}${knob('Ratio', 1, 10, [2.4, 2, 1.8, 1.5][i], 'r', f)}${knob('Attack', .1, 100, [30, 15, 8, 3][i], 'ms', f, { log: 1 })}</div>
+      <div class="krow" style="gap:2px">${knob('Release', 10, 1000, [200, 120, 80, 50][i], 'ms', f, { log: 1 })}${knob('Makeup', 0, 12, [1.5, 1, .8, .5][i], 'dB', f)}${knob('Mix', 0, 100, 100, '%', f)}</div></div></div>
+      <div class="krow" style="gap:4px;margin-top:0">${['S', 'B', 'M/S', 'Auto gain'].map(t => `<span class="pill sm toggle" data-tip="${t}">${t}</span>`).join('')}</div></div>`).join('')}` }),
+  le: () => {
+    const g = (() => {
+      const W = 560, H = 104, x = f => 34 + Math.log(f / 20) / Math.log(15) * (W - 42), y = d => 6 + (0 - d) / 48 * (H - 22);
+      const inn = [], out = []; let s = 7;
+      for (let i = 0; i <= 120; i++) { const f = 20 * Math.pow(15, i / 120); s = (s * 9301 + 49297) % 233280; const n = (s / 233280 - .5) * 1.5;
+        const base = -30 + 14 * Math.exp(-Math.pow(Math.log2(f / 46), 2) * 6) - (f < 30 ? (30 - f) * .8 : 0) + n;
+        inn.push([f, base]); out.push([f, base + 4 / (1 + Math.pow(f / 110, 2)) + 5 * Math.exp(-Math.pow(Math.log2(f / 45), 2) * 12) + 2 * Math.exp(-Math.pow(Math.log2(f / 92), 2) * 30)]); }
+      const P = a => a.map(([f, d], i) => `${i ? 'L' : 'M'}${x(f).toFixed(1)} ${y(d).toFixed(1)}`).join(' ');
+      const fill = inn.map(([f, d], i) => `${i ? 'L' : 'M'}${x(f).toFixed(1)} ${y(d).toFixed(1)}`).join(' ') + ' ' + out.slice().reverse().map(([f, d]) => `L${x(f).toFixed(1)} ${y(d).toFixed(1)}`).join(' ') + 'Z';
+      return `<div class="graph" style="height:124px;flex:none"><svg viewBox="0 0 ${W} ${H + 18}" preserveAspectRatio="xMidYMid meet">
+        <rect x="34" y="0" width="${x(120) - 34}" height="${H}" fill="#c9a3e6" opacity=".12"/>
+        ${[20, 30, 40, 50, 60, 80, 100, 150, 200, 300].map(f => `<line x1="${x(f)}" x2="${x(f)}" y1="0" y2="${H}" stroke="#efdfeb"/><text x="${x(f)}" y="${H + 13}" font-size="10.5" fill="#b493b4" text-anchor="middle">${f}</text>`).join('')}
+        ${[-12, -24, -36].map(d => `<line x1="34" x2="${W - 8}" y1="${y(d)}" y2="${y(d)}" stroke="#efdfeb"/><text x="28" y="${y(d) + 4}" font-size="10" fill="#b493b4" text-anchor="end">−${-d}</text>`).join('')}
+        <path d="${fill}" fill="${FR.lime.c}" opacity=".35"/>
+        <path d="${P(inn)}" fill="none" stroke="#b9a0b6" stroke-width="1.4"/><path d="${P(out)}" fill="none" stroke="${FR.orange.p}" stroke-width="2.2"/>
+        <line x1="${x(120)}" x2="${x(120)}" y1="0" y2="${H}" stroke="#9a6ad0" stroke-width="2"/>
+        <line x1="${x(45)}" x2="${x(45)}" y1="22" y2="${H}" stroke="#7f5a86" stroke-width="1.5" stroke-dasharray="3 2"/><circle cx="${x(45)}" cy="28" r="6" fill="${FR.lemon.c}" stroke="#fff" stroke-width="2"/>
+        <rect x="${x(45) - 46}" y="4" width="92" height="16" rx="8" fill="#fbeaf6" stroke="${FR.lemon.p}"/><text x="${x(45)}" y="16" font-size="11" font-weight="800" fill="#4b1f59" text-anchor="middle">Sub 45 Hz · F#1</text>
+        <rect x="${x(120) - 40}" y="${H - 20}" width="80" height="16" rx="8" fill="#9a6ad0"/><text x="${x(120)}" y="${H - 8}" font-size="11" font-weight="800" fill="#fff" text-anchor="middle">Mono 120 Hz</text>
+        <rect x="${x(120) + 44}" y="${H - 20}" width="40" height="16" rx="8" fill="#fdf8fc" stroke="#dcc1d6" data-tip="Solo: listen to the low end below Mono"/><text x="${x(120) + 64}" y="${H - 8}" font-size="11" font-weight="700" fill="#4b1f59" text-anchor="middle">Solo</text>
+        <rect x="${x(110) - 42}" y="${H - 58}" width="84" height="16" rx="8" fill="${FR.lime.c}"/><text x="${x(110)}" y="${H - 46}" font-size="11" font-weight="800" fill="#fff" text-anchor="middle">Lift +4.0 dB</text>
+        ${[[92, '×2'], [138, '×3'], [230, '×5']].map(([f, t]) => `<path d="M${x(f) - 4} ${y(-27) - 12} L${x(f) + 4} ${y(-27) - 12} L${x(f)} ${y(-27) - 5}Z" fill="#6fb6c9"/><text x="${x(f)}" y="${y(-27) - 15}" font-size="10.5" font-weight="700" fill="#4d8ea0" text-anchor="middle">${t}</text>`).join('')}
+      </svg><div class="legend"><span><i style="background:#b9a0b6"></i>In</span><span><i style="background:${FR.orange.p}"></i>Out</span><span><i style="background:${FR.lime.c};height:8px"></i>Added</span><span><i style="background:${FR.grape.c};height:8px"></i>Removed</span></div></div>`;
+    })();
+    const s = (t, f, ks, right, disp, off) => sec(t, f, `<div style="display:flex;gap:6px"><div class="krow" style="flex:1;flex-wrap:nowrap;justify-content:space-around">${ks}</div>${disp}</div>`, { right, off });
+    return { sub: 'sub, bass and harmonics; drag the handles on the graph', right: `<span class="sw" data-tip="Delta: hear only what the module adds"><b>${slice(16, 'lemon', 0, { leaf: false })}</b></span><span style="font-weight:700;color:var(--ink)">Delta</span><span class="pill sm" data-fruit="lime" data-tip="Match low end">Match low end</span>Low <b style="color:var(--ok)">+1.4 dB</b> Peaks <b style="color:var(--warn)">+3.4 dB</b>`,
+      body: `<div style="flex:1;display:flex;flex-direction:column;gap:8px">${g}<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">
+        ${s('SUB SYNTH', 'lemon', knob('Amount', 0, 100, 40, '%', 'lemon') + knob('Tune', 30, 90, 45, 'Hz', 'lemon') + knob('Decay', 40, 600, 220, 'ms', 'lemon'), seg(['Kick', 'Follow'], 0, 'Sub Synth mode'), `<div style="width:92px;display:flex;flex-direction:column;gap:4px"><b style="font-size:12px">● Kick 52 Hz</b><span class="pill sm">Auto tune</span>${dd('1/8', 'Decay in note values')}</div>`)}
+        ${s('BASS LIFT', 'lime', knob('Lift', 0, 6, 4, 'dB', 'lime') + knob('Freq', 60, 200, 110, 'Hz', 'lime'), '', stat('+4.0 dB', 'lift now', .66, FR.lime.d))}
+        ${s('HARMONICS', 'grape', knob('Amount', 0, 100, 40, '%', 'grape') + knob('Tone', -100, 100, 0, '±%', 'grape', { bip: 1 }) + knob('2nd/3rd', 0, 100, 50, '%', 'grape', { dim: 1 }), dd('Growl', 'Harmonics character'), stat('−20 dB', 'harmonics', .5, FR.grape.d))}
+        ${s('MONO', 'lemon', knob('Freq', 40, 300, 120, 'Hz', 'lemon', { log: 1 }) + knob('Slope', 0, 2, 1, 'x', 'lemon', { text: v => ['12', '24', '48'][Math.round(v)] + ' dB/oct' }) + knob('Amount', 0, 100, 100, '%', 'lemon'), '', stat('1.00', 'low corr.', 1, '#9a6ad0'))}
+        ${s('TIGHTEN', 'orange', knob('Amount', 0, 100, 50, '%', 'orange') + knob('Speed', 0, 100, 50, '%', 'orange'), '', stat('−0.8 dB', 'reduction', .1, FR.orange.d))}
+        ${s('PHASE', 'grape', knob('Freq', 30, 200, 80, 'Hz', 'grape') + knob('Rotate', 0, 360, 90, 'deg', 'grape'), '<span class="pill sm">Auto</span>', `<div class="graph" style="width:92px;height:62px"><svg viewBox="0 0 92 62">${[0, 1].map(k => `<path d="${Array.from({ length: 60 }, (_, i) => `${i ? 'L' : 'M'}${4 + i * 1.42} ${(k ? 46 : 18) + Math.sin(i / 3) * (k ? 9 : 10 + (i % 7 === 0 ? 3 : 0))}`).join(' ')}" fill="none" stroke="${k ? FR.grape.p : '#b9a0b6'}" stroke-width="1.3"/>`).join('')}<text x="4" y="9" font-size="9" fill="#7f5a86">in −5%</text><text x="4" y="36" font-size="9" fill="${FR.grape.d}">out +2%</text></svg></div>`)}
+      </div></div>` };
+  },
+  bc: () => ({ sub: 'glue for the whole mix', right: dd('Clean', 'Model') + 'GR <b>−1.2 dB</b>', body: `
+    ${sec('COMPRESSOR', 'lime', `<div class="krow">${knob('Thresh', -40, 0, -14, 'dBu', 'lime', { big: 1 })}${knob('Ratio', 1.2, 4, 2, 'r', 'lime', { big: 1 })}${knob('Attack', .1, 30, 10, 'ms', 'lime', { big: 1, log: 1 })}${knob('Release', 50, 1200, 300, 'ms', 'lime', { big: 1, log: 1 })}</div><div class="krow">${knob('SC HPF', 20, 300, 90, 'Hz', 'lemon', { big: 1, log: 1 })}${knob('Makeup', 0, 4, 1, 'dB', 'orange', { big: 1 })}${knob('Mix', 0, 100, 100, '%', 'orange', { big: 1 })}<span class="pill sm toggle on" style="margin-top:22px">Auto release</span></div>`, { dot: false, style: 'width:360px' })}
+    <div class="graph" style="width:200px"><svg viewBox="0 0 200 220"><path d="M20 200 L110 110 L190 70" fill="none" stroke="${FR.lime.p}" stroke-width="3"/><path d="M20 200 L190 30" stroke="#d9c3d5" stroke-dasharray="4 3"/><circle cx="140" cy="95" r="6" fill="${FR.lemon.c}" stroke="#fff" stroke-width="2"/><text x="10" y="16" font-size="11" fill="#7f5a86">Transfer curve</text></svg></div>
+    <div class="graph" style="flex:1"><svg viewBox="0 0 400 220" preserveAspectRatio="none"><path d="M0 0 ${Array.from({ length: 80 }, (_, i) => `L${i * 5.06} ${20 + 30 * Math.abs(Math.sin(i / 4)) * (i % 8 < 2 ? 1.6 : .6)}`).join(' ')} L400 0Z" fill="${FR.lime.c}" opacity=".35"/><text x="10" y="210" font-size="11" fill="#7f5a86">Gain reduction, last 10 s</text></svg></div>` }),
+  sat: () => ({ sub: 'six bands of harmonics, oversampled', right: '', body: `
+    ${[['Sub', 'lemon', 'Tape'], ['Bass', 'orange', 'Tube'], ['Low-mid', 'grape', 'Tube'], ['Mid', 'lime', 'Tape'], ['Presence', 'lemon', 'Transformer'], ['Air', 'orange', 'Tape']].map(([n, f, t], i) => sec(n.toUpperCase(), f, `<div style="display:flex;flex-direction:column;align-items:center;gap:4px">${dd(t, 'Saturation type')}${knob('Drive', 0, 24, [2, 4, 1, 0, 1, 0][i], 'dB', f, { big: 1 })}<div class="krow" style="gap:0">${knob('Asym', 0, 100, 0, '%', f)}${knob('Mix', 0, 100, 100, '%', f)}</div>${knob('Output', -12, 12, 0, 'dB', f, { bip: 1 })}<div class="krow" style="gap:4px"><span class="pill sm toggle">S</span><span class="pill sm toggle">M</span></div></div>`, { style: 'flex:1' })).join('')}` }),
+  st: () => ({ sub: 'width per band and the correlation guard', right: '<span class="pill sm toggle on">Correlation guard</span>', body: `
+    ${sec('WIDTH', 'lemon', `<div class="krow">${knob('Mid width', 0, 200, 100, '%', 'lemon', { big: 1 })}${knob('High width', 0, 200, 120, '%', 'orange', { big: 1 })}${knob('Split', 1000, 10000, 4000, 'Hz', 'lime', { big: 1, log: 1 })}</div><div class="krow">${knob('M/S bal.', -6, 6, 0, 'dB', 'grape', { big: 1, bip: 1 })}${knob('Guard thr', -1, 1, 0, 'n', 'lime', { big: 1 })}</div>`, { dot: false, style: 'width:300px' })}
+    <div class="graph" style="width:240px"><svg viewBox="0 0 240 240">${[40, 80, 110].map(r => `<circle cx="120" cy="120" r="${r}" fill="none" stroke="#efdfeb"/>`).join('')}<line x1="120" x2="120" y1="10" y2="230" stroke="#efdfeb"/><line x1="10" x2="230" y1="120" y2="120" stroke="#efdfeb"/>${Array.from({ length: 260 }, (_, i) => { const a = i * 2.4, r = 70 * Math.abs(Math.sin(i * .7)) * Math.random(); return `<circle cx="${120 + r * Math.sin(a) * .5}" cy="${120 - r * Math.cos(a)}" r="1.3" fill="${FR.orange.p}" opacity=".5"/>`; }).join('')}<text x="8" y="16" font-size="11" fill="#7f5a86">Vectorscope</text></svg></div>
+    <div class="box" style="flex:1">${['Low', 'Low-mid', 'High-mid', 'High'].map((b, i) => `<div style="display:grid;grid-template-columns:70px 1fr 50px;gap:8px;align-items:center;margin:8px 0;font-size:12.5px"><b>${b}</b>${bar([.05, .3, .55, .7][i], [FR.lemon.c, FR.orange.c, FR.grape.c, FR.lime.c][i])}<span>${[5, 30, 55, 70][i]}%</span></div>`).join('')}<div class="hint">Width per band of the output</div></div>` }),
+  cl: () => ({ sub: 'denser and louder without flattening the drums', right: 'Effect <b>30%</b>', body: `
+    ${sec('INFLATOR', 'grape', `<div class="krow">${knob('Input', -6, 12, 0, 'dB', 'grape', { big: 1, bip: 1 })}${knob('Effect', 0, 100, 30, '%', 'orange', { big: 1 })}${knob('Curve', -50, 50, 0, '±%', 'lemon', { big: 1, bip: 1 })}${knob('Output', -12, 0, 0, 'dB', 'lime', { big: 1 })}</div><div class="krow" style="margin-top:6px"><span class="pill sm toggle on">Clip 0 dB</span><span class="pill sm toggle">Band split</span></div>`, { dot: false, style: 'width:330px' })}
+    <div class="graph" style="flex:1"><svg viewBox="0 0 500 230" preserveAspectRatio="none"><path d="${Array.from({ length: 250 }, (_, i) => `${i ? 'L' : 'M'}${i * 2} ${115 - Math.sin(i / 6) * 70 * Math.exp(-((i % 80) / 40))}`).join(' ')}" fill="none" stroke="#b9a0b6" stroke-width="1.3"/><path d="${Array.from({ length: 250 }, (_, i) => `${i ? 'L' : 'M'}${i * 2} ${115 - Math.tanh(Math.sin(i / 6) * 1.4 * Math.exp(-((i % 80) / 40))) * 72}`).join(' ')}" fill="none" stroke="${FR.grape.p}" stroke-width="2"/><text x="8" y="16" font-size="11" fill="#7f5a86">Waveform before (grey) and after (pink), 40 ms</text></svg></div>` }),
+  li: () => ({ sub: 'true-peak limiter with adaptive bands', right: dd('3 bands', 'Limiter bands') + 'GR <b>−3.6 dB</b>', body: `
+    ${sec('LIMITER', 'grape', `<div class="krow">${knob('Drive', 0, 24, 6, 'dB', 'grape', { big: 1 })}${knob('Ceiling', -3, 0, -1, 'dBTP', 'lemon', { big: 1 })}${knob('Release', 1, 1000, 80, 'ms', 'orange', { big: 1, log: 1 })}${knob('Lookahead', .5, 10, 2, 'ms', 'lime', { big: 1 })}</div><div class="krow">${knob('Link', 0, 100, 100, '%', 'lime', { big: 1 })}${knob('Transients', 0, 100, 50, '%', 'orange', { big: 1 })}${knob('Adaptive', 0, 12, 3, 'dB', 'lemon', { big: 1 })}${knob('Last Stand', 0, 6, 0, 'dB', 'grape', { big: 1 })}</div>`, { dot: false, style: 'width:360px' })}
+    <div style="flex:1;display:flex;flex-direction:column;gap:8px"><div class="graph" style="flex:1"><svg viewBox="0 0 400 140" preserveAspectRatio="none"><path d="M0 0 ${Array.from({ length: 100 }, (_, i) => `L${i * 4.04} ${10 + 40 * Math.abs(Math.sin(i / 5)) * (i % 10 < 3 ? 1.5 : .5)}`).join(' ')} L400 0Z" fill="${FR.grape.c}" opacity=".35"/><text x="8" y="132" font-size="11" fill="#7f5a86">Gain reduction, last 10 s</text></svg></div>
+    <div class="box" style="display:flex;gap:14px;font-size:12.5px"><span>True peak <b style="color:var(--ok)">−1.04 dBTP</b></span><span>Overs <b>0</b></span><span>PLR <b style="color:var(--warn)">7.4 LU</b></span></div></div>` }),
+};
+
+// ---------- views ----------
+function vines() {
+  const v = (x, y, sx, sy) => `<svg class="deco" style="left:${x};top:${y};transform:scale(${sx},${sy})" width="46" height="40" viewBox="0 0 46 40"><path d="M2 38 C6 20 16 10 34 6" stroke="#b08a4a" stroke-width="1.3" fill="none"/><path d="M20 12 C24 4 32 4 34 8" stroke="#b08a4a" stroke-width="1" fill="none"/><path d="M8 26 C14 22 20 24 22 30 C16 32 10 31 8 26Z" fill="#8db86a"/>${slice(18, 'orange', 0, { leaf: false }).replace('<svg ', '<svg x="22" y="10" ')}</svg>`;
+  return v('-2px', '-2px', 1, 1) + v('calc(100% - 44px)', 'calc(100% - 38px)', -1, -1);
+}
+function spectrumPanel(h = 210) {
+  const W = 840, H = h - 40;
+  const a = spec(3, -4.5, 0), b = spec(3, -4.3, 2);
+  return `<div class="panel" style="height:${h}px;display:flex;flex-direction:column">
+    <div class="ph"><h3>Spectrum</h3>${seg(['Real-time', 'Average', 'Peak hold'], 0, 'Spectrum mode')}<span class="r">${dd('FFT 8192')}${dd('1/3 oct')}${dd('Tilt 4.5 dB/oct')}${dd('Stereo')}${seg(['Curve', 'Delta'], 0)}</span></div>
+    <div class="graph" style="margin:6px 10px 8px;flex:1">${vines()}<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+      <defs><linearGradient id="spF" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#d986c4" stop-opacity=".35"/><stop offset="1" stop-color="#f2def0" stop-opacity=".05"/></linearGradient></defs>
+      ${gridX(W, H, [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000])}
+      <path d="${pathOf(b, W, H - 14)} L${W} ${H} L0 ${H}Z" fill="url(#spF)"/>
+      <path d="${pathOf(a, W, H - 14)}" fill="none" stroke="${FR.lime.p}" stroke-width="1.5" opacity=".9"/>
+      <path class="glow" d="${pathOf(b, W, H - 14)}" fill="none" stroke="#c45fc9" stroke-width="2.2"/>
+    </svg><div class="legend"><span><i style="background:${FR.lime.p}"></i>In</span><span><i style="background:#c45fc9"></i>Out</span></div></div></div>`;
+}
+const TB = [['Sub', '20–60 Hz', 3.3], ['Bass', '60–150 Hz', -1.5], ['Low-mid', '150–500 Hz', .6], ['Mid', '0.5–2 kHz', -.8], ['Presence', '2–6 kHz', -2.1], ['Air', '6–16 kHz', 1.2]];
+function tonalPanel() {
+  return `<div class="panel"><div class="ph"><h3>Tonal balance</h3><span class="r">${seg(['Integrated', '10 s'], 0)}<span class="pill sm" data-tip="Target: default or the reference set">Default</span></span></div><div style="padding:6px 0 8px">
+    ${TB.map(([n, r, v]) => { const c = Math.abs(v) <= 1.5 ? FR.lime.c : Math.abs(v) <= 3 ? FR.lemon.c : FR.grape.c; const x0 = 50, x1 = 50 + v / 6 * 50; return `<div class="tb-row" style="grid-template-columns:62px 1fr 54px" data-tip="${n}: ${v > 0 ? '+' : ''}${v} dB against the target"><div class="n"><b>${n}</b><small>${r}</small></div><div class="tb-track"><div class="zone" style="left:37.5%;right:37.5%"></div><div class="val" style="left:${Math.min(x0, x1)}%;width:${Math.abs(x1 - x0)}%;background:${c}"></div><div class="mid"></div></div><div class="num" style="color:${c === FR.lime.c ? 'var(--ok)' : c === FR.lemon.c ? 'var(--warn)' : 'var(--bad)'}">${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(1)} dB</div></div>`; }).join('')}</div></div>`;
+}
+function loudPanel() {
+  return `<div class="panel"><div class="ph"><h3>Loudness</h3><span class="r sub">open Eyes for history</span></div><div class="lufs">
+    <div class="stat big"><small>Integrated</small><b>−8.5 <span style="font-size:13px;color:var(--ink2)">LUFS</span></b></div>
+    <div class="stat"><small>Momentary</small><b>−8.4</b></div><div class="stat"><small>True peak · 3 s</small><b style="color:var(--ok)">−1.1</b></div>
+    <div class="stat"><small>PLR</small><b style="color:var(--warn)">7.4</b></div><div class="stat"><small>LRA</small><b>0.2</b></div></div></div>`;
+}
+const CHECKS = [['ok', 'Mono loss', 'Safe on mono phones', '0.0 dB'], ['ok', 'Low-band corr.', 'Bass is mono-safe', '1.00'], ['warn', 'PLR', 'Dense, check the drums', '7.4 LU'], ['bad', 'Harshness', '3–8 kHz fizz above target', '+4.7 dB'], ['ok', 'True peak', 'Below ceiling −1.0', '−1.1 dBTP']];
+function checkIcon(k) {
+  if (k === 'ok') return `<svg width="22" height="22" viewBox="0 0 22 22"><circle cx="11" cy="11" r="10" fill="${FR.lime.c}"/><path d="M6.5 11.5 L9.5 14.5 L15.5 8" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  if (k === 'warn') return `<svg width="22" height="22" viewBox="0 0 22 22"><path d="M11 2 L21 19 L1 19Z" fill="${FR.lemon.c}" stroke="${FR.lemon.p}" stroke-linejoin="round"/><text x="11" y="17" font-size="12" font-weight="900" fill="#fff" text-anchor="middle">!</text></svg>`;
+  return `<svg width="22" height="22" viewBox="0 0 22 22"><circle cx="11" cy="11" r="10" fill="${FR.grape.c}"/><path d="M7.5 7.5 L14.5 14.5 M14.5 7.5 L7.5 14.5" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>`;
+}
+function checksPanel() {
+  return `<div class="panel" style="flex:1"><div class="ph"><h3>Checks</h3><span class="sub">hover for advice</span></div><div class="checks">${CHECKS.map(([k, t, d, v]) => `<div class="chk" data-tip="${t}: ${d}">${checkIcon(k)}<div><b>${t}</b><small>${d}</small></div><span class="v" style="color:${k === 'ok' ? 'var(--ok)' : k === 'warn' ? 'var(--warn)' : 'var(--bad)'}">${v}</span></div>`).join('')}</div></div>`;
+}
+function tilesHtml() {
+  return `<div class="tiles">${MODULES.map((m, i) => `<div class="tile${m.on ? ' on' : ''}${i === selMod ? ' sel' : ''}" data-mod="${i}" data-tip="${m.name}: click to open, the power sign switches it">
+    <div class="t">${m.name}</div><div class="s">${m.on ? m.sum : 'Off'}</div><div class="bar">${Array.from({ length: 12 }, (_, j) => `<i style="${m.on && j < Math.round(m.fill * 12) ? `background:${j < 7 ? '#8db86a' : j < 10 ? '#f0c55a' : '#e889c9'};box-shadow:0 0 4px ${j < 7 ? '#a8d184' : j < 10 ? '#f6d98a' : '#f2a6dc'}` : ''}"></i>`).join('')}</div><span class="pw" data-pw="${i}">${slice(13, m.on ? 'lemon' : 'grape', 0, { leaf: false })}</span></div>`).join('')}</div>`;
+}
+function editorHtml() {
+  const m = MODULES[selMod], e = EDITORS[m.key]();
+  return `<div class="panel editor"><div class="ehead"><span class="dot${m.on ? '' : ' off'}" style="background:${FR[m.fruit].c}" data-pw="${selMod}" data-tip="Module on / off"></span><h2>${m.name}</h2><span class="sub">${e.sub}</span><span class="r">${e.right}</span></div><div class="ebody">${e.body}</div></div>`;
+}
+function masterView() {
+  return `<div class="col" style="flex:1">${spectrumPanel(150)}${tilesHtml()}${editorHtml()}</div><div class="col" style="width:300px">${tonalPanel()}${loudPanel()}${checksPanel()}</div>`;
+}
+function eyesView() {
+  const W = 760, H = 210;
+  return `<div class="col" style="flex:1">${spectrumPanel(300)}<div class="panel" style="flex:1;display:flex;flex-direction:column"><div class="ph"><h3>Loudness history</h3><span class="r">${seg(['60 s', '5 min', 'Song'], 0)}</span></div>
+    <div class="graph" style="margin:8px 10px;flex:1"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><line x1="0" x2="${W}" y1="${H * .35}" y2="${H * .35}" stroke="${FR.lime.p}" stroke-dasharray="5 4"/><path d="${Array.from({ length: 120 }, (_, i) => `${i ? 'L' : 'M'}${i * W / 119} ${H * .3 + Math.sin(i / 7) * 20 + Math.sin(i / 2.3) * 6 + (i > 70 && i < 95 ? -18 : 0)}`).join(' ')}" fill="none" stroke="${FR.orange.p}" stroke-width="2.4"/><text x="8" y="18" font-size="11" fill="#7f5a86">Short-term LUFS, target −9 (dashed)</text></svg></div></div></div>
+    <div class="col" style="width:380px">${tonalPanel()}${loudPanel()}${checksPanel()}</div>`;
+}
+function lowEndView() {
+  return `<div class="col" style="flex:1"><div class="panel" style="flex:1;display:flex;flex-direction:column"><div class="ph"><h3>Low end, 20–300 Hz</h3><span class="r">${seg(['Mid', 'Side', 'Both'], 2)}</span></div><div style="padding:8px 10px;flex:1;display:flex">${EDITORS.le().body}</div></div></div>
+    <div class="col" style="width:380px"><div class="panel"><div class="ph"><h3>Sub and bass</h3></div><div style="padding:10px 14px;display:flex;flex-direction:column;gap:10px;font-size:13px">
+      ${[['Sub / Bass', '−2.1 dB', .45, FR.lemon.c], ['Kick fundamental', '52 Hz · G#1', .5, FR.orange.c], ['Bass note', 'E1 · 41 Hz', .4, FR.lime.c], ['Low-band corr.', '+0.98', .98, '#9a6ad0'], ['Peak symmetry', '−5%', .55, FR.grape.c]].map(([t, v, f, c]) => `<div><div style="display:flex;justify-content:space-between"><b>${t}</b><span style="font-weight:800">${v}</span></div>${bar(f, c)}</div>`).join('')}</div></div>${checksPanel()}</div>`;
+}
+function stereoView() {
+  return `<div class="col" style="flex:1"><div class="panel" style="flex:1;display:flex;flex-direction:column"><div class="ph"><h3>Stereo image</h3><span class="r">${seg(['Short', 'Integrated'], 0)}</span></div><div class="ebody">${EDITORS.st().body}</div></div></div><div class="col" style="width:360px">${tonalPanel()}${checksPanel()}</div>`;
+}
+function spectrogramView() {
+  const cells = [];
+  for (let x = 0; x < 120; x++) for (let y = 0; y < 48; y++) {
+    const v = Math.max(0, Math.min(1, .75 - y / 60 + Math.sin(x / 6 + y / 9) * .12 + (x % 16 < 2 && y > 38 ? .3 : 0) + Math.random() * .08));
+    const c = v > .75 ? FR.grape.c : v > .55 ? FR.orange.c : v > .35 ? FR.lemon.c : v > .18 ? FR.lime.l : '#f6ecf3';
+    cells.push(`<rect x="${x * 8}" y="${(47 - y) * 8}" width="8" height="8" fill="${c}" opacity="${.35 + v * .65}"/>`);
+  }
+  return `<div class="col" style="flex:1"><div class="panel" style="flex:1;display:flex;flex-direction:column"><div class="ph"><h3>Spectrogram</h3><span class="r">${seg(['In', 'Out'], 1)}${dd('Last 30 s')}</span></div><div class="graph" style="margin:8px 10px;flex:1"><svg viewBox="0 0 960 384" preserveAspectRatio="none">${cells.join('')}</svg><div class="legend"><span><i style="background:${FR.lime.l}"></i>quiet</span><span><i style="background:${FR.lemon.c}"></i></span><span><i style="background:${FR.orange.c}"></i></span><span><i style="background:${FR.grape.c}"></i>loud</span></div></div></div></div>`;
+}
+let albumSel = 1;
+function albumView() {
+  const rows = [['01', 'Ironbound', '−8.6', '−1.1', '7.2', 'ok'], ['02', 'Citrus Wolves', '−8.5', '−1.1', '7.4', 'warn'], ['03', 'Hollow Saint', '−9.1', '−1.0', '8.0', 'ok'], ['04', 'Lemon Static', '−8.2', '−1.2', '6.6', 'warn'], ['05', 'Paper Lanterns', '−9.4', '−1.3', '8.6', 'ok']];
+  return `<div class="col" style="flex:1"><div class="panel" style="flex:1"><div class="ph"><h3>Album</h3><span class="sub">five songs, one sound</span><span class="r"><span class="pill sm" data-fruit="lemon">Add song</span><span class="pill sm">Match the album</span></span></div><div style="padding:6px 10px">
+    <table class="album"><tr><th>#</th><th>Song</th><th>Integrated</th><th>True peak</th><th>PLR</th><th>Tonal</th></tr>${rows.map((r, i) => `<tr class="${i === albumSel ? 'sel' : ''}" data-album="${i}"><td>${r[0]}</td><td><b>${r[1]}</b></td><td>${r[2]} LUFS</td><td>${r[3]} dBTP</td><td>${r[4]} LU</td><td>${checkIcon(r[5])}</td></tr>`).join('')}</table></div></div></div><div class="col" style="width:380px">${tonalPanel()}${loudPanel()}</div>`;
+}
+let refSel = 0;
+function refsView() {
+  const refs = [['Gojira — Amazonia', '−7.9', '−0.9', 'lemon'], ['Meshuggah — Bleed', '−8.8', '−1.0', 'orange'], ['Spiritbox — Holy Roller', '−7.6', '−1.0', 'grape']];
+  return `<div class="col" style="flex:1"><div class="panel" style="flex:1;display:flex;flex-direction:column"><div class="ph"><h3>References</h3><span class="sub">drop WAV or FLAC files here</span><span class="r"><span class="pill sm toggle">Play reference</span><span class="pill sm on">Level match</span></span></div><div style="padding:10px;display:flex;flex-direction:column;gap:8px">
+    ${refs.map(([n, l, t, f], i) => `<div class="refslot${i === refSel ? ' sel' : ''}" data-ref="${i}">${slice(26, f)}<b>${n}</b><span>${l} LUFS</span><span>${t} dBTP</span><span class="hint">${i === refSel ? 'selected' : 'click'}</span></div>`).join('')}
+    ${[4, 5, 6].map(i => `<div class="refslot empty"><span>+</span><span>Slot ${i}: drop a file</span></div>`).join('')}</div></div></div><div class="col" style="width:380px">${tonalPanel()}${checksPanel()}</div>`;
+}
+const VIEWS = { Master: masterView, Eyes: eyesView, 'Low-End': lowEndView, Stereo: stereoView, Spectrogram: spectrogramView, Album: albumView, References: refsView };
+
+// ---------- render & events ----------
+function render() {
+  KN.length = 0;
+  $('#views').innerHTML = VIEWS[selTab]();
+  $$('#tabs .tab').forEach(t => t.classList.toggle('on', t.dataset.tab === selTab));
+}
+function buildChrome() {
+  const tabs = $('#tabs');
+  TABS.slice().reverse().forEach(t => tabs.insertAdjacentHTML('afterbegin', `<span class="tab" data-tab="${t}" data-tip="${t} tab">${slice(16, TAB_ICON[t], 0, { shine: false })}${t}</span>`));
+  $('#slots').innerHTML = [1, 2, 3, 4, 5, 6].map(i => `<span class="slot${i === 1 ? ' on' : ''}" data-tip="Snapshot ${i}">${i}</span>`).join('');
+  $$('.pill[data-fruit]').forEach(p => p.insertAdjacentHTML('afterbegin', slice(18, p.dataset.fruit, 20, { shine: false })));
+  $('#decoTL').innerHTML = botanical(false);
+  $('#decoBR').innerHTML = botanical(true);
+}
+function botanical(flip) {
+  const leaf = (x, y, r, sc = 1) => `<g transform="translate(${x} ${y}) rotate(${r}) scale(${sc})"><path d="M0 0 C6 -9 18 -12 24 -4 C30 -8 34 0 30 6 C34 12 24 18 18 12 C12 18 2 12 0 0Z" fill="#8db86a"/><path d="M1 1 L24 6" stroke="#5f8a3c" stroke-width=".8"/></g>`;
+  const curl = (x, y, sc, r = 0) => `<path transform="translate(${x} ${y}) rotate(${r}) scale(${sc})" d="M0 0 C10 -14 30 -14 34 0 C38 12 22 18 18 8 C16 2 24 0 26 4" stroke="#b08a4a" stroke-width="1.6" fill="none"/>`;
+  const bunch = (x, y, sz, fr) => `<g transform="translate(${x} ${y})">${slice(sz, fr).replace(/<svg[^>]*>|<\/svg>/g, '').replace(/<defs>/, '<defs>')}</g>`;
+  if (!flip) return `${curl(6, 40, 1.4, -20)}${leaf(4, 26, -10, 1.2)}${leaf(44, 14, 20, .9)}<g transform="translate(18 34) scale(1.1)">${slice(40, 'orange').replace(/<svg[^>]*>|<\/svg>/g, '')}</g>${curl(60, 70, 1, 40)}`;
+  return `${curl(150, 80, 1.3, 200)}${leaf(140, 60, 200, 1.2)}${leaf(90, 104, 170, 1)}<g transform="translate(96 46) scale(1.25)">${slice(40, 'grape').replace(/<svg[^>]*>|<\/svg>/g, '')}</g><g transform="translate(60 70) scale(.9)">${slice(40, 'lemon').replace(/<svg[^>]*>|<\/svg>/g, '')}</g>`;
+}
+
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-tab]'); if (t) { selTab = t.dataset.tab; render(); return; }
+  const pw = e.target.closest('[data-pw]'); if (pw) { const m = MODULES[+pw.dataset.pw]; m.on = !m.on; render(); return; }
+  const md = e.target.closest('[data-mod]'); if (md) { selMod = +md.dataset.mod; render(); return; }
+  const al = e.target.closest('[data-album]'); if (al) { albumSel = +al.dataset.album; render(); return; }
+  const rf = e.target.closest('[data-ref]'); if (rf) { refSel = +rf.dataset.ref; render(); return; }
+  const d = e.target.closest('.dot'); if (d) { d.classList.toggle('off'); return; }
+  const sp = e.target.closest('.seg > span'); if (sp) { $$('span', sp.parentElement).forEach(x => x.classList.toggle('on', x === sp)); return; }
+  const sl = e.target.closest('.slot'); if (sl) { $$('.slot').forEach(x => x.classList.toggle('on', x === sl)); return; }
+  const ck = e.target.closest('.check'); if (ck) { ck.classList.toggle('on'); $('i', ck).textContent = ck.classList.contains('on') ? '✓' : ''; return; }
+  const pl = e.target.closest('.pill.toggle'); if (pl) { pl.classList.toggle('on'); return; }
+  const sw = e.target.closest('.sw'); if (sw) { sw.classList.toggle('on'); return; }
+  const ddEl = e.target.closest('.dd'); if (ddEl) { hint('Drop-down list (in the plugin it opens a menu)'); return; }
+});
+// knob drag (vertical), wheel, double click to reset
+let drag = null;
+document.addEventListener('pointerdown', e => {
+  const k = e.target.closest('.knob'); if (!k) return;
+  const K = KN[+k.dataset.k]; drag = { el: k, y: e.clientY, n: norm(+k.dataset.k), K, def: K.def ?? (K.def = K.val) };
+  k.setPointerCapture(e.pointerId); e.preventDefault();
+});
+document.addEventListener('pointermove', e => {
+  const tipEl = e.target.closest('[data-tip]'); if (tipEl) hint(tipEl.dataset.tip);
+  if (!drag) return;
+  const n = Math.min(1, Math.max(0, drag.n + (drag.y - e.clientY) / (e.shiftKey ? 600 : 160)));
+  setNorm(drag.el, n);
+});
+document.addEventListener('pointerup', () => { drag = null; });
+document.addEventListener('wheel', e => { const k = e.target.closest('.knob'); if (!k) return; e.preventDefault(); setNorm(k, Math.min(1, Math.max(0, norm(+k.dataset.k) - Math.sign(e.deltaY) * .03))); }, { passive: false });
+document.addEventListener('dblclick', e => { const k = e.target.closest('.knob'); if (!k) return; const K = KN[+k.dataset.k]; if (K.def !== undefined) { K.val = K.def; refreshKnob(k); } });
+function setNorm(el, n) {
+  const K = KN[+el.dataset.k];
+  K.val = K.o.log ? K.min * Math.pow(K.max / K.min, n) : K.min + (K.max - K.min) * n;
+  if (K.unit === 'x' || K.unit === '%' || K.unit === 'deg' || K.unit === 'Hz') K.val = K.unit === 'Hz' && K.val > 1000 ? Math.round(K.val / 10) * 10 : Math.round(K.val);
+  refreshKnob(el);
+  hint(K.label + ': ' + knobText(+el.dataset.k));
+}
+function hint(t) { $('#hint').textContent = t; }
+
+// sizes: 100 %, 120 % and compact (75 %)
+function setSize(s) {
+  const p = $('#plugin'), f = s / 100;
+  p.style.transform = `scale(${f})`;
+  $('#wrap').style.width = 1280 * f + 'px'; $('#wrap').style.height = 800 * f + 'px';
+  $$('.toolbar button').forEach(b => b.classList.toggle('on', +b.dataset.size === s));
+}
+$$('.toolbar button').forEach(b => b.addEventListener('click', () => setSize(+b.dataset.size)));
+// the editor shows the selected module: also when a tile's Low-End etc. is chosen on the Master tab
+function ledH(n, lit) { return `<span class="led h">${Array.from({ length: n }, (_, j) => j < lit ? `<i class="on" style="background:${j < n * .55 ? '#8db86a' : j < n * .8 ? '#f0c55a' : j < n * .92 ? '#f29a6a' : '#e889c9'};color:${j < n * .55 ? '#a8d184' : j < n * .8 ? '#f6d98a' : '#f2a6dc'}"></i>` : '<i></i>').join('')}</span>`; }
+function ledV(n, lit, h = 6) { return `<span class="led">${Array.from({ length: n }, (_, j) => j < lit ? `<i class="on" style="height:${h}px;background:${j < n * .55 ? '#8db86a' : j < n * .8 ? '#f0c55a' : j < n * .92 ? '#f29a6a' : '#e889c9'};color:${j < n * .55 ? '#a8d184' : '#f2a6dc'}"></i>` : `<i style="height:${h}px"></i>`).join('')}</span>`; }
+buildChrome(); render(); setSize(100);
+$('#ledTop').innerHTML = ledH(12, 10);
+$('#logoGrape').innerHTML = slice(30, 'orange');
+$('#hint2').textContent = 'click tabs, module cards, the power signs and dots; drag knobs (Shift = fine), double-click resets';
+</script>
+</body>
+</html>

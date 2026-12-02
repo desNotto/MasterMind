@@ -65,7 +65,10 @@ std::vector<Check> computeChecks (const CheckInput& in, const Targets& t, const 
     {
         const double dev = in.tonal[(size_t) b] - t.tonal[(size_t) b];
         Check c;
-        c.light = in.hasSignal ? byAbs (dev, th.tonalGreen, th.tonalYellow) : Light::info;
+        // D-056: the corridor of the references widens the green and yellow zones
+        const double cor = t.corridor[(size_t) b];
+        const double green = std::max (th.tonalGreen, cor), yellow = std::max (th.tonalYellow, cor + (th.tonalYellow - th.tonalGreen));
+        c.light = in.hasSignal && t.referenceCount > 0 ? byAbs (dev, green, yellow) : Light::info;
         c.title = tonalBandName (b);
         c.value = signedDb (dev) + " dB";
         c.detail = std::abs (dev) <= th.tonalGreen ? "Within target" : (dev > 0 ? "Above target" : "Below target");

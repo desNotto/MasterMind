@@ -58,6 +58,9 @@ public:
     void updateLinearPhase();
 
     bool isModuleOn (int id) const noexcept { return slots[(size_t) id].on; }
+    /** D-056: the Limiter is on but idle (Drive 0 dB, every loudness stage at 0): it passes the audio
+        unchanged, so switching it on never changes the sound. */
+    bool isLimiterIdle() const noexcept;
 
     /** D-050 solo listen: true when the last process() call has a soloed band to play; soloOut()
         holds it, aligned with the chain output. The chain output itself stays the whole mix. */

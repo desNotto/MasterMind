@@ -188,7 +188,7 @@ public:
     Footer (Context& c) : ctx (c)
     {
         addAndMakeVisible (options);
-        setTip (options, "t:Options\nQuality (oversampling), traffic-light thresholds and folders.");
+        setTip (options, "c:opt");
         options.onClick = [this] { showOptions(); };
     }
 
@@ -412,9 +412,11 @@ MasterMindEditor::MasterMindEditor (MasterMindProcessor& p) : AudioProcessorEdit
                                                                          eyes.get(), checksCompact.get(), lowEnd.get(), stereo.get(), spectrogram.get(), albumView.get(), refsView.get(),
                                                                          player.get() })
         root->addChildComponent (c);
-    topBar->onSizeButton = [this]
+    topBar->onScale = [this] (int i)
     {
-        const auto next = mm::window::sizeAfterButtonClick (currentSize());
+        // D-056: 100 / 125 / 150 %, never larger than the screen
+        const auto want = mm::window::sizeOf ((mm::window::SizePreset) juce::jlimit (0, 2, i));
+        const auto next = mm::window::clampToWorkArea (want, primaryWorkArea());
         setSize (next.width, next.height);
     };
     processorRef.onStateRestored = [this] { topBar->update(); repaint(); };
@@ -540,7 +542,7 @@ void MasterMindEditor::resized()
     if (! compact && currentTab == "Overview")
         currentTab = "Master";
     const auto preset = mm::window::presetFor (currentSize());
-    topBar->setSizeLabel (preset == mm::window::SizePreset::custom ? juce::String ("Custom") : juce::String (mm::window::presetName (preset)));
+    topBar->setScaleSector (preset == mm::window::SizePreset::custom ? -1 : (int) preset);
     layoutContent();
     if (initialised)
         saveDueAtMs = juce::Time::getMillisecondCounterHiRes() + saveDebounceMs;

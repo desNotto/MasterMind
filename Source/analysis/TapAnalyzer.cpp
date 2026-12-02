@@ -129,6 +129,7 @@ void TapAnalyzer::prepare (double sampleRate, int fftOrder)
     const dsp::Coeffs wb[] = { dsp::Coeffs::highpass (lowFs, 20.0, 0.71), dsp::Coeffs::lowpass (lowFs, 150.0, 0.71) };
     waveBand.setSections (wb, 2);
     wave.assign ((size_t) std::lround (2.0 * lowFs), 0.0f);
+    tonal.prepare (fs, lowFs);
     monoForFilter = 0.0;
 
     sgN = 1 << sgOrder;
@@ -207,6 +208,7 @@ void TapAnalyzer::reset()
     sgFill = sgRingPos = 0;
     std::fill (sgRing.begin(), sgRing.end(), 0.0f);
     specgram.clear();
+    tonal.reset();
 }
 
 void TapAnalyzer::process (const float* left, const float* right, int numSamples)
@@ -223,6 +225,7 @@ void TapAnalyzer::process (const float* left, const float* right, int numSamples
     for (int i = 0; i < numSamples; ++i)
     {
         const float l = left[i], r = right[i];
+        tonal.push (l, r);
         ringL[(size_t) ringPos] = l;
         ringR[(size_t) ringPos] = r;
         if (++ringPos == n)
@@ -295,6 +298,7 @@ void TapAnalyzer::process (const float* left, const float* right, int numSamples
             decimCounter = 0;
             lowRingL[(size_t) lowRingPos] = (float) al;
             lowRingR[(size_t) lowRingPos] = (float) ar;
+            tonal.pushLow ((float) al, (float) ar);
             lowRingPos = (lowRingPos + 1) % lowN;
             if (++lowFill >= lowN / 4)
             {
@@ -461,33 +465,6 @@ void TapAnalyzer::analyseSpectrogramFrame()
     const auto maxCols = (size_t) std::lround (sgSeconds * fs / sgHop);
     while (specgram.size() > maxCols)
         specgram.pop_front();
-}
-
-std::array<double, numTonalBands> TapAnalyzer::tonalIntegrated() const
-{
-    std::array<double, numTonalBands> out {};
-    for (int b = 0; b < numTonalBands; ++b)
-        out[(size_t) b] = tonalTotal > 0.0 ? safeDb (tonalSum[(size_t) b] / tonalTotal) : -100.0;
-    return out;
-}
-
-std::array<double, numTonalBands> TapAnalyzer::tonalRecent() const
-{
-    std::array<double, numTonalBands> bands {};
-    double total = 0.0;
-    for (const auto& s : recent)
-    {
-        for (int b = 0; b < numTonalBands; ++b)
-            bands[(size_t) b] += s.bands[(size_t) b];
-        total += s.total;
-    }
-    for (int b = 0; b < numTonalBands; ++b)
-        bands[(size_t) b] += currentSecond.bands[(size_t) b];
-    total += currentSecond.total;
-    std::array<double, numTonalBands> out {};
-    for (int b = 0; b < numTonalBands; ++b)
-        out[(size_t) b] = total > 0.0 ? safeDb (bands[(size_t) b] / total) : -100.0;
-    return out;
 }
 
 double TapAnalyzer::harshnessDb() const

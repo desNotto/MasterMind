@@ -24,21 +24,18 @@ struct TempDir
 };
 } // namespace
 
-TEST_CASE ("Size button toggles 100% and 120%", "[ui][window]")
+TEST_CASE ("Scale switch: 100, 125 and 150 % (D-056)", "[ui][window]")
 {
     using namespace mm::window;
-
-    REQUIRE (sizeAfterButtonClick (size100) == size120);
-    REQUIRE (sizeAfterButtonClick (size120) == size100);
-
-    // From a custom size the first click returns to 100%, the next goes to 120%.
+    REQUIRE (sizeOf (SizePreset::percent100) == size100);
+    REQUIRE (sizeOf (SizePreset::percent125) == Size { 1600, 1000 });
+    REQUIRE (sizeOf (SizePreset::percent150) == Size { 1920, 1200 });
     const Size custom { 1000, 700 };
-    REQUIRE (sizeAfterButtonClick (custom) == size100);
-    REQUIRE (sizeAfterButtonClick (sizeAfterButtonClick (custom)) == size120);
-
     REQUIRE (presetFor (size100) == SizePreset::percent100);
-    REQUIRE (presetFor (size120) == SizePreset::percent120);
+    REQUIRE (presetFor (size125) == SizePreset::percent125);
+    REQUIRE (presetFor (size150) == SizePreset::percent150);
     REQUIRE (presetFor (custom) == SizePreset::custom);
+    REQUIRE (presetFor (Size { 1536, 960 }) == SizePreset::custom); // the old 120 % is a custom size now
 }
 
 TEST_CASE ("Stored window size is clamped to the work area", "[ui][window]")
@@ -103,12 +100,12 @@ TEST_CASE ("Saving the window size keeps unknown settings", "[state][settings]")
     REQUIRE (file.replaceWithText (R"({"language": "en", "window": {"width": 1280, "height": 800, "extra": 5}})"));
 
     const mm::GlobalSettings settings (file);
-    REQUIRE (settings.saveWindowSize (mm::window::size120));
+    REQUIRE (settings.saveWindowSize (mm::window::size125));
 
     juce::var root;
     REQUIRE (juce::JSON::parse (file.loadFileAsString(), root).wasOk());
     REQUIRE (root.getProperty ("language", {}).toString() == "en");
     REQUIRE (static_cast<int> (root.getProperty ("window", {}).getProperty ("extra", {})) == 5);
-    REQUIRE (root.getProperty ("window", {}).getProperty ("sizePreset", {}).toString() == "120%");
+    REQUIRE (root.getProperty ("window", {}).getProperty ("sizePreset", {}).toString() == "125%");
     REQUIRE (static_cast<int> (root.getProperty ("formatVersion", {})) == mm::GlobalSettings::formatVersion);
 }

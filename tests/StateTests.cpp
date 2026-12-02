@@ -5,7 +5,9 @@
 #include "TestHost.h"
 #include "album/Album.h"
 #include "presets/PresetManager.h"
+#include "reference/ReferenceLibrary.h"
 #include "reference/TrackAnalysis.h"
+#include "monitoring/Monitoring.h"
 
 #include <chrono>
 
@@ -240,4 +242,34 @@ TEST_CASE ("Generate docs/PARAMETERS.md", "[.docs]")
            << (s.automatable ? "yes" : "no") << " |\n";
     }
     REQUIRE (juce::File (path).replaceWithText (md));
+}
+
+TEST_CASE ("Reference target: the selected slot, Average, or none (D-056)", "[reference]")
+{
+    TempDir tmp;
+    mm::monitoring::Monitoring mon;
+    mm::reference::ReferenceLibrary lib (mon, tmp.dir.getChildFile ("cache"));
+    CHECK (lib.target().count == 0);
+    CHECK (lib.checkTargets().referenceCount == 0);
+    mm::reference::TrackAnalysis ta, tb;
+    ta.spectrum.assign (mm::reference::spectrumFreqs().size(), 0.0f);
+    tb.spectrum = ta.spectrum;
+    ta.tonal.fill (-4.0);
+    tb.tonal.fill (-8.0);
+    lib.setAnalysed (0, tmp.dir.getChildFile ("a.wav"), ta);
+    lib.setAnalysed (1, tmp.dir.getChildFile ("b.wav"), tb);
+    // the last song put into a slot is the active reference
+    CHECK (lib.selected() == 1);
+    CHECK (lib.target().count == 1);
+    CHECK (lib.target().tonal[2] == Approx (-8.0));
+    CHECK (lib.checkTargets().corridor[2] == Approx (1.0)); // one reference: +/-1 dB
+    lib.choose (0);
+    CHECK (lib.target().tonal[2] == Approx (-4.0));
+    lib.setAverage (true);
+    CHECK (lib.target().count == 2);
+    CHECK (lib.target().tonal[2] == Approx (-6.0));
+    CHECK (lib.checkTargets().name.startsWith ("Average"));
+    lib.setAverage (false);
+    lib.choose (-1);
+    CHECK (lib.target().count == 0);
 }

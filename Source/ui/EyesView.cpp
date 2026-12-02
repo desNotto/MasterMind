@@ -133,27 +133,14 @@ juce::String tonalTip (const Context& c, int band, int kind, double dev, double 
 TonalPanel::TonalPanel (Context& c, bool comp) : ctx (c), compact (comp)
 {
     addAndMakeVisible (basis);
-    addAndMakeVisible (target);
     setTip (basis, "c:tb.mode");
-    setTip (target, "c:tb.target");
     basis.setSelected (ctx.engine.tonalLast10s.load() ? 1 : 0, false);
     basis.onChange = [this] (int i) { ctx.engine.tonalLast10s = i == 1; };
-    target.onClick = [this]
-    {
-        juce::PopupMenu m;
-        const auto t = ctx.refs.target();
-        m.addItem (1, "Default target (4.5 dB/oct slope)", true, t.count == 0);
-        m.addItem (2, "Reference set (" + juce::String (t.count) + " tracks)", t.count > 0, t.count > 0);
-        m.addItem (0, "Load references with the buttons 1-6 in the top bar.", false);
-        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (target));
-    };
 }
 
 void TonalPanel::resized()
 {
     auto head = getLocalBounds().removeFromTop (32).reduced (8, 4);
-    target.setBounds (head.removeFromRight (compact ? 112 : 164));
-    head.removeFromRight (6);
     basis.setBounds (head.removeFromRight (compact ? 122 : 156));
     rowsArea = getLocalBounds().withTrimmedTop (32).reduced (compact ? 10 : 12, compact ? 4 : 6);
 }
@@ -161,18 +148,20 @@ void TonalPanel::resized()
 void TonalPanel::paint (juce::Graphics& g)
 {
     drawPanel (g, getLocalBounds().toFloat());
-    paintPanelHeader (g, getLocalBounds(), tr ("Tonal balance"), compact ? juce::String() : tr ("vs target"), compact ? 250 : 336);
-    basis.setOptions ({ tr ("Integrated##tonal"), compact ? tr ("10 s") : tr ("Last 10 s") });
-    if (compact)
-    {
-        const int n = ctx.refs.target().count;
-        target.setButtonText (n > 0 ? tr ("Ref set") + " (" + juce::String (n) + ")" : tr ("Default"));
-    }
-    else
-        target.setButtonText (tr ("Target: ") + ctx.snap.targets.name);
-    const auto& t = viewTap (ctx);
-    const auto& tonal = basis.getSelected() == 1 ? t.tonalRecent : t.tonalIntegrated;
     const auto& tg = ctx.snap.targets;
+    const bool hasRef = tg.referenceCount > 0;
+    // D-056: the target is the selected reference or the average; its name stands in the header
+    paintPanelHeader (g, getLocalBounds(), tr ("Tonal balance"), hasRef ? (compact ? juce::String ("vs ") + tg.name.upToFirstOccurrenceOf (":", false, false) : "vs " + tg.name) : juce::String(),
+                      compact ? 136 : 172);
+    basis.setOptions ({ tr ("Integrated##tonal"), compact ? tr ("10 s") : tr ("Last 10 s") });
+    const auto& tap = viewTap (ctx);
+    // without a reference nothing is measured against anything: no numbers, no lights
+    struct NoSignalView
+    {
+        const analysis::TapView& tap;
+        bool hasSignal;
+    } t { tap, tap.hasSignal && hasRef };
+    const auto& tonal = basis.getSelected() == 1 ? tap.tonalRecent : tap.tonalIntegrated;
 
     auto r = rowsArea;
     auto scale = compact ? r.withHeight (0) : r.removeFromTop (18);
@@ -192,7 +181,8 @@ void TonalPanel::paint (juce::Graphics& g)
     {
         auto row = r.removeFromTop (rowH);
         const double dev = t.hasSignal ? tonal[(size_t) b] - tg.tonal[(size_t) b] : 0.0;
-        const int kind = ! t.hasSignal ? 3 : (std::abs (dev) <= 1.0 ? 0 : (std::abs (dev) <= 2.5 ? 1 : 2));
+        const double green = std::max (1.0, tg.corridor[(size_t) b]), yellow = green + 1.5; // D-056: the corridor of the references
+        const int kind = ! t.hasSignal ? 3 : (std::abs (dev) <= green ? 0 : (std::abs (dev) <= yellow ? 1 : 2));
         rows[(size_t) b] = { row, kind, dev, tg.corridor[(size_t) b] };
         const auto c = lightColour (kind);
         auto name = row.removeFromLeft (nameW);
@@ -211,7 +201,7 @@ void TonalPanel::paint (juce::Graphics& g)
         g.fillRoundedRectangle (tr, 4.0f);
         g.setColour (col::line);
         g.drawRoundedRectangle (tr, 4.0f, 1.0f);
-        const double cor = tg.corridor[(size_t) b];
+        const double cor = hasRef ? tg.corridor[(size_t) b] : 0.0;
         g.setColour (col::blue.withAlpha (0.18f));
         g.fillRect (juce::Rectangle<float> (xOf (-cor), tr.getY() + 1, xOf (cor) - xOf (-cor), tr.getHeight() - 2));
         g.setColour (col::text.withAlpha (0.9f));
@@ -228,7 +218,7 @@ void TonalPanel::paint (juce::Graphics& g)
         g.setFont (font (compact ? 13.0f : 14.0f, true));
         g.drawText (t.hasSignal ? fmtSigned (dev) + " dB" : juce::String (juce::CharPointer_UTF8 ("\xe2\x80\x93")), valR, juce::Justification::centredRight);
         drawLight (g, lightR.toFloat().withSizeKeepingCentre (17, 17).translated (4, 0), kind);
-        if (t.hasSignal && std::abs (dev) > 1.0)
+        if (t.hasSignal && std::abs (dev) > green)
             sentence.add (analysis::tonalLabel (b, dev));
     }
     if (compact)
@@ -239,7 +229,9 @@ void TonalPanel::paint (juce::Graphics& g)
     g.fillRoundedRectangle (sbox, 6.0f);
     g.setColour (col::text);
     g.setFont (font (12.5f));
-    g.drawFittedText (sentence.isEmpty() ? (t.hasSignal ? tr ("All six bands are within 1 dB of the target") : tr ("Play audio to measure")) : sentence.joinIntoString (juce::String (juce::CharPointer_UTF8 (" \xc2\xb7 "))),
+    g.drawFittedText (! hasRef ? tr ("Choose a reference: the buttons 1-6 at the top or the References tab.")
+                                : sentence.isEmpty() ? (t.hasSignal ? tr ("All six bands are within the corridor of the reference") : tr ("Play audio to measure"))
+                                                     : sentence.joinIntoString (juce::String (juce::CharPointer_UTF8 (" \xc2\xb7 "))),
                       sbox.reduced (10, 2).toNearestInt(), juce::Justification::centredLeft, 2);
 }
 
@@ -258,8 +250,7 @@ void TonalPanel::mouseMove (const juce::MouseEvent& e)
 // ---- Loudness ------------------------------------------------------------------------------------------
 LoudnessPanel::LoudnessPanel (Context& c) : ctx (c)
 {
-    addAndMakeVisible (target);
-    setTip (target, "c:ld.target");
+    juce::ignoreUnused (target); // D-056: no loudness target button
     target.onClick = [this]
     {
         juce::PopupMenu m;
@@ -281,16 +272,16 @@ LoudnessPanel::LoudnessPanel (Context& c) : ctx (c)
 
 void LoudnessPanel::resized()
 {
-    target.setBounds (getLocalBounds().removeFromTop (32).reduced (8, 4).removeFromRight (176));
+
 }
 
 void LoudnessPanel::paint (juce::Graphics& g)
 {
     drawPanel (g, getLocalBounds().toFloat());
-    paintPanelHeader (g, getLocalBounds(), tr ("Loudness"), "BS.1770 / EBU R128", 190);
+    paintPanelHeader (g, getLocalBounds(), tr ("Loudness"), "BS.1770 / EBU R128", 0);
     const auto& t = viewTap (ctx);
     const double tgt = ctx.snap.targets.integratedLufs;
-    target.setButtonText (std::abs (tgt + 14.0) < 0.01 ? tr ("Target: Streaming ref") : tr ("Target: ") + fmtMinus (tgt, 0) + " LUFS");
+    juce::ignoreUnused (tgt);
     auto r = getLocalBounds().withTrimmedTop (36).reduced (10, 4);
 
     // big values
@@ -480,7 +471,7 @@ LowEndPanel::LowEndPanel (Context& c, bool lg) : ctx (c), large (lg)
         addAndMakeVisible (channel);
         channel.setSelected (juce::jlimit (0, 3, ctx.engine.lowChannel.load()), false);
         channel.onChange = [this] (int i) { ctx.engine.lowChannel = i; };
-        setTip (channel, "t:Low-end channel\nChooses which signal the large low-end spectrum shows: Left, Right, Mid or Side.");
+        setTip (channel, "c:le.chan");
     }
 }
 

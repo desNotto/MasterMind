@@ -203,7 +203,7 @@ ParamMap fixedSetup (const ParamMap& current, double inputLufs)
                           { "lem_harm_tone", 0.0f }, { "lem_tight_amount", 0.0f }, { "lem_delta", 0.0f }, { "lem_mono_solo", 0.0f } })
         p[id] = v;
     p["mb_on"] = 1.0f;
-    p["mb_xover_type"] = 0.0f;
+    // D-056: the crossover type stays as the user set it (Linear phase by default)
     for (int b = 1; b <= params::mbBands; ++b)
     {
         // the typical ratio, attack and release of each band (D-048)

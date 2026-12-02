@@ -66,15 +66,9 @@ std::vector<float> normalisedSpectrum (const analysis::TapAnalyzer& a)
     std::vector<float> out;
     // tilt 3.0103 dB/oct turns band power into a flat-for-pink basis (see powerToDisplay)
     analysis::powerToDisplay (p, a.sampleRate(), a.fftSize(), spectrumFreqs(), 1, 3.0103, out);
-    double total = 0.0;
-    const double binHz = a.sampleRate() / a.fftSize();
-    for (size_t k = 0; k < p.size(); ++k)
-    {
-        const double f = k * binHz;
-        if (f >= 20.0 && f < 16000.0)
-            total += p[k];
-    }
-    const auto offset = (float) (10.0 * std::log10 (std::max (total, 1.0e-20)));
+    // D-056: relative to the K-weighted level (as the tonal bands), not to the total energy, so a
+    // louder low end does not lower the rest of the curve
+    const auto offset = (float) (10.0 * std::log10 (std::max (a.kWeightedPower(), 1.0e-20)));
     for (auto& v : out)
         v -= offset;
     return out;
@@ -103,6 +97,7 @@ TrackAnalysis fromAnalyzer (const analysis::TapAnalyzer& a, double durationSecon
     t.durationSeconds = durationSeconds;
     t.date = juce::Time::getCurrentTime().toISO8601 (true);
     t.pluginVersion = mm::build::version;
+    t.tonalMethod = 2;
     return t;
 }
 
@@ -128,6 +123,7 @@ juce::var TrackAnalysis::toJson() const
     o->setProperty ("duration", durationSeconds);
     o->setProperty ("date", date);
     o->setProperty ("pluginVersion", pluginVersion);
+    o->setProperty ("tonalMethod", tonalMethod);
     return juce::var (o);
 }
 
@@ -154,6 +150,7 @@ std::optional<TrackAnalysis> TrackAnalysis::fromJson (const juce::var& v)
     t.durationSeconds = v.getProperty ("duration", 0.0);
     t.date = v.getProperty ("date", "").toString();
     t.pluginVersion = v.getProperty ("pluginVersion", "").toString();
+    t.tonalMethod = v.getProperty ("tonalMethod", 1);
     if (t.spectrum.size() != spectrumFreqs().size())
         return std::nullopt;
     return t;

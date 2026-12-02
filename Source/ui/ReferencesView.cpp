@@ -214,7 +214,7 @@ public:
             if (! owner.compact && e.x >= cols.metrics && e.x < cols.slots - 8)
                 tip = "c:lib.region";
             if (playRect (row).contains (e.getPosition()))
-                tip = "t:Listen\nPlays the song through B, without a slot. Press again to pause. Click the waveform of the player to move in the song.";
+                tip = "c:lib.listen";
             if (delRect (cols, row).contains (e.getPosition()))
             {
                 tip = "c:lib.del";
@@ -267,108 +267,210 @@ public:
 };
 
 // ==================================================================================================
+/** D-056: the tonal balance of the six references on one hexagon (Sub, Bass, Low-mid, Mid, Presence,
+    Air), the buttons 1-6 that choose the active reference and Average, which makes the mean of every
+    loaded reference the target. The radius shows each band against a neutral -4.5 dB/oct slope. */
 class ReferencesView::SlotPanel final : public juce::Component
 {
 public:
+    static constexpr double neutral[6] = { -2.2, -5.2, -6.3, -8.5, -12.2, -14.9 }; // -4.5 dB/oct noise, TonalBands
+    static constexpr double rangeDb = 8.0;                                          // centre = -8 dB, rim = +8 dB
+    static juce::Colour slotColour (int i)
+    {
+        static const juce::Colour c[6] = { juce::Colour (0xffe35bd8), juce::Colour (0xff4ea1ff), juce::Colour (0xff3ccf91),
+                                           juce::Colour (0xffff9f43), juce::Colour (0xffffd84d), juce::Colour (0xffb78cff) };
+        return c[juce::jlimit (0, 5, i)];
+    }
+
     explicit SlotPanel (ReferencesView& o) : owner (o)
     {
         for (int i = 0; i < 6; ++i)
         {
-            auto in = std::make_unique<Btn> ("In set", true);
-            in->setClickingTogglesState (false);
-            in->onClick = [this, i] { owner.ctx.refs.setInSet (i, ! owner.ctx.refs.slot (i).inSet); };
-            setTip (*in, "c:lib.inset");
-            addChildComponent (*in);
-            auto clear = std::make_unique<Btn> (juce::String (juce::CharPointer_UTF8 ("\xe2\x9c\x95")));
-            clear->onClick = [this, i] { owner.ctx.refs.clear (i); };
-            setTip (*clear, "c:lib.clear");
-            addChildComponent (*clear);
-            inSet.push_back (std::move (in));
-            clears.push_back (std::move (clear));
+            auto b = std::make_unique<Btn> (juce::String (i + 1), true);
+            b->setClickingTogglesState (false);
+            b->onClick = [this, i]
+            {
+                auto& refs = owner.ctx.refs;
+                if (refs.slot (i).state != reference::ReferenceLibrary::State::ready)
+                    return;
+                refs.setAverage (false);
+                // as the buttons 1-6 in the top bar: the player follows only when it plays a reference
+                if (owner.ctx.monitoring.referenceActive.load())
+                    refs.select (i);
+                else
+                    refs.choose (i);
+                owner.ctx.proc.syncExtraState();
+            };
+            setTip (*b, "c:hex.slot");
+            addAndMakeVisible (*b);
+            chips.push_back (std::move (b));
         }
+        average.setClickingTogglesState (false);
+        average.onClick = [this]
+        {
+            owner.ctx.refs.setAverage (! owner.ctx.refs.isAverage());
+            owner.ctx.proc.syncExtraState();
+        };
+        setTip (average, "c:hex.average");
+        addAndMakeVisible (average);
+        setTip (*this, "c:hex.graph");
     }
-
-    juce::Rectangle<int> rowRect (int i) const { return { 10, 42 + i * 50, getWidth() - 20, 44 }; }
 
     void refresh()
     {
+        const auto& refs = owner.ctx.refs;
         for (int i = 0; i < 6; ++i)
         {
-            const bool full = owner.ctx.refs.slot (i).state != reference::ReferenceLibrary::State::empty;
-            inSet[(size_t) i]->setVisible (full);
-            clears[(size_t) i]->setVisible (full);
-            inSet[(size_t) i]->setToggleState (owner.ctx.refs.slot (i).inSet, juce::dontSendNotification);
+            const bool ready = refs.slot (i).state == reference::ReferenceLibrary::State::ready;
+            chips[(size_t) i]->setEnabled (ready);
+            chips[(size_t) i]->setToggleState (! refs.isAverage() && refs.selected() == i && ready, juce::dontSendNotification);
         }
+        average.setToggleState (refs.isAverage(), juce::dontSendNotification);
         repaint();
+    }
+
+    juce::Rectangle<float> hexArea() const
+    {
+        const float size = std::min ((float) getWidth() - 60.0f, (float) getHeight() - 300.0f);
+        return juce::Rectangle<float> ((getWidth() - size) * 0.5f, 52.0f, size, size);
     }
 
     void resized() override
     {
+        const auto h = hexArea();
+        const int y = (int) h.getBottom() + 22, w = 40, gap = 8, total = 6 * w + 5 * gap;
         for (int i = 0; i < 6; ++i)
-        {
-            auto r = rowRect (i).reduced (8, 0);
-            clears[(size_t) i]->setBounds (r.removeFromRight (26).withSizeKeepingCentre (26, 24));
-            r.removeFromRight (8);
-            inSet[(size_t) i]->setBounds (r.removeFromRight (64).withSizeKeepingCentre (64, 24));
-        }
+            chips[(size_t) i]->setBounds ((getWidth() - total) / 2 + i * (w + gap), y, w, 28);
+        average.setBounds ((getWidth() - total) / 2, y + 38, total, 28);
+    }
+
+    juce::Point<float> pointOf (int band, double dev) const
+    {
+        const auto h = hexArea();
+        const float rad = h.getWidth() * 0.5f * (float) juce::jlimit (0.06, 1.0, 0.5 + dev / (2.0 * rangeDb));
+        const float a = juce::MathConstants<float>::twoPi * band / 6.0f - juce::MathConstants<float>::halfPi;
+        return h.getCentre() + juce::Point<float> (rad * std::cos (a), rad * std::sin (a));
     }
 
     void paint (juce::Graphics& g) override
     {
         drawPanel (g, getLocalBounds().toFloat());
-        paintPanelHeader (g, getLocalBounds(), tr ("Slots 1-6"), tr ("buttons 1-6 in the top bar"));
-        int inSetCount = 0;
+        paintPanelHeader (g, getLocalBounds(), tr ("Tonal balance of the references"), {});
+        const auto& refs = owner.ctx.refs;
+        const auto h = hexArea();
+        // grid: rings at -8, -4, 0 (neutral slope), +4, +8 dB
+        for (double d : { -4.0, 0.0, 4.0, 8.0 })
+        {
+            juce::Path ring;
+            for (int b = 0; b < 6; ++b)
+            {
+                const auto p = pointOf (b, d);
+                b == 0 ? ring.startNewSubPath (p) : ring.lineTo (p);
+            }
+            ring.closeSubPath();
+            g.setColour (d == 0.0 ? col::line2 : col::line);
+            g.strokePath (ring, juce::PathStrokeType (d == 0.0 ? 1.4f : 1.0f));
+        }
+        g.setFont (font (11.0f));
+        for (int b = 0; b < 6; ++b)
+        {
+            g.setColour (col::line);
+            g.drawLine (juce::Line<float> (h.getCentre(), pointOf (b, rangeDb)), 1.0f);
+            const auto p = pointOf (b, rangeDb + 2.6);
+            g.setColour (col::text2);
+            g.setFont (semibold (12.0f));
+            g.drawText (analysis::tonalBandName (b), juce::Rectangle<float> (p.x - 40.0f, p.y - 9.0f, 80.0f, 18.0f), juce::Justification::centred);
+        }
+        g.setColour (col::text3);
+        g.setFont (font (10.5f));
+        g.drawText ("+4 dB", juce::Rectangle<float> (pointOf (0, 4.0).x + 4.0f, pointOf (0, 4.0).y - 6.0f, 40.0f, 12.0f), juce::Justification::centredLeft);
+        g.drawText ("0", juce::Rectangle<float> (pointOf (0, 0.0).x + 4.0f, pointOf (0, 0.0).y - 6.0f, 40.0f, 12.0f), juce::Justification::centredLeft);
+
+        const auto polygon = [&] (const std::array<double, 6>& tonal, juce::Colour c, float width, float fill)
+        {
+            juce::Path p;
+            for (int b = 0; b < 6; ++b)
+            {
+                const auto pt = pointOf (b, tonal[(size_t) b] - neutral[b]);
+                b == 0 ? p.startNewSubPath (pt) : p.lineTo (pt);
+            }
+            p.closeSubPath();
+            g.setColour (c.withAlpha (fill));
+            g.fillPath (p);
+            g.setColour (c);
+            g.strokePath (p, juce::PathStrokeType (width, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        };
+        int loaded = 0;
+        for (int i = 0; i < 6; ++i)
+            loaded += refs.slot (i).state == reference::ReferenceLibrary::State::ready && refs.slot (i).metrics() != nullptr ? 1 : 0;
+        if (refs.isAverage())
+        {
+            const auto t = refs.target();
+            if (t.count > 0)
+            {
+                std::array<double, 6> mean {};
+                for (int b = 0; b < 6; ++b)
+                    mean[(size_t) b] = t.tonal[(size_t) b];
+                polygon (mean, col::text, 2.6f, 0.16f);
+            }
+        }
+        else
+        {
+            const int playing = owner.ctx.monitoring.referenceActive.load() ? refs.selected() : -1;
+            for (int pass = 0; pass < 2; ++pass) // the active reference on top
+                for (int i = 0; i < 6; ++i)
+                {
+                    const auto* m = refs.slot (i).state == reference::ReferenceLibrary::State::ready ? refs.slot (i).metrics() : nullptr;
+                    const bool active = refs.selected() == i;
+                    if (m == nullptr || active != (pass == 1))
+                        continue;
+                    std::array<double, 6> tonal {};
+                    for (int b = 0; b < 6; ++b)
+                        tonal[(size_t) b] = m->tonal[(size_t) b];
+                    polygon (tonal, slotColour (i), active ? (i == playing ? 3.2f : 2.6f) : 1.4f, active ? 0.20f : 0.05f);
+                }
+        }
+        if (loaded == 0)
+        {
+            g.setColour (col::text3);
+            g.setFont (font (12.5f));
+            g.drawFittedText (tr ("Put songs into the slots: click a number 1-6 next to a song in the list."), h.reduced (30).toNearestInt(), juce::Justification::centred, 3);
+        }
+
+        // colour bars under the buttons and the list of the slots
         for (int i = 0; i < 6; ++i)
         {
-            const auto& s = owner.ctx.refs.slot (i);
-            const bool full = s.state != reference::ReferenceLibrary::State::empty;
-            inSetCount += full && s.inSet && s.state == reference::ReferenceLibrary::State::ready ? 1 : 0;
-            auto r = rowRect (i);
-            g.setColour (col::panel2);
-            g.fillRoundedRectangle (r.toFloat(), 7.0f);
-            g.setColour (col::line);
-            g.drawRoundedRectangle (r.toFloat().reduced (0.5f), 7.0f, 1.0f);
-            auto in = r.reduced (8, 0);
-            const auto chip = in.removeFromLeft (24).withSizeKeepingCentre (24, 24).toFloat();
-            g.setColour (full ? col::magenta : col::panel);
-            g.fillRoundedRectangle (chip, 5.0f);
-            g.setColour (full ? col::magenta : col::line2);
-            g.drawRoundedRectangle (chip.reduced (0.5f), 5.0f, 1.0f);
-            g.setColour (full ? juce::Colours::white : col::text2);
-            g.setFont (font (13.0f, true));
-            g.drawText (juce::String (i + 1), chip, juce::Justification::centred);
-            in.removeFromLeft (10);
-            if (full)
-                in.removeFromRight (106);
-            if (! full)
-            {
-                g.setColour (col::text3);
-                g.setFont (font (12.5f));
-                g.drawText (tr ("empty: click a number in the list"), in, juce::Justification::centredLeft, true);
-                continue;
-            }
-            g.setColour (col::text);
-            g.setFont (semibold (13.0f));
-            g.drawText (s.file.getFileName(), in.withTrimmedBottom (in.getHeight() / 2 - 2), juce::Justification::bottomLeft, true);
-            g.setColour (col::text3);
-            g.setFont (font (12.0f));
-            juce::String info;
-            if (s.state == reference::ReferenceLibrary::State::analysing)
-                info = "analysing " + juce::String (juce::roundToInt (s.progress * 100.0f)) + "%";
-            else if (s.state == reference::ReferenceLibrary::State::failed)
-                info = "failed: " + s.error;
-            else if (s.analysis.has_value())
-                info = timeText (s.analysis->durationSeconds) + juce::String (juce::CharPointer_UTF8 (" \xc2\xb7 ")) + fmtMinus (s.analysis->integrated) + " LUFS";
-            g.drawText (info, in.withTrimmedTop (in.getHeight() / 2 + 2), juce::Justification::topLeft, true);
+            const auto b = chips[(size_t) i]->getBounds().toFloat();
+            const bool ready = refs.slot (i).state == reference::ReferenceLibrary::State::ready;
+            g.setColour (ready ? slotColour (i) : col::line);
+            g.fillRoundedRectangle (b.getX() + 6.0f, b.getY() - 7.0f, b.getWidth() - 12.0f, 3.0f, 1.5f);
         }
-        auto note = juce::Rectangle<int> (12, rowRect (5).getBottom() + 10, getWidth() - 24, 48);
-        g.setColour (col::text3);
-        g.setFont (font (12.0f));
-        g.drawFittedText (tr ("Songs with In set make the target and the corridor for the spectrum and the tonal balance. Now:") + " " + juce::String (inSetCount), note, juce::Justification::topLeft, 3);
+        auto slotRows = juce::Rectangle<int> (16, average.getBottom() + 14, getWidth() - 32, 6 * 20);
+        for (int i = 0; i < 6; ++i)
+        {
+            auto row = slotRows.removeFromTop (20);
+            const auto& s = refs.slot (i);
+            const bool full = s.state != reference::ReferenceLibrary::State::empty;
+            g.setColour (full ? slotColour (i) : col::line2);
+            g.fillEllipse (row.removeFromLeft (14).toFloat().withSizeKeepingCentre (8.0f, 8.0f));
+            g.setColour (refs.isInTarget (i) ? col::text : (full ? col::text2 : col::text3));
+            g.setFont (refs.isInTarget (i) ? semibold (12.0f) : font (12.0f));
+            juce::String text = juce::String (i + 1) + "  ";
+            if (! full)
+                text << tr ("empty");
+            else if (s.state == reference::ReferenceLibrary::State::analysing)
+                text << s.file.getFileNameWithoutExtension() << "  " << juce::String (juce::roundToInt (s.progress * 100.0f)) << "%";
+            else if (s.state == reference::ReferenceLibrary::State::failed)
+                text << s.file.getFileNameWithoutExtension() << "  (" << tr ("failed") << ")";
+            else
+                text << s.file.getFileNameWithoutExtension() << juce::String (juce::CharPointer_UTF8 ("  \xc2\xb7 ")) << fmtMinus (s.analysis->integrated) << " LUFS";
+            g.drawText (text, row, juce::Justification::centredLeft, true);
+        }
     }
 
     ReferencesView& owner;
-    std::vector<std::unique_ptr<Btn>> inSet, clears;
+    std::vector<std::unique_ptr<Btn>> chips;
+    Btn average { "Average of all references", true };
 };
 
 // ==================================================================================================

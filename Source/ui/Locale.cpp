@@ -137,6 +137,23 @@ const std::map<juce::String, juce::String>& russianTable()
         add ("Play the loudest part of the song for 10 seconds, then press Match low end.", "Включите громкую часть песни на 10 секунд, затем нажмите Match low end.");
         add ("Low end against the target: sub", "Низ относительно цели: саб");
         add ("bass", "бас");
+        add ("Tonal balance of the references", "Tonal balance референсов");
+        add ("Put songs into the slots: click a number 1-6 next to a song in the list.", "Поставьте песни в слоты: нажмите номер 1–6 рядом с песней в списке.");
+        add ("empty", "пусто");
+        add ("failed", "ошибка");
+        add ("next: ", "следующий шаг: ");
+        add ("the peak limit", "предел пиков");
+        add ("how loud", "громкость");
+        add ("how it recovers", "восстановление");
+        add ("each band on its own", "каждая полоса отдельно");
+        add ("optional, more density", "по желанию, больше плотности");
+        add ("the final level", "итоговый уровень");
+        add ("idle", "не работает");
+        add ("idle: raise Drive", "не работает: поднимите Drive");
+        add ("no change to the sound until Drive moves", "звук не меняется, пока Drive на нуле");
+        add ("GR now; aim at 2-4 dB on hits", "GR сейчас; цель — 2–4 dB на ударах");
+        add ("Choose a reference: the buttons 1-6 at the top or the References tab.", "Выберите референс: кнопки 1–6 вверху или вкладка References.");
+        add ("All six bands are within the corridor of the reference", "Все шесть полос в коридоре референса");
         add ("Set: Sub", "Поставлено: Sub");
         add ("the plugin finds the cleanest way to reach it", "плагин ищет самый чистый способ до неё дойти");
         add ("12 s of the song are recorded, then a copy of the chain tries the Inflator, Clip, Leveler, Density and Soften with the Drive that reaches the target, and keeps the mix with the least distortion and pumping. True peak stays at the Ceiling.",

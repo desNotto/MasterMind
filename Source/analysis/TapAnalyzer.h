@@ -1,6 +1,7 @@
 #pragma once
 
 #include "analysis/Loudness.h"
+#include "analysis/TonalBands.h"
 #include "dsp/Filters.h"
 
 #include <juce_dsp/juce_dsp.h>
@@ -70,11 +71,14 @@ public:
     const std::vector<float>& framePower (SpecChannel c) const { return frame[(size_t) c]; }
     uint64_t frameCount() const { return frames; }
 
-    // ---- Tonal balance (5.2) ---------------------------------------------------------------------
-    /** Band energy share in dB (band energy / total 20 Hz - 16 kHz), integrated since reset. */
-    std::array<double, numTonalBands> tonalIntegrated() const;
+    // ---- Tonal balance (5.2, D-056) -------------------------------------------------------------
+    /** Band level in dB relative to the K-weighted level of the same audio (TonalBands), integrated
+        since reset. */
+    std::array<double, numTonalBands> tonalIntegrated() const { return tonal.integrated(); }
     /** Same over the last 10 seconds. */
-    std::array<double, numTonalBands> tonalRecent() const;
+    std::array<double, numTonalBands> tonalRecent() const { return tonal.recent(); }
+    /** K-weighted mean-square power since reset (the basis the tonal bands and spectra are relative to). */
+    double kWeightedPower() const noexcept { return tonal.kWeightedPower(); }
 
     // ---- Harshness (5.7) and crest per band (5.8) -------------------------------------------------
     double harshnessDb() const;                 // integrated, 3-8 kHz vs 0.5-2 kHz
@@ -199,6 +203,7 @@ private:
     std::deque<std::array<float, spectrogramBins>> specgram;
     uint64_t sgTotal = 0;
     bool lightweight = false;
+    TonalBands tonal;
 };
 
 /** Converts per-bin power of an FFT into display points on a log frequency axis, with

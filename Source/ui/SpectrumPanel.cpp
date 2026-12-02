@@ -411,7 +411,7 @@ void SpectrumPanel::paint (juce::Graphics& g)
     const auto t = ctx.refs.target();
     juce::String refs;
     for (int i = 0; i < reference::ReferenceLibrary::numSlots; ++i)
-        if (ctx.refs.slot (i).state == reference::ReferenceLibrary::State::ready && ctx.refs.slot (i).inSet)
+        if (ctx.refs.isInTarget (i))
             refs << (refs.isEmpty() ? "R" : ", R") << (i + 1);
     item (col::blue.withAlpha (0.45f), t.count > 0 ? "Ref corridor (" + refs + ")" : juce::String ("Ref corridor (no refs)"), true);
 }

@@ -25,6 +25,9 @@ struct TrackAnalysis
     std::vector<float> shortTerm; // LUFS at 10 Hz
     double durationSeconds = 0.0;
     juce::String date, pluginVersion;
+    /** D-056: 2 = tonal bands relative to the K-weighted level (TonalBands), 1 = the old share of the
+        total energy (passports stored before 0.7.33; their tonal values do not compare). */
+    int tonalMethod = 2;
 
     juce::var toJson() const;
     static std::optional<TrackAnalysis> fromJson (const juce::var& v);

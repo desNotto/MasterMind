@@ -55,7 +55,7 @@ AutoMatchStrip::AutoMatchStrip (Context& c) : ctx (c)
     undoBtn.setVisible (true);
     setTip (go, "c:am.go");
     setTip (undoBtn, "c:am.undo");
-    setTip (stopBtn, "t:Stop\nStops Auto match. The knobs keep their positions. Undo restores them.");
+    setTip (stopBtn, "c:am.stop");
     go.onClick = [this] { start(); };
     stopBtn.onClick = [this] { stop (tr ("Stopped. Undo restores the knobs.")); };
     undoBtn.onClick = [this] { undo(); };
@@ -77,7 +77,7 @@ juce::String AutoMatchStrip::referenceText() const
     int s = ctx.refs.selected();
     if (s < 0 || ctx.refs.slot (s).state != reference::ReferenceLibrary::State::ready)
         for (int i = 0; i < reference::ReferenceLibrary::numSlots; ++i)
-            if (ctx.refs.slot (i).state == reference::ReferenceLibrary::State::ready && ctx.refs.slot (i).inSet)
+            if (ctx.refs.isInTarget (i))
             {
                 s = i;
                 break;

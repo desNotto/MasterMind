@@ -55,8 +55,8 @@ ReferenceTarget buildTarget (const std::vector<const TrackAnalysis*>& set)
         }
         const double mean = sum / (double) set.size();
         t.tonal[(size_t) b] = mean;
-        t.tonalLow[(size_t) b] = spread ? std::min (mean, percentile (v, 0.10)) : mean - 1.5;
-        t.tonalHigh[(size_t) b] = spread ? std::max (mean, percentile (v, 0.90)) : mean + 1.5;
+        t.tonalLow[(size_t) b] = spread ? std::min (mean, percentile (v, 0.10)) : mean - 1.0;
+        t.tonalHigh[(size_t) b] = spread ? std::max (mean, percentile (v, 0.90)) : mean + 1.0;
         t.crest[(size_t) b] = csum / (double) set.size();
     }
     double h = 0.0, sb = 0.0, li = 0.0;
@@ -274,8 +274,9 @@ ReferenceLibrary::~ReferenceLibrary()
 
 juce::File ReferenceLibrary::cacheFileFor (const juce::File& audio) const
 {
+    // "|t2": the tonal method of D-056 (older cache files are analysed again)
     const auto key = audio.getFullPathName() + "|" + juce::String (audio.getSize()) + "|"
-                   + juce::String (audio.getLastModificationTime().toMilliseconds());
+                   + juce::String (audio.getLastModificationTime().toMilliseconds()) + "|t2";
     return cache.getChildFile (juce::String::toHexString (key.hashCode64()) + ".json");
 }
 
@@ -289,8 +290,20 @@ void ReferenceLibrary::load (int index, const juce::File& file)
     s.progress = 0.0f;
     s.error.clear();
     s.analysis.reset();
+    if (! loadingState)
+        selectedSlot = index; // D-056: the new song is the active reference (top bar 1-6)
     pool.addJob (new AnalyseJob (*this, index, file), true);
+    recomputeTarget();
     sendChangeMessage();
+}
+
+void ReferenceLibrary::setAnalysed (int index, const juce::File& file, const TrackAnalysis& analysis)
+{
+    if (index < 0 || index >= numSlots)
+        return;
+    slots[(size_t) index].file = file;
+    selectedSlot = index;
+    finished (index, file, analysis, {});
 }
 
 void ReferenceLibrary::finished (int index, const juce::File& file, std::optional<TrackAnalysis> result, juce::String error)
@@ -354,6 +367,7 @@ void ReferenceLibrary::preview (const juce::File& file)
 void ReferenceLibrary::choose (int index)
 {
     selectedSlot = index;
+    recomputeTarget();
     sendChangeMessage();
 }
 
@@ -361,6 +375,7 @@ void ReferenceLibrary::select (int index)
 {
     selectedSlot = index;
     previewFile = juce::File();
+    recomputeTarget();
     if (index < 0 || slots[(size_t) index].state != State::ready)
     {
         monitoring.setReference (nullptr);
@@ -374,13 +389,30 @@ void ReferenceLibrary::select (int index)
     sendChangeMessage();
 }
 
+bool ReferenceLibrary::isInTarget (int index) const
+{
+    if (index < 0 || index >= numSlots)
+        return false;
+    const auto& s = slots[(size_t) index];
+    if (s.state != State::ready || s.metrics() == nullptr)
+        return false;
+    return averageMode || index == selectedSlot; // D-056: Average = every loaded reference
+}
+
 void ReferenceLibrary::recomputeTarget()
 {
     std::vector<const TrackAnalysis*> set;
-    for (const auto& s : slots)
-        if (s.state == State::ready && s.inSet && s.metrics() != nullptr)
-            set.push_back (s.metrics());
+    for (int i = 0; i < numSlots; ++i)
+        if (isInTarget (i))
+            set.push_back (slots[(size_t) i].metrics());
     currentTarget = buildTarget (set);
+}
+
+void ReferenceLibrary::setAverage (bool average)
+{
+    averageMode = average;
+    recomputeTarget();
+    sendChangeMessage();
 }
 
 ReferenceLibrary::Region ReferenceLibrary::region (const juce::File& file) const
@@ -431,7 +463,10 @@ analysis::Targets ReferenceLibrary::checkTargets() const
         t.corridor[(size_t) b] = 0.5 * (currentTarget.tonalHigh[(size_t) b] - currentTarget.tonalLow[(size_t) b]);
     t.harshness = currentTarget.harshness;
     t.referenceCount = currentTarget.count;
-    t.name = "Ref set (" + juce::String (currentTarget.count) + ")";
+    if (averageMode)
+        t.name = "Average (" + juce::String (currentTarget.count) + ")";
+    else if (selectedSlot >= 0)
+        t.name = "Ref " + juce::String (selectedSlot + 1) + ": " + slots[(size_t) selectedSlot].file.getFileNameWithoutExtension();
     return t;
 }
 
@@ -439,6 +474,7 @@ juce::ValueTree ReferenceLibrary::toState() const
 {
     juce::ValueTree v ("References");
     v.setProperty ("selected", selectedSlot, nullptr);
+    v.setProperty ("average", averageMode, nullptr);
     for (int i = 0; i < numSlots; ++i)
     {
         juce::ValueTree s ("Slot");
@@ -463,6 +499,8 @@ void ReferenceLibrary::fromState (const juce::ValueTree& v)
     if (! v.isValid())
         return;
     regions.clear();
+    averageMode = v.getProperty ("average", false);
+    loadingState = true;
     for (const auto& rv : v)
         if (rv.hasType ("Region"))
         {
@@ -492,6 +530,9 @@ void ReferenceLibrary::fromState (const juce::ValueTree& v)
             }
         }
     }
+    loadingState = false;
+    if (const int sel = v.getProperty ("selected", -1); sel >= 0 && sel < numSlots && slots[(size_t) sel].file != juce::File())
+        selectedSlot = sel;
     recomputeTarget();
     sendChangeMessage();
 }

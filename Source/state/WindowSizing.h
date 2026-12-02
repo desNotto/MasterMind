@@ -15,13 +15,16 @@ struct Size
 
 inline constexpr Size minimumSize { 480, 300 };
 inline constexpr Size maximumSize { 16384, 16384 };
-inline constexpr Size size100 { 1280, 800 }; // reference size, 100 percent
-inline constexpr Size size120 { 1536, 960 }; // 120 percent
+inline constexpr Size size100 { 1280, 800 };  // reference size, 100 percent
+inline constexpr Size size125 { 1600, 1000 }; // D-056: 125 percent
+inline constexpr Size size150 { 1920, 1200 }; // D-056: 150 percent
 
+/** D-056: the three sectors of the scale switch in the top bar (was 100 / 120 percent). */
 enum class SizePreset
 {
     percent100,
-    percent120,
+    percent125,
+    percent150,
     custom
 };
 
@@ -29,18 +32,23 @@ constexpr SizePreset presetFor (Size s) noexcept
 {
     if (s == size100)
         return SizePreset::percent100;
-
-    if (s == size120)
-        return SizePreset::percent120;
-
+    if (s == size125)
+        return SizePreset::percent125;
+    if (s == size150)
+        return SizePreset::percent150;
     return SizePreset::custom;
 }
 
-/** Size button: 100 percent goes to 120 percent; 120 percent or any custom
-    size goes to 100 percent (spec sections 8 and 12). */
-constexpr Size sizeAfterButtonClick (Size current) noexcept
+constexpr Size sizeOf (SizePreset p) noexcept
 {
-    return current == size100 ? size120 : size100;
+    switch (p)
+    {
+        case SizePreset::percent125: return size125;
+        case SizePreset::percent150: return size150;
+        case SizePreset::percent100:
+        case SizePreset::custom: break;
+    }
+    return size100;
 }
 
 /** Limits a stored size to the visible work area and the allowed range.
@@ -73,7 +81,8 @@ constexpr const char* presetName (SizePreset p) noexcept
     switch (p)
     {
         case SizePreset::percent100: return "100%";
-        case SizePreset::percent120: return "120%";
+        case SizePreset::percent125: return "125%";
+        case SizePreset::percent150: return "150%";
         case SizePreset::custom: break;
     }
 

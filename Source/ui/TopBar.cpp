@@ -49,7 +49,7 @@ public:
         g.setColour (selected ? juce::Colours::white : (slot.state == reference::ReferenceLibrary::State::empty ? col::text3 : col::text));
         g.setFont (font (13.0f, selected));
         g.drawText (juce::String (index + 1), getLocalBounds(), juce::Justification::centred);
-        if (slot.state == reference::ReferenceLibrary::State::ready && slot.inSet && ! selected)
+        if (owner.ctx.refs.isInTarget (index) && ! selected)
         {
             g.setColour (col::info);
             g.fillEllipse ((float) getWidth() - 6.0f, 3.0f, 3.0f, 3.0f);
@@ -77,8 +77,9 @@ public:
 
 TopBar::TopBar (Context& c) : ctx (c)
 {
-    for (auto* b : { &prev, &next, &presetBox, &save, &saveAsBtn, &bypass, &match, &sizeBtn })
+    for (auto* b : { &prev, &next, &presetBox, &save, &saveAsBtn, &bypass, &match })
         addAndMakeVisible (*b);
+    addAndMakeVisible (sizeSeg);
     for (int i = 0; i < reference::ReferenceLibrary::numSlots; ++i)
     {
         refButtons.push_back (std::make_unique<RefButton> (*this, i));
@@ -92,7 +93,7 @@ TopBar::TopBar (Context& c) : ctx (c)
     setTip (saveAsBtn, "c:pre.saveas");
     setTip (bypass, "c:bypass");
     setTip (match, "c:match");
-    setTip (sizeBtn, "c:size");
+    setTip (sizeSeg, "c:size");
 
     prev.onClick = [this] { juce::String e; ctx.presets.loadNext (-1, e); };
     next.onClick = [this] { juce::String e; ctx.presets.loadNext (1, e); };
@@ -109,7 +110,7 @@ TopBar::TopBar (Context& c) : ctx (c)
     bypass.onClick = [this] { ctx.monitoring.chainBypass = bypass.getToggleState(); };
     match.setToggleState (true, juce::dontSendNotification);
     match.onClick = [this] { ctx.monitoring.matchOn = match.getToggleState(); };
-    sizeBtn.onClick = [this] { if (onSizeButton) onSizeButton(); };
+    sizeSeg.onChange = [this] (int i) { if (onScale) onScale (i); };
 
     ctx.presets.addChangeListener (this);
     ctx.refs.addChangeListener (this);
@@ -248,7 +249,7 @@ void TopBar::resized()
         r.removeFromLeft (6);
         bypass.setBounds (centreY (r.removeFromLeft (64)));
         r.removeFromLeft (6);
-        sizeBtn.setBounds (centreY (r.removeFromRight (64)));
+        sizeSeg.setBounds (centreY (r.removeFromRight (150)));
         r.removeFromRight (6);
         meterArea = r.getWidth() >= 150 ? r.removeFromRight (std::min (r.getWidth(), 158)).withSizeKeepingCentre (std::min (r.getWidth(), 158), h) : juce::Rectangle<int>();
         presetGroup = abGroup = refGroup = {};
@@ -290,7 +291,7 @@ void TopBar::resized()
         }
     }
     r.removeFromLeft (8);
-    sizeBtn.setBounds (centreY (r.removeFromRight (54)));
+    sizeSeg.setBounds (centreY (r.removeFromRight (156)));
     r.removeFromRight (8);
     // meters: all three, or S-T and TP when space is short
     meterArea = r.getWidth() >= 236 ? r.removeFromRight (232) : (r.getWidth() >= 160 ? r.removeFromRight (156) : juce::Rectangle<int>());

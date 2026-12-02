@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MasterMind v25</title>
+<!-- Mockup v25 (2026-12-02): real renders of the plugin from the UI harness (MM_GALLERY), with three
+     references loaded and every module working. Tabs and module cards are clickable. -->
+<style>
+:root { --bg: #0d0f13; --panel: #171a20; --line: #272c35; --text: #e8eaee; --text2: #a4acb9; --text3: #6f7786; --blue: #4ea1ff; --orange: #ff9f43; --sel: #2b4a73; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font-family: "Segoe UI", system-ui, sans-serif; }
+header { padding: 14px 20px 6px; display: flex; flex-wrap: wrap; gap: 10px; align-items: baseline; }
+header h1 { margin: 0; font-size: 18px; font-weight: 600; }
+header span { color: var(--text3); font-size: 13px; }
+nav { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 20px; }
+nav button, .mods button { font: inherit; font-size: 13px; color: var(--text2); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+nav button.on, .mods button.on { background: var(--sel); color: var(--text); border-color: #3c6aa3; }
+.mods { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 20px 8px; }
+main { padding: 4px 20px 30px; display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 18px; align-items: start; }
+.shot { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px; }
+.shot img { display: block; width: 100%; height: auto; border-radius: 6px; cursor: zoom-in; }
+.shot img.zoom { cursor: zoom-out; width: auto; max-width: none; }
+.scroll { overflow: auto; }
+aside { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; font-size: 13.5px; line-height: 1.5; }
+aside h2 { margin: 0 0 8px; font-size: 15px; font-weight: 600; }
+aside ul { margin: 0; padding-left: 18px; }
+aside li { margin: 4px 0; }
+aside .size { color: var(--text3); font-size: 12px; margin-top: 10px; }
+@media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header><h1>MasterMind — макет v25</h1><span>настоящие снимки интерфейса · 3 референса загружены · все модули включены · клик по картинке — 100% размер</span></header>
+<nav id="tabs"></nav>
+<div class="mods" id="mods"></div>
+<main>
+  <div class="shot scroll"><img id="img" alt=""></div>
+  <aside id="note"></aside>
+</main>
+<script>
+const MODULES = [
+  ['in', 'Input', ['Кнопка HPF включает и фильтр Subsonic, и DC block (подсказка исправлена).', 'В подсказках каждой ручки раздел «Где работает».']],
+  ['eq', 'Pultec EQ', ['Секция Output: Low cut и High cut, 12 dB/oct, после эквалайзера.', 'График Response теперь сразу обновляется при повороте Low cut и High cut (баг исправлен).']],
+  ['mb', 'Multiband', ['Ручки Link больше нет: каналы всегда связаны.', 'Кнопки MS больше нет. На её месте Auto R — включает и выключает Auto release полосы.', 'Кнопка B выключает только сжатие: полоса звучит, Trim работает.', 'Crossover по умолчанию Linear phase (+43 ms задержки), подсказка при наведении.']],
+  ['le', 'Low-End', ['Секции включаются кликом по цветному кружку, Solo — у синей линии Mono.', 'Шесть одинаковых секций, Decay саба в нотах по темпу.']],
+  ['bc', 'Bus Comp', ['Подсказки Auto makeup, Auto release, Knee, кривой и истории — по-русски.']],
+  ['sat', 'Saturation', ['Подсказка каждой ручки называет полосу и её частоты (например, Bass 60–150 Hz) и даёт совет для этой полосы.']],
+  ['st', 'Stereo', ['Подсказки: Stereo не трогает низ ниже частоты Mono; Guard работает в полосах Mid и High.']],
+  ['cl', 'Inflator', ['Без изменений вида. В подсказках — «Где работает» и состояние Band split.']],
+  ['li', 'Limiter', ['Шаги по порядку: 1 Ceiling → 2 Drive → 3 Release → 4 Bands → 5 Loudness stages → 6 Last Stand.', 'Следующий шаг подсвечен.', 'Пока Drive и все ступени на нуле, лимитер не меняет звук (в заголовке «idle: raise Drive»).']],
+];
+const VIEWS = [
+  ['Master', null, null],
+  ['Eyes', 'eyes.png', ['Кнопок «Target: Ref set» и «Target: −14 LUFS» больше нет.', 'Tonal balance сравнивает с активным референсом (здесь Ref 2), его имя в заголовке.', 'Без референса — никаких цифр и светофоров, только подсказка «Выберите референс».', 'Цвет светофора учитывает коридор референсов.']],
+  ['Eyes · Average', 'eyes-average.png', ['Режим Average: цель — среднее трёх референсов, коридор — их разброс.']],
+  ['Low-End', 'low-end.png', ['Вкладка без изменений.']],
+  ['Stereo', 'stereo.png', ['Вкладка без изменений.']],
+  ['Spectrogram', 'spectrogram.png', ['Подсказки Window и Freeze — по-русски.']],
+  ['Album', 'album.png', ['Паспорта, сохранённые до этой версии, не участвуют в сравнении Tonal balance (другой метод измерения).']],
+  ['References', 'references.png', ['Справа шестиугольник: стороны — Sub, Bass, Low-mid, Mid, Presence, Air.', 'Контур каждого референса своим цветом, активный — толстой линией.', 'Кнопки 1–6 выбирают активный референс для Master и Eyes.', 'Песня, поставленная в слот, сразу становится активной и загорается вверху рядом с Match Volume.']],
+  ['References · Average', 'references-average.png', ['Кнопка «Average of all references»: на шестиугольнике один усреднённый контур, Tonal balance сравнивает с ним.']],
+  ['Масштаб 125%', 'scale125-master-le.png', ['Переключатель масштаба вверху справа: 100% | 125% | 150%. Здесь 125% (1600×1000).']],
+  ['Масштаб 150%', 'scale150-master-li.png', ['150% (1920×1200). Если экран меньше, окно занимает весь экран.']],
+  ['Компактное окно', 'compact-master-le.png', ['Маленькое окно (640×400): редактор модуля прокручивается.']],
+];
+let tab = 0, mod = 8;
+const $ = id => document.getElementById(id);
+function render() {
+  $('tabs').innerHTML = VIEWS.map((v, i) => `<button class="${i === tab ? 'on' : ''}" data-tab="${i}">${v[0]}</button>`).join('');
+  $('mods').style.display = tab === 0 ? 'flex' : 'none';
+  $('mods').innerHTML = MODULES.map((m, i) => `<button class="${i === mod ? 'on' : ''}" data-mod="${i}">${m[1]}</button>`).join('');
+  let src, title, notes;
+  if (tab === 0) { src = `master-${MODULES[mod][0]}.png`; title = `Master · ${MODULES[mod][1]}`; notes = MODULES[mod][2]; }
+  else { src = VIEWS[tab][1]; title = VIEWS[tab][0]; notes = VIEWS[tab][2]; }
+  $('img').src = src;
+  $('img').classList.remove('zoom');
+  $('note').innerHTML = `<h2>${title}</h2><ul>${notes.map(n => `<li>${n}</li>`).join('')}</ul>
+    <div class="size">Общее для всех вкладок: Tonal balance измеряет полосы относительно громкости трека, низ — с разрешением 0.37 Hz. Ноты у границ полос (B1 = 61.7 Hz) попадают в свою полосу.</div>`;
+}
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-tab]'); if (t) { tab = +t.dataset.tab; render(); return; }
+  const m = e.target.closest('[data-mod]'); if (m) { mod = +m.dataset.mod; render(); return; }
+  if (e.target.id === 'img') e.target.classList.toggle('zoom');
+});
+render();
+</script>
+</body>
+</html>

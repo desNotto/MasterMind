@@ -229,6 +229,13 @@ void Multiband::compressBands (int len) noexcept
         float* x1 = bandBuf.getWritePointer (numBands + b);
         if (s.bypass)
         {
+            // D-056: B switches off only the compression; the band keeps its Trim level
+            for (int i = 0; i < len; ++i)
+            {
+                const double tr = d.trim.next();
+                x0[i] = (float) (x0[i] * tr);
+                x1[i] = (float) (x1[i] * tr);
+            }
             grMeters[(size_t) b].set (0.0f);
             levelMeters[(size_t) b].set (-100.0f);
             continue;

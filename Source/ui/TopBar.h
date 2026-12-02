@@ -21,8 +21,10 @@ public:
     bool isInterestedInFileDrag (const juce::StringArray& files) override;
     void filesDropped (const juce::StringArray& files, int x, int y) override;
 
-    std::function<void()> onSizeButton;
-    void setSizeLabel (const juce::String& s) { sizeBtn.setButtonText (s); }
+    /** D-056: the scale switch, 0 = 100 %, 1 = 125 %, 2 = 150 %. */
+    std::function<void (int)> onScale;
+    /** The sector to light: 0..2, or -1 for a custom window size. */
+    void setScaleSector (int i) { sizeSeg.setSelected (i, false); }
 
 private:
     class RefButton;
@@ -37,7 +39,7 @@ private:
     Btn presetBox { "Init" }, save { "Save" }, saveAsBtn { "Save As" };
     Btn bypass { "Bypass", true }, match { "Match Volume", true };
     std::vector<std::unique_ptr<RefButton>> refButtons;
-    Btn sizeBtn { "100%" };
+    Segmented sizeSeg { juce::StringArray { "100%", "125%", "150%" } };
     juce::Rectangle<int> logoArea, presetGroup, abGroup, refGroup, meterArea;
     std::unique_ptr<juce::FileChooser> chooser;
 };

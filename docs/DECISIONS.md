@@ -481,3 +481,37 @@ No mockup (the user waived it).
 - **Sub Synth decay in note values** (`lem_sub_decay_sync`: Free, 1/1, 1/2, 1/4, 1/8, 1/16, appended): with a note value the decay time constant is the note length at the project tempo / 3, so the sub is about 26 dB down at the end of the note. The tempo comes from the host play head (120 BPM when the host gives none); the Decay knob then prints the note value.
 - **Pultec low cut and high cut** (`pq_lowcut` Off/11-300 Hz, `pq_highcut` 3-22 kHz/Off, appended): 12 dB/oct Butterworth filters after the Pultec model and its Output gain, at the host rate. The lowest (highest) position is Off (`Spec::offEnd`, printed "Off"); switching on or off fades over 20 ms, frequency changes glide over 50 ms. The Response graph includes them. The low-end trick note under Output moved into the Atten tooltip only.
 - Default output stays bit-identical (golden and binary null tests).
+
+## D-055 Tooltip audit: every control says where it works; English tooltips replaced (2026-12-02)
+
+No mockup (texts only).
+
+- **Where it works**: knob and control tooltips get a section "Где работает" with the module, the section and the frequency band, filled with the current values (`scope.*` templates in UITIPS; placeholders such as `{lo}`, `{mono}`, `{split}`, `{range}`). Multiband controls name their band and its crossover range; every Saturation control names its band (fixed edges 60, 150, 500, 2000, 6000 Hz) and gets band advice (`sat.band.1` to `sat.band.6`).
+- **Low-End knob titles** name the section ("Sub Synth · Amount", "Harmonics · Amount", "Tighten · Amount", "Mono · Freq", ...), because several knobs share a label.
+- **Corrected texts** (checked against the DSP and measured, see the hidden `[.audit]` tests in `tests/PerfTests.cpp`):
+  - Multiband has four bands (was "five"), Saturation six (was "three"); the Saturation graph has no crossover handles (the edges are fixed).
+  - Stereo does not make the low end mono; it leaves the band below the Low-End Mono frequency unchanged. M/S balance works on all frequencies; the guard works on Mid and High.
+  - The DC blocker of the Input works only with the HPF button (the old English tooltip said "always on").
+  - Pultec: the low boost is broad (at 4 about +3 dB up to 300 Hz, +1.4 dB at 1 kHz); Boost plus Atten at one frequency lowers the region around 1 kHz, not 200-300 Hz (Boost 6, Atten 4 at 60 Hz: +6.6 dB at 60 Hz, -1.6 dB at 1 kHz); High Atten 20 kHz at 2-3 lowers 10-20 kHz by 0.5-2.3 dB.
+  - Bus Comp threshold range -40 to 0 dB; Sub Synth level at 100 % (+3 dB over the kick band, +1.5 dB over the bass band, never above -4.4 dBFS); Decay is a time constant (about -9 dB after Decay); Bass Lift gives half the lift at Freq; Harmonics tone is a 300 Hz shelf of up to 6 dB; Tighten numbers (2 dB threshold, 12 dB maximum, attack 20-4 ms, release 150-40 ms).
+- **English free-text tooltips** ("t:...") on 30 controls and displays are replaced by approved Russian texts (`c:` keys): Multiband band buttons and crossovers, Bus Comp Auto buttons, Knee, curve, meter and history, Limiter Auto release, Stereo guard, Input HPF, Auto match Stop, the low-end channel, the band listen, the spectrogram, the album and the reference player buttons.
+- Long sentences (over 20 words) split (ASD-STE100); lists stay as lists.
+
+## D-056 Precise tonal balance, one reference or the average, the hexagon, Limiter steps, scale 100/125/150 %, Multiband and Pultec fixes (2026-12-02)
+
+No mockup before the code (the user asked for the code first and a detailed mockup after it: `docs/mockups/m1-main-window-v25-2026-12-02/`, real renders from the UI harness, `MM_GALLERY=<folder> MasterMindUiTest`).
+
+- **Tonal balance measurement** (`analysis/TonalBands`), after the audit of D-055 (hidden `[.audit]` tests):
+  - A band is its mean-square power ((L^2 + R^2) / 2) in dB relative to the ungated K-weighted mean-square power of the same audio (the basis of LUFS), not a share of the total energy. A louder sub now moves the other bands only through the loudness: +0.4 dB instead of -1.5 dB in the audit.
+  - 20-250 Hz from the decimated low stream (about 1.5 kHz) with a 4096-point Hann FFT (0.37 Hz bins); 250 Hz-16 kHz from its own Hann FFT of 5.4-5.9 Hz bins at every sample rate, independent of the spectrum display FFT. Hann, 50 % overlap; frames count only when the ring is full. A sine 2 Hz from an edge (58, 61.7, 146.8 Hz) counts 99.8-100 % in its own band (before: 52-79 %). The display FFT size no longer changes the readings; 44.1 / 96 kHz read within 0.1 dB of 48 kHz.
+  - The spectra of the references and the live delta are relative to the same K-weighted level.
+  - Reference caches get the key suffix `|t2` (old cache files are analysed again). `TrackAnalysis.tonalMethod` (2); album passports stored before have method 1 and stay out of the tonal comparisons.
+  - Analysis of a 5-minute file: 4.2 s locally (limit 5 s).
+- **Target**: the selected reference (buttons 1-6 in the top bar or under the hexagon), or Average of every loaded reference. Without a reference there is no target: the tonal balance shows no numbers and no lights. A song put into a slot becomes the selected reference. Corridor: +/-1 dB for one reference or two, 10th-90th percentile with three or more; the green zone is max(threshold, corridor), the yellow zone 1.5 dB wider. "In set" is no longer used (the button is gone).
+- **Eyes**: the target buttons of the tonal balance and the loudness are removed; the header names the target.
+- **References**: the slot panel is replaced by a hexagon (Sub, Bass, Low-mid, Mid, Presence, Air) with the polygon of every analysed reference (the radius is the band against a neutral -4.5 dB/oct slope, +/-8 dB), the buttons 1-6 and "Average of all references", and the list of the slots. The polygons come from the analysis of the whole song (or its region), available as soon as the song is analysed, not from the playback; the playing reference is drawn thicker.
+- **Pultec**: the Response graph redraws when Low cut or High cut changes.
+- **Multiband**: no Link knob and no MS button (every band is stereo and fully linked; `mb_bX_link` and `mb_bX_mode` stay in the state and are ignored); the MS place takes "Auto R" (`mb_bX_rel_auto`), so Auto release can be switched on again after the Release knob was moved. B (bypass) passes the band without compression but keeps its Trim (test). Default crossover type: Linear phase (adds 2048 samples, about 43 ms at 48 kHz, to the plugin latency); Auto match no longer sets it.
+- **Limiter**: idle while Drive is 0 dB and every loudness stage is 0 (Clip, Leveler, Soften, Density, Out Clip, Transients, Last Stand): the chain takes the bypass path (same latency), so switching the Limiter on never changes the sound (audit: identical output at 0 dBFS peaks). The editor shows six numbered steps in the order of work (1 Ceiling, 2 Drive, 3 Release, 4 Bands, 5 Loudness stages, 6 Last Stand); the next step is outlined; the header shows "idle: raise Drive".
+- **Scale**: the size button becomes one switch with three sectors, 100 % (1280 x 800), 125 % (1600 x 1000) and 150 % (1920 x 1200), clamped to the screen (spec section 8 named 100 and 120 %).
+- **Tooltips**: new `hex.*`, `mb.relauto`, `li.steps`; `size`, `mb.xotype`, `mb.bypass`, `li.drive`, `scope.li` rewritten.

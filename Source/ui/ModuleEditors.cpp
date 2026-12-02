@@ -563,7 +563,7 @@ public:
     {
         for (int i = 0; i <= 160; ++i)
             freqs.push_back (20.0 * std::pow (1000.0, i / 160.0));
-        setTip (*this, "t:Response\nHow the Pultec changes a flat signal: the yellow curve is the whole EQ, the dashed lines are its parts (low boost, low atten, high boost, high atten). The spectrum above shows the real signal.");
+        setTip (*this, "c:pq.response");
     }
 
     /** Re-measures when the settings changed; returns true when the curves are new. */
@@ -680,7 +680,8 @@ public:
     static juce::String key (const dsp::PultecEq::Settings& s)
     {
         return juce::String (s.loFreq) + "," + juce::String (s.loBoost) + "," + juce::String (s.loAtten) + "," + juce::String (s.hiFreq) + "," + juce::String (s.hiBoost) + ","
-               + juce::String (s.bandwidth) + "," + juce::String (s.hiAttenFreq) + "," + juce::String (s.hiAtten) + "," + juce::String (s.outputDb);
+               + juce::String (s.bandwidth) + "," + juce::String (s.hiAttenFreq) + "," + juce::String (s.hiAtten) + "," + juce::String (s.outputDb) + ","
+               + juce::String (s.lowCutHz) + "," + juce::String (s.highCutHz); // D-056: the cuts redraw the curve too
     }
 
     Context& ctx;
@@ -873,7 +874,7 @@ public:
 class XoBar final : public juce::Component
 {
 public:
-    explicit XoBar (Context& c) : ctx (c) { setTip (*this, "t:Crossovers\nDrag a yellow handle to move a crossover frequency."); }
+    explicit XoBar (Context& c) : ctx (c) { setTip (*this, "c:mb.xo"); }
     float xOf (float f) const { return (float) (std::log (f / 20.0) / std::log (1000.0)) * getWidth(); }
     float fOf (float x) const { return (float) (20.0 * std::pow (1000.0, juce::jlimit (0.0, 1.0, (double) x / getWidth()))); }
 
@@ -968,23 +969,24 @@ public:
     BandColumn (Context& c, int bandIndex, std::function<Knob& (juce::Component&, const juce::String&, const juce::String&, const juce::String&, juce::Colour, bool)> mk)
         : ctx (c), band (bandIndex)
     {
-        for (auto [b, field, tip] : { std::tuple { &solo, "solo", "t:Solo\nYou hear only this band. The analysis still hears the whole mix." },
-                                      { &bypass, "bypass", "t:Bypass\nThe band passes without compression." },
-                                      { &ms, "mode", "t:Mid/Side\nOn: the band compresses mid and side separately. Off: stereo." },
-                                      { &autoGain, "auto_gain", "t:Auto gain\nGives the band back its average gain reduction, so it keeps its level after compression. Makeup adds or removes level on top." } })
+        for (auto [b, field, tip] : { std::tuple { &solo, "solo", "c:mb.solo" },
+                                      { &bypass, "bypass", "c:mb.bypass" },
+                                      { &relAuto, "rel_auto", "c:mb.relauto" },
+                                      { &autoGain, "auto_gain", "c:mb.autogain" } })
         {
             b->attach (ctx.apvts, params::mb (band, field));
             setTip (*b, tip);
+            b->getProperties().set ("band", band - 1); // D-055: the tooltip names the band and its range
             addAndMakeVisible (*b);
         }
         static const std::tuple<const char*, const char*, bool> fields[] = { { "thr", "Thresh", false }, { "ratio", "Ratio", false }, { "makeup", "Makeup", true },
                                                                               { "att", "Attack", false }, { "rel", "Release", false }, { "knee", "Knee", false },
-                                                                              { "mix", "Mix", false }, { "link", "Link", false }, { "trim", "Trim", true } };
+                                                                              { "mix", "Mix", false }, { "trim", "Trim", true } }; // D-056: no Link
         for (const auto& [field, label, bi] : fields)
             ks.push_back (&mk (*this, params::mb (band, field), label, "mb." + juce::String (label).toLowerCase(), col::orange, bi));
         // whole-number steps (mockup v12); Ratio moves in 0.1 steps inside the band range (D-048)
-        static const float stepOf[] = { 1.0f, 0.1f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f };
-        for (int i = 0; i < 9; ++i)
+        static const float stepOf[] = { 1.0f, 0.1f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f };
+        for (int i = 0; i < numKnobs; ++i)
         {
             auto* k = ks[(size_t) i];
             k->getProperties().set ("band", band - 1);
@@ -998,8 +1000,7 @@ public:
         ks[3]->formatter = whole (" ms");
         ks[5]->formatter = whole (" dB");
         ks[6]->formatter = whole ("%");
-        ks[7]->formatter = whole ("%");
-        ks[8]->formatter = signedWhole;
+        ks[7]->formatter = signedWhole;
         ks[0]->meterLevel = [this]
         {
             if (ctx.param ("mb_on") < 0.5f || ctx.param (params::mb (band, "bypass")) >= 0.5f)
@@ -1067,7 +1068,7 @@ public:
         {
             auto r = getLocalBounds();
             auto top = r.removeFromTop (20);
-            ms.setBounds (top.removeFromRight (34));
+            relAuto.setBounds (top.removeFromRight (52));
             top.removeFromRight (4);
             autoGain.setBounds (top.removeFromRight (22));
             top.removeFromRight (4);
@@ -1077,14 +1078,14 @@ public:
             top.removeFromRight (10);
             grArea = top;
             r.removeFromTop (8);
-            const int w = std::min (64, r.getWidth() / 9);
-            for (int i = 0; i < 9; ++i)
+            const int w = std::min (64, r.getWidth() / numKnobs);
+            for (int i = 0; i < numKnobs; ++i)
                 ks[(size_t) i]->setBounds (r.getX() + i * w, r.getY(), w, knobH);
             return;
         }
         auto r = getLocalBounds().reduced (6, 4);
         auto top = r.removeFromTop (20);
-        ms.setBounds (top.removeFromRight (34));
+        relAuto.setBounds (top.removeFromRight (52));
         top.removeFromRight (3);
         autoGain.setBounds (top.removeFromRight (20));
         top.removeFromRight (3);
@@ -1096,7 +1097,7 @@ public:
         grArea = r.removeFromTop (12);
         r.removeFromTop (3);
         const int cw = r.getWidth() / 3;
-        for (int i = 0; i < 9; ++i)
+        for (int i = 0; i < numKnobs; ++i)
             ks[(size_t) i]->setBounds (r.getX() + (i % 3) * cw, r.getY() + (i / 3) * knobH, cw, knobH);
     }
 
@@ -1109,7 +1110,8 @@ public:
     Context& ctx;
     int band;
     bool oneRow = false;
-    Btn solo { "S", true }, bypass { "B", true }, ms { "MS", true }, autoGain { "A", true };
+    static constexpr int numKnobs = 8;
+    Btn solo { "S", true }, bypass { "B", true }, relAuto { "Auto R", true }, autoGain { "A", true };
     std::vector<Knob*> ks;
     juce::Rectangle<int> headArea, grArea;
 };
@@ -1124,10 +1126,10 @@ public:
             for (int b = 1; b <= params::mbBands; ++b)
                 ctx.setParam (params::mb (b, "solo"), 0.0f);
         };
-        setTip (soloOff, "t:Solo off\nSwitches off the solo of every band.");
+        setTip (soloOff, "c:mb.solooff");
         addRight (soloOff, 72);
         xoType.attach (ctx.apvts, "mb_xover_type");
-        setTip (xoType, "t:Crossover type\nLinkwitz-Riley: no latency. Linear phase: no phase shift, adds latency.");
+        setTip (xoType, "c:mb.xotype");
         addRight (xoType, 132);
         addChildComponent (bandSel);
         bandSel.onChange = [this] (int i)
@@ -1136,7 +1138,7 @@ public:
             compactChanged();
             resized();
         };
-        setTip (bandSel, "t:Band\nSelects the band whose controls are shown.");
+        setTip (bandSel, "c:mb.bandsel");
         addAndMakeVisible (xo);
         const auto mk = [this] (juce::Component& parent, const juce::String& id, const juce::String& label, const juce::String& tip, juce::Colour colour, bool bi) -> Knob&
         { return makeKnob (parent, id, label, tip, colour, bi); };
@@ -1438,6 +1440,9 @@ public:
         out = &mk (*this, params::sat (b, "out"), "Out", "sat.out", colour, true);
         for (auto* k : { asym, mix, out })
             k->setDialSize (22.0f);
+        for (auto* comp : { (juce::Component*) drive, (juce::Component*) asym, (juce::Component*) mix, (juce::Component*) out, (juce::Component*) &type,
+                            (juce::Component*) &solo, (juce::Component*) &mute })
+            comp->getProperties().set ("satBand", b - 1); // D-055
         for (auto [btn, field, tip] : { std::tuple { &solo, "solo", "c:sat.solo" }, { &mute, "mute", "c:sat.mute" } })
         {
             btn->attach (ctx.apvts, params::sat (b, field));
@@ -3277,6 +3282,13 @@ public:
         gr.setInterceptsMouseClicks (false, false);
         gr.draw = [this] (juce::Graphics& g, juce::Rectangle<int> r)
         {
+            if (ctx.proc.getChain().isLimiterIdle() && moduleOn())
+            {
+                g.setColour (col::text3);
+                g.setFont (font (12.5f));
+                g.drawText (tr ("idle: raise Drive"), r, juce::Justification::centredRight);
+                return;
+            }
             const auto v = fmtMinus (ctx.proc.getChain().getLimiter().gainReductionDb()) + " dB";
             const int vw = juce::roundToInt (juce::GlyphArrangement::getStringWidth (font (12.5f, true), v)) + 4;
             g.setColour (col::orange);
@@ -3287,120 +3299,210 @@ public:
             g.drawText ("GR", r, juce::Justification::centredRight);
         };
         readout = &gr;
-        addRight (gr, 90);
+        addRight (gr, 130);
         relAuto.attach (ctx.apvts, "lim_rel_auto");
-        setTip (relAuto, "t:Auto release\nThe limiter sets the release time from the music.");
-        addRight (relAuto, 98);
+        setTip (relAuto, "c:li.relauto");
+        addAndMakeVisible (relAuto);
         bandsBox.attach (ctx.apvts, "lim_bands");
         setTip (bandsBox, "c:li.bands");
-        addRight (bandsBox, 92);
-        auto& bandsLabel = own (std::make_unique<Painter>());
-        bandsLabel.setInterceptsMouseClicks (false, false);
-        bandsLabel.draw = [] (juce::Graphics& g, juce::Rectangle<int> r)
-        {
-            g.setColour (col::text3);
-            g.setFont (font (12.5f));
-            g.drawText ("Bands", r, juce::Justification::centredRight);
-        };
-        addRight (bandsLabel, 44);
+        addAndMakeVisible (bandsBox);
         for (auto* comp : { (juce::Component*) &time, (juce::Component*) &bandView, (juce::Component*) &modes })
             addAndMakeVisible (*comp);
+        // D-056: the controls in the order of work, six numbered steps
         auto& rel = makeKnob (*this, "lim_rel", "Release", "li.rel", clMag);
         rel.textOverride = [this, &rel] { return ctx.param ("lim_rel_auto") >= 0.5f ? juce::String ("Auto") : rel.valueText(); };
         rel.onUserChange = [this] { ctx.setParam ("lim_rel_auto", 0.0f); };
-        // D-050: Last Stand (the former Output Gain) sits before the Ceiling, which limits it
-        row = { &makeKnob (*this, "lim_drive", "Drive", "li.drive", clMag), &makeKnob (*this, "out_gain", "Last Stand", "li.last", clMag, true),
-                &makeKnob (*this, "lim_ceiling", "Ceiling", "li.ceil", clMag), &rel,
-                &makeKnob (*this, "lim_lookahead", "Lookahead", "li.la", clMag), &makeKnob (*this, "lim_link", "Link", "li.link", clMag) };
-        // the loudness stages (D-042): spectral clipper, slow first stage, density
-        for (auto [id, label, tip] : { std::tuple { "lim_clip", "Clip", "li.clip" }, { "lim_out_clip", "Out Clip", "li.oclip" }, { "lim_leveler", "Leveler", "li.lev" },
-                                       { "lim_density", "Density", "li.dens" } })
+        steps[0].knobs = { &makeKnob (*this, "lim_ceiling", "Ceiling", "li.ceil", clMag), &makeKnob (*this, "lim_lookahead", "Lookahead", "li.la", clMag) };
+        steps[1].knobs = { &makeKnob (*this, "lim_drive", "Drive", "li.drive", clMag) };
+        steps[2].knobs = { &rel, &makeKnob (*this, "lim_link", "Link", "li.link", clMag) };
+        for (auto [id, label, tip] : { std::tuple { "lim_adapt_gain", "Adaptive Gain", "li.again" }, { "lim_adapt_speed", "Adaptive Speed", "li.aspeed" },
+                                       { "lim_adapt_trans", "Adaptive Trans", "li.atrans" }, { "lim_soften", "Soften", "li.soft" }, { "lim_transient", "Transients", "li.trans" } })
+        {
+            auto& k = makeKnob (*this, id, label, tip, clMag);
+            if (juce::String (id) != "lim_transient")
+                k.textOverride = [this, &k] { return ctx.param ("lim_bands") < 0.5f ? juce::String ("off") : k.valueText(); };
+            if (juce::String (id) == "lim_adapt_speed" || juce::String (id) == "lim_adapt_trans" || juce::String (id) == "lim_soften")
+                k.valueStep = 1.0f;
+            steps[3].knobs.push_back (&k);
+        }
+        for (auto [id, label, tip] : { std::tuple { "lim_clip", "Clip", "li.clip" }, { "lim_leveler", "Leveler", "li.lev" }, { "lim_density", "Density", "li.dens" },
+                                       { "lim_out_clip", "Out Clip", "li.oclip" } })
         {
             auto& k = makeKnob (*this, id, label, tip, clMag);
             if (juce::String (id) == "lim_leveler" || juce::String (id) == "lim_density")
                 k.valueStep = 1.0f;
             if (juce::String (id) == "lim_out_clip")
-                k.textOverride = [this, &k]
-                {
-                    return ctx.param ("lim_bands") < 0.5f ? juce::String ("off") : k.valueText();
-                };
-            loudRow.push_back (&k);
+                k.textOverride = [this, &k] { return ctx.param ("lim_bands") < 0.5f ? juce::String ("off") : k.valueText(); };
+            steps[4].knobs.push_back (&k);
         }
-        // the band knobs (D-037, Soften D-042); in Classic they show "off"
-        for (auto [id, label, tip] : { std::tuple { "lim_adapt_gain", "Adaptive Gain", "li.again" }, { "lim_adapt_speed", "Adaptive Speed", "li.aspeed" },
-                                       { "lim_transient", "Transients", "li.trans" }, { "lim_soften", "Soften", "li.soft" }, { "lim_adapt_trans", "Adaptive Trans", "li.atrans" } })
+        steps[5].knobs = { &makeKnob (*this, "out_gain", "Last Stand", "li.last", clMag, true) };
+        static const char* titles[] = { "CEILING", "DRIVE", "RELEASE", "BANDS", "LOUDNESS STAGES", "LAST STAND" };
+        static const char* hints[] = { "the peak limit", "how loud", "how it recovers", "each band on its own", "optional, more density", "the final level" };
+        for (int i = 0; i < numSteps; ++i)
         {
-            auto& k = makeKnob (*this, id, label, tip, clMag);
-            if (juce::String (id) != "lim_transient")
-                k.textOverride = [this, &k]
-                {
-                    return ctx.param ("lim_bands") < 0.5f ? juce::String ("off") : k.valueText();
-                };
-            if (juce::String (id) == "lim_adapt_speed" || juce::String (id) == "lim_adapt_trans" || juce::String (id) == "lim_soften")
-                k.valueStep = 1.0f;
-            spectralRow.push_back (&k);
+            steps[(size_t) i].title = titles[i];
+            steps[(size_t) i].hint = hints[i];
         }
     }
-    // two knob rows (D-042): core and loudness stages, then the band knobs
-    int naturalHeight (int) const override { return compact ? headH + 8 + 120 + 8 + 2 * knobH + 14 : headH + 8 + 176 + 8 + 2 * knobH + 14; }
+
+    static constexpr int numSteps = 6, cardH = 96, graphH = 120;
+    struct Step
+    {
+        std::vector<Knob*> knobs;
+        const char* title = "";
+        const char* hint = "";
+        juce::Rectangle<int> box;
+    };
+    std::array<Step, numSteps> steps;
+
+    /** The step the user should do next: 1 (Ceiling at 0 dBTP), else 2 while the limiter is idle; -1 = none. */
+    int nextStep() const
+    {
+        if (ctx.param ("lim_ceiling") > -0.05f)
+            return 0;
+        if (ctx.proc.getChain().isLimiterIdle())
+            return 1;
+        return -1;
+    }
+
+    int naturalHeight (int) const override { return compact ? headH + 16 + 3 * cardH + 2 * 8 : headH + 16 + graphH + 8 + 2 * cardH + 8; }
     void update() override
     {
         ModuleEditor::update();
         time.push();
         bandView.refresh();
         const bool classic = ctx.param ("lim_bands") < 0.5f;
-        for (size_t i = 0; i < spectralRow.size(); ++i)
-            if (i != 2)
-                spectralRow[i]->setAlpha (classic ? 0.45f : 1.0f);
-        if (loudRow.size() > 1)
-            loudRow[1]->setAlpha (classic ? 0.45f : 1.0f); // Out Clip works with the bands only
+        for (size_t i = 0; i < steps[3].knobs.size(); ++i)
+            if (i != 4)
+                steps[3].knobs[i]->setAlpha (classic ? 0.45f : 1.0f); // the band knobs (not Transients) need the bands
+        steps[4].knobs[3]->setAlpha (classic ? 0.45f : 1.0f);          // Out Clip works with the bands only
         const auto& o = ctx.out();
         modes.footer = "max " + fmtMinus (-time.maxGr()) + juce::String (juce::CharPointer_UTF8 (" \xc2\xb7 ")) + "TP " + fmtLufs (o.truePeak)
                      + juce::String (juce::CharPointer_UTF8 (" \xc2\xb7 ")) + "overs " + juce::String ((juce::int64) o.truePeakOvers);
         modes.repaint();
         readout->repaint();
+        if (const int n = nextStep(); n != shownNext)
+        {
+            shownNext = n;
+            repaint();
+        }
     }
     void layoutBody (juce::Rectangle<int> r) override
     {
-        auto top = r.removeFromTop (compact ? 120 : 176);
         bandView.setVisible (! compact);
         modes.setVisible (! compact);
+        time.setVisible (! compact);
         if (! compact)
         {
+            auto top = r.removeFromTop (graphH);
             modes.setBounds (top.removeFromRight (206));
             top.removeFromRight (10);
             bandView.setBounds (top.removeFromRight (300));
             top.removeFromRight (10);
+            time.setBounds (top);
+            r.removeFromTop (8);
         }
-        time.setBounds (top);
-        r.removeFromTop (8);
-        auto kr = r.removeFromTop (knobH);
-        const int w = layoutKnobRow (kr, row);
-        separatorX = kr.getX() + w + 12;
-        layoutKnobRow (kr.withTrimmedLeft (w + 25), loudRow);
-        r.removeFromTop (6);
-        layoutKnobRow (r.removeFromTop (knobH), spectralRow);
+        // rows of cards in the order of work: 1-3, then 4-6 (three rows of two when compact)
+        const std::vector<std::vector<int>> rows = compact ? std::vector<std::vector<int>> { { 0, 1 }, { 2, 5 }, { 3, 4 } }
+                                                           : std::vector<std::vector<int>> { { 0, 1, 2 }, { 3, 4, 5 } };
+        for (const auto& row : rows)
+        {
+            auto rr = r.removeFromTop (cardH);
+            r.removeFromTop (8);
+            int need = 0;
+            for (int s : row)
+                need += cardWidth (s);
+            const int spare = std::max (0, rr.getWidth() - need - 8 * ((int) row.size() - 1));
+            for (size_t i = 0; i < row.size(); ++i)
+            {
+                const int s = row[i];
+                const int w = i + 1 == row.size() ? rr.getWidth() : cardWidth (s) + spare * cardWidth (s) / std::max (1, need);
+                placeStep (s, rr.removeFromLeft (w));
+                rr.removeFromLeft (8);
+            }
+        }
+    }
+    int cardWidth (int s) const
+    {
+        int w = 20;
+        for (auto* k : steps[(size_t) s].knobs)
+            w += (int) k->getProperties().getWithDefault ("w", 56) + 6;
+        if (s == 1)
+            w += 96; // the gain reduction readout
+        if (s == 2)
+            w += 104; // Auto release
+        if (s == 3)
+            w += 0;
+        return std::max (w, 150);
+    }
+    void placeStep (int s, juce::Rectangle<int> b)
+    {
+        auto& st = steps[(size_t) s];
+        st.box = b;
+        auto body = b.withTrimmedTop (30).reduced (10, 0);
+        if (s == 3)
+        {
+            bandsBox.setBounds (b.withHeight (26).reduced (8, 3).removeFromRight (92));
+        }
+        if (s == 2)
+            relAuto.setBounds (b.withHeight (26).reduced (8, 3).removeFromRight (98));
+        const int used = layoutKnobRow (body, st.knobs, 6);
+        if (s == 1)
+            grBox = body.withTrimmedLeft (used + 14).withWidth (90).withHeight (60);
     }
     void paint (juce::Graphics& g) override
     {
         ModuleEditor::paint (g);
-        if (separatorX > 0 && ! row.empty())
+        const int next = nextStep();
+        const bool idle = ctx.proc.getChain().isLimiterIdle();
+        for (int s = 0; s < numSteps; ++s)
         {
-            g.setColour (col::line);
-            g.drawVerticalLine (separatorX, (float) row.front()->getY() + 4.0f, (float) row.front()->getBottom() - 4.0f);
-            if (! spectralRow.empty())
-                g.drawHorizontalLine (spectralRow.front()->getY() - 3, (float) row.front()->getX(), (float) separatorX + 200.0f);
+            const auto& st = steps[(size_t) s];
+            if (st.box.isEmpty())
+                continue;
+            drawSectionBox (g, st.box);
+            const bool isNext = s == next;
+            if (isNext)
+            {
+                g.setColour (clMag);
+                g.drawRoundedRectangle (st.box.toFloat().reduced (0.5f), 7.0f, 2.0f);
+            }
+            auto head = st.box.withHeight (28).reduced (10, 0);
+            const auto badge = head.removeFromLeft (20).withSizeKeepingCentre (20, 20).toFloat();
+            g.setColour (isNext ? clMag : col::line2);
+            g.fillEllipse (badge);
+            g.setColour (isNext ? juce::Colours::white : col::text);
+            g.setFont (font (12.0f, true));
+            g.drawText (juce::String (s + 1), badge, juce::Justification::centred);
+            head.removeFromLeft (8);
+            g.setColour (col::text);
+            g.setFont (semibold (12.5f));
+            const int tw = juce::roundToInt (juce::GlyphArrangement::getStringWidth (semibold (12.5f), st.title)) + 8;
+            g.drawText (st.title, head.removeFromLeft (tw), juce::Justification::centredLeft);
+            g.setColour (isNext ? clMag : col::text3);
+            g.setFont (font (11.5f));
+            g.drawText (isNext ? tr ("next: ") + tr (st.hint) : tr (st.hint), head, juce::Justification::centredLeft, true);
+        }
+        // step 2: the gain reduction now, or the idle state
+        if (! grBox.isEmpty())
+        {
+            const float gr = ctx.proc.getChain().getLimiter().gainReductionDb();
+            g.setColour (idle ? col::text3 : col::orange);
+            g.setFont (font (idle ? 12.0f : 20.0f, true));
+            g.drawText (idle ? tr ("idle") : fmtMinus (gr) + " dB", grBox.removeFromTop (28), juce::Justification::centredLeft);
+            g.setColour (col::text3);
+            g.setFont (font (11.0f));
+            g.drawFittedText (idle ? tr ("no change to the sound until Drive moves") : tr ("GR now; aim at 2-4 dB on hits"), grBox, juce::Justification::topLeft, 2);
         }
     }
+    int shownNext = -2;
+    juce::Rectangle<int> grBox;
     LiTime time;
     LiBands bandView;
     ModeList modes;
     Dropdown bandsBox;
-    std::vector<Knob*> spectralRow, loudRow;
-    int separatorX = 0;
     Btn relAuto { "Auto release", true };
     Painter* readout = nullptr;
-    std::vector<Knob*> row;
 };
 
 // ---- Bus Comp (D-050): transfer curve, gain reduction meter with the target zone, level and GR history ----
@@ -3430,7 +3532,7 @@ constexpr float lo = -48.0f; // bottom of the level scales
 class BcCurve final : public juce::Component
 {
 public:
-    explicit BcCurve (Context& c) : ctx (c) { setTip (*this, "t:Transfer curve\nInput level across, output level up. The dashed line is no change. Above the yellow threshold the curve bends: that is the compression. The dot is the level the compressor hears now; its trail shows the last second."); }
+    explicit BcCurve (Context& c) : ctx (c) { setTip (*this, "c:bc.curve"); }
     void push (float levelDb)
     {
         trail[(size_t) pos] = levelDb;
@@ -3551,7 +3653,7 @@ public:
 class BcMeter final : public juce::Component
 {
 public:
-    explicit BcMeter (Context& c) : ctx (c) { setTip (*this, "t:Gain reduction\nHow much the compressor turns the mix down now. Green: the useful zone 0.5-4 dB; bright green: the typical 1-2.5 dB for glue. Red: more than 4 dB, the mix loses punch. The line is the highest value of the last 3 s."); }
+    explicit BcMeter (Context& c) : ctx (c) { setTip (*this, "c:bc.meter"); }
     void push (float grDb)
     {
         gr = std::max (0.0f, -grDb);
@@ -3612,7 +3714,7 @@ public:
     explicit BcHistory (Context& c) : ctx (c)
     {
         level.fill (bc::lo);
-        setTip (*this, "t:History, last 10 s\nBlue: the level the compressor hears. Yellow: the threshold. Orange from the top: the gain reduction (right scale). Where blue goes over yellow, the compressor works. The green band is the typical 1-2.5 dB.");
+        setTip (*this, "c:bc.history");
     }
     void push (float levelDb, float grDb)
     {
@@ -3740,8 +3842,8 @@ public:
             return "Auto " + fmtSigned (dsp::BusComp::makeupDb (bc::settingsOf (ctx)), 1);
         };
         mk->onUserChange = [this] { ctx.setParam ("bus_makeup_auto", 0.0f); };
-        for (auto [b, id, text, tip, w] : { std::tuple { &makeupAuto, "bus_makeup_auto", "Auto makeup", "t:Auto makeup\nRaises the output by about the average gain reduction (up to 4 dB).", 98 },
-                                            { &relAuto, "bus_rel_auto", "Auto release", "t:Auto release\nThe compressor sets the release time from the music.", 98 } })
+        for (auto [b, id, text, tip, w] : { std::tuple { &makeupAuto, "bus_makeup_auto", "Auto makeup", "c:bc.makeupauto", 98 },
+                                            { &relAuto, "bus_rel_auto", "Auto release", "c:bc.relauto", 98 } })
         {
             juce::ignoreUnused (text);
             b->attach (ctx.apvts, id);
@@ -3750,7 +3852,7 @@ public:
         }
         knee.setClickingTogglesState (false);
         knee.onClick = [this] { ctx.setParam ("bus_knee", ctx.param ("bus_knee") >= 0.5f ? 0.0f : 1.0f); };
-        setTip (knee, "t:Knee\nSoft: the compression starts gently around the threshold (6 dB). Medium: a firmer start (3 dB).");
+        setTip (knee, "c:bc.knee");
         addRight (knee, 84);
         model.attach (ctx.apvts, "bus_model");
         setTip (model, "c:bc.model");
@@ -4046,7 +4148,7 @@ public:
     explicit StereoEditor (Context& c) : ModuleEditor (c, 6, "width per band and the correlation guard, drag a band up or down"), graph (c), scope (c)
     {
         guard.attach (ctx.apvts, "st_guard_on");
-        setTip (guard, "t:Correlation guard\nReduces the stereo width when the correlation falls below the threshold.");
+        setTip (guard, "c:st.guardon");
         addRight (guard, 136);
         addAndMakeVisible (graph);
         addAndMakeVisible (scope);
@@ -4119,7 +4221,7 @@ std::unique_ptr<ModuleEditor> createModuleEditor (Context& ctx, int index)
                                                  std::vector<KSpec> { { "in_trim", "Trim", "in.trim", true }, { "hpf_freq", "Subsonic", "in.sub" }, { "hpf_slope", "Slope", "in.slope" } });
             e->knob ("hpf_freq")->setColour (col::yellow);
             e->knob ("hpf_slope")->setColour (col::text2);
-            e->toggle ("HPF + DC block", "hpf_on", "t:Subsonic HPF\nTurns the subsonic filter on and off. The 5 Hz DC blocker is always on.", 118);
+            e->toggle ("HPF + DC block", "hpf_on", "c:in.hpf", 118);
             e->toggle (juce::String (juce::CharPointer_UTF8 ("\xc3\x98 R")), "in_pol_r", "c:in.polR", 44);
             e->toggle (juce::String (juce::CharPointer_UTF8 ("\xc3\x98 L")), "in_pol_l", "c:in.polL", 44);
             break;

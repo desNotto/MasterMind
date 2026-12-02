@@ -29,7 +29,7 @@ struct ReferenceTarget
 };
 
 /** Builds the target and corridor: mean of the set, 10th-90th percentile with 3 or more
-    tracks, otherwise a fixed +/-1.5 dB. */
+    tracks, otherwise a fixed corridor (spectrum +/-1.5 dB, tonal bands +/-1 dB, D-056). */
 ReferenceTarget buildTarget (const std::vector<const TrackAnalysis*>& set);
 
 /** Six reference slots with background analysis, an on-disk cache and playback loading. */
@@ -76,6 +76,8 @@ public:
 
     const Slot& slot (int i) const { return slots[(size_t) std::clamp (i, 0, numSlots - 1)]; }
     void load (int index, const juce::File& file);
+    /** Puts a finished analysis into a slot at once, as load() does after its background job (tests). */
+    void setAnalysed (int index, const juce::File& file, const TrackAnalysis& analysis);
     void clear (int index);
     void setInSet (int index, bool inSet);
 
@@ -92,6 +94,14 @@ public:
     void preview (const juce::File& file);
     juce::File previewing() const { return previewFile; }
     bool isLoadingPlayback() const { return playbackLoading; }
+
+    /** D-056: the target is the selected slot, or with Average the mean of every ready slot in the
+        set. Without a selected reference there is no target (count 0) and the tonal balance shows no
+        numbers. */
+    void setAverage (bool average);
+    bool isAverage() const noexcept { return averageMode; }
+    /** Slots whose analysis makes the current target (the selected one, or the averaged ones). */
+    bool isInTarget (int index) const;
 
     ReferenceTarget target() const { return currentTarget; }
     /** Targets for the checks (tonal, corridor, harshness), or the defaults without references. */
@@ -119,6 +129,7 @@ private:
     std::array<Slot, numSlots> slots;
     juce::ThreadPool pool { 2 };
     int selectedSlot = -1;
+    bool averageMode = false, loadingState = false;
     bool playbackLoading = false;
     juce::File previewFile;
     ReferenceTarget currentTarget;

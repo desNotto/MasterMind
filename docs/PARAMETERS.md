@@ -145,7 +145,7 @@ Generated from `Source/state/Parameters.cpp`. The IDs are frozen since M1 (spec 
 | `rs_mix` | Resonance Mix (unused) | 0% to 100% | 100% | yes |
 | `rs_delta` | Resonance Delta Listen (unused) | Off / On | Off | yes |
 | `mb_on` | Multiband On | Off / On | Off | yes |
-| `mb_xover_type` | Multiband Crossover | Linkwitz-Riley, Linear phase | Linkwitz-Riley | no |
+| `mb_xover_type` | Multiband Crossover | Linkwitz-Riley, Linear phase | Linear phase | no |
 | `mb_xo1_freq` | Crossover 1 | 30 Hz to 16.0 kHz | 120 Hz | yes |
 | `mb_xo2_freq` | Crossover 2 | 30 Hz to 16.0 kHz | 650 Hz | yes |
 | `mb_xo3_freq` | Crossover 3 | 30 Hz to 16.0 kHz | 5.50 kHz | yes |

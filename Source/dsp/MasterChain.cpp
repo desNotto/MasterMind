@@ -210,8 +210,10 @@ Multiband::Settings mbFrom (const ParamPtrsImpl& p)
         d.kneeDb = v (m.knee);
         d.makeupDb = v (m.makeup);
         d.mix = v (m.mix) * 0.01f;
-        d.link = v (m.link) * 0.01f;
-        d.mode = iv (m.mode);
+        // D-056: no Link knob and no MS button any more: every band is stereo and fully linked
+        d.link = 1.0f;
+        d.mode = 0;
+        juce::ignoreUnused (m.link, m.mode);
         d.solo = bv (m.solo);
         d.bypass = bv (m.bypass);
         d.trimDb = v (m.trim);
@@ -416,6 +418,13 @@ void MasterChain::reset()
     soloOn = false;
 }
 
+bool MasterChain::isLimiterIdle() const noexcept
+{
+    const auto& li = limModule.settings;
+    return li.driveDb < 0.05f && li.clipDb < 0.05f && li.leveler < 0.005f && li.soften < 0.005f && li.density < 0.005f
+           && li.outClipDb < 0.05f && li.transient < 0.005f && std::abs (li.lastStandDb) < 0.05f;
+}
+
 int MasterChain::latencySamples() const noexcept
 {
     int total = 0;
@@ -479,7 +488,9 @@ bool MasterChain::process (juce::AudioBuffer<float>& buffer) noexcept
                 preLimiterSampleOvers.fetch_add (sampleOvers, std::memory_order_relaxed);
                 preLimiterTpOvers.fetch_add (tpOvers, std::memory_order_relaxed);
             }
-            const bool want = s.onParam == nullptr || s.onParam->load (std::memory_order_relaxed) >= 0.5f;
+            bool want = s.onParam == nullptr || s.onParam->load (std::memory_order_relaxed) >= 0.5f;
+            if (si == limiter && want && isLimiterIdle())
+                want = false; // D-056: idle, the bypass path (same latency) passes the audio
             if (want && ! s.on && s.fade <= 0.0)
                 s.module->reset(); // start clean, fade in from the delayed dry signal
             s.on = want;

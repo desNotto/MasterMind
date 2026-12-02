@@ -37,7 +37,7 @@ LowEndView::LowEndView (Context& c) : ctx (c), panel (c, true)
             for (size_t i = 0; i < listen.size(); ++i)
                 listen[i]->setToggleState ((int) i - 1 == b, juce::dontSendNotification);
         };
-        setTip (*btn, "t:Band listen\nSolo the sub or bass band to hear what lives in it (monitoring only, never rendered).");
+        setTip (*btn, "c:lo.listen");
         addAndMakeVisible (*btn);
         listen.push_back (std::move (btn));
     }
@@ -148,8 +148,8 @@ SpectrogramView::SpectrogramView (Context& c) : ctx (c)
     };
     seconds.addItemList ({ "Window 5 s", "Window 10 s", "Window 20 s", "Window 30 s", "Window 60 s" }, 1);
     seconds.setSelectedId (3, juce::dontSendNotification);
-    setTip (seconds, "t:Spectrogram window\nHow many seconds the picture shows (1 to 60 s).");
-    setTip (freeze, "t:Freeze\nStops the picture so you can read it. Click on the picture to read frequency, time and level.");
+    setTip (seconds, "c:sg.window");
+    setTip (freeze, "c:sg.freeze");
     setTip (tapSel, "c:an.seg");
 }
 
@@ -431,9 +431,9 @@ AlbumView::AlbumView (Context& c) : ctx (c)
         ctx.album.save (err);
         repaint();
     };
-    setTip (store, "t:Store passport\nSaves the measurements of the current track since the last Reset into the album file. Play the whole song first.");
-    setTip (newAlbum, "t:New album\nCreates an album file (.mastermind-album) in a folder you choose. All plugin instances can share it.");
-    setTip (openAlbum, "t:Open album\nOpens an existing album file.");
+    setTip (store, "c:al.store");
+    setTip (newAlbum, "c:al.new");
+    setTip (openAlbum, "c:al.open");
     newAlbum.onClick = [this]
     {
         chooser = std::make_unique<juce::FileChooser> ("New album", juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("Album.mastermind-album"), "*.mastermind-album", true, false, getTopLevelComponent());

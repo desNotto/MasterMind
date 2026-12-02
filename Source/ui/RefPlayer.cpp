@@ -65,9 +65,9 @@ RefPlayer::RefPlayer (Context& c)
         ctx.monitoring.referenceActive = false;
         ctx.monitoring.refPlaying = false;
     };
-    setTip (play, "t:Play / pause\nPlays or pauses the reference. Space in the host still controls your song.");
-    setTip (restart, "t:From the start\nPlays the reference from the beginning.");
-    setTip (close, "t:Back to A\nStops the reference. You hear your mix again.");
+    setTip (play, "c:ref.play");
+    setTip (restart, "c:ref.start");
+    setTip (close, "c:ref.back");
     setTip (*this, "c:ref.region");
     setMouseCursor (juce::MouseCursor::NormalCursor);
 }

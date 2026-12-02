@@ -115,7 +115,7 @@ std::vector<Spec> build()
         { 1.0f, 10.0f, 1.5f, 0.5f, 200.0f, 20.0f, 10.0f, 1000.0f, 200.0f, false }, // unused (old band 5)
     };
     v.push_back (b ("mb_on", "Multiband On", false));
-    v.push_back (c ("mb_xover_type", "Multiband Crossover", choice::xoverType, 0, false));
+    v.push_back (c ("mb_xover_type", "Multiband Crossover", choice::xoverType, 1, false));
     for (int i = 1; i <= 4; ++i)
         v.push_back (f (mbXo (i), "Crossover " + juce::String (i) + (i > mbBands - 1 ? " (unused)" : ""), 30.0f, 16000.0f, xoDefaults[i - 1], Unit::hz, 700.0f));
     for (int band = 1; band <= mbBandsV1; ++band)

@@ -695,6 +695,131 @@ juce::String tonalAdviceTip (int band, double dev, double corridor, const juce::
     return "a:" + juce::String (band) + "|" + juce::String (dev, 2) + "|" + juce::String (corridor, 2) + "|" + eqStep;
 }
 
+
+namespace
+{
+/** "120 Hz", "5.5 kHz", "10 kHz". */
+juce::String hzLabel (double f)
+{
+    if (f < 1000.0)
+        return juce::String (juce::roundToInt (f)) + " Hz";
+    const double k = f / 1000.0;
+    return (std::abs (k - std::round (k)) < 0.05 ? juce::String (juce::roundToInt (k)) : juce::String (k, 1)) + " kHz";
+}
+
+/** The approved "where it works" template for a knob or control key (D-055), or nullptr. */
+const char* scopeKeyFor (const juce::String& key)
+{
+    static const std::vector<std::pair<const char*, const char*>> exact {
+        { "pq.loboost", "scope.pq.lo" }, { "pq.loatten", "scope.pq.lo" }, { "pq.lofreq", "scope.pq.lo" },
+        { "pq.hiboost", "scope.pq.hi" }, { "pq.bw", "scope.pq.hi" }, { "pq.hifreq", "scope.pq.hi" },
+        { "pq.hiatten", "scope.pq.att" }, { "pq.attfreq", "scope.pq.att" }, { "pq.out", "scope.pq.out" }, { "pq.response", "scope.pq.out" },
+        { "pq.lowcut", "scope.pq.lowcut" }, { "pq.highcut", "scope.pq.highcut" },
+        { "in.trim", "scope.in.trim" }, { "in.polL", "scope.in.trim" }, { "in.polR", "scope.in.trim" },
+        { "in.sub", "scope.in.sub" }, { "in.slope", "scope.in.sub" }, { "in.hpf", "scope.in.sub" },
+        { "le.mono", "scope.le.mono" }, { "le.slope", "scope.le.mono" }, { "le.amount", "scope.le.mono" }, { "le.solo", "scope.le.mono" },
+        { "le.monoon", "scope.le.mono" }, { "le.monometer", "scope.le.mono" },
+        { "le.lift", "scope.le.lift" }, { "le.liftfreq", "scope.le.lift" }, { "le.lifton", "scope.le.lift" }, { "le.liftmeter", "scope.le.lift" },
+        { "le.trans", "scope.le.harm" }, { "le.harmtone", "scope.le.harm" }, { "le.trmix", "scope.le.harm" }, { "le.harmon", "scope.le.harm" },
+        { "le.harmchar", "scope.le.harm" }, { "le.harmmeter", "scope.le.harm" },
+        { "le.tight", "scope.le.tight" }, { "le.tightspeed", "scope.le.tight" }, { "le.tighton", "scope.le.tight" }, { "le.tightmeter", "scope.le.tight" },
+        { "le.rotfreq", "scope.le.phase" }, { "le.rotate", "scope.le.phase" }, { "le.roton", "scope.le.phase" }, { "le.auto", "scope.le.phase" },
+        { "le.phase", "scope.le.phase" },
+        { "st.mid", "scope.st.mid" }, { "st.high", "scope.st.high" }, { "st.split", "scope.st.split" }, { "st.bal", "scope.st.all" },
+        { "st.guard", "scope.st.guard" }, { "st.guardon", "scope.st.guard" },
+        { "li.clip", "scope.li.clip" }, { "li.again", "scope.li.bands" }, { "li.aspeed", "scope.li.bands" }, { "li.soft", "scope.li.bands" },
+        { "li.atrans", "scope.li.bands" }, { "li.oclip", "scope.li.bands" },
+        { "mb.solo", "scope.mb" }, { "mb.bypass", "scope.mb" }, { "mb.ms", "scope.mb" }, { "mb.autogain", "scope.mb" },
+        { "sat.type", "scope.sat" }, { "sat.solo", "scope.sat" }, { "sat.mute", "scope.sat" },
+    };
+    for (const auto& [k, v] : exact)
+        if (key == k)
+            return v;
+    if (key.startsWith ("le.sub"))
+        return "scope.le.sub";
+    static const std::vector<std::pair<const char*, const char*>> prefix {
+        { "mb.", "scope.mb" }, { "bc.", "scope.bc" }, { "sat.", "scope.sat" }, { "if.", "scope.if" }, { "li.", "scope.li" } };
+    for (const auto& [k, v] : prefix)
+        if (key.startsWith (k) && ! key.startsWith ("sat.band") && key != "sat.graph" && key != "sat.curve" && key != "li.time" && key != "li.bview")
+            return v;
+    return nullptr;
+}
+
+/** "Where it works" with the current values, and the Saturation band advice (D-055). */
+void addScope (std::vector<TipBubble::Section>& s, const juce::String& key, juce::Component* source, juce::AudioProcessorValueTreeState& state)
+{
+    using namespace tips;
+    const char* scopeKey = scopeKeyFor (key);
+    if (scopeKey == nullptr)
+        return;
+    const auto p = [&] (const char* id) { auto* v = state.getRawParameterValue (id); return v != nullptr ? v->load() : 0.0f; };
+    const auto choice = [&] (const char* id)
+    {
+        auto* prm = state.getParameter (id);
+        return prm != nullptr ? prm->getCurrentValueAsText() : juce::String();
+    };
+    juce::StringPairArray v;
+    v.set ("{lo}", choice ("pq_lo_freq"));
+    v.set ("{hf}", choice ("pq_hi_freq"));
+    v.set ("{af}", choice ("pq_hi_atten_freq"));
+    v.set ("{lc}", p ("pq_lowcut") <= 10.5f ? juce::String ("Off") : hzLabel (p ("pq_lowcut")));
+    v.set ("{hc}", p ("pq_highcut") >= 21990.0f ? juce::String ("Off") : hzLabel (p ("pq_highcut")));
+    v.set ("{sub}", hzLabel (p ("hpf_freq")));
+    v.set ("{hpf}", p ("hpf_on") >= 0.5f ? "On" : "Off");
+    v.set ("{mono}", hzLabel (p ("lem_mono_freq")));
+    v.set ("{submode}", choice ("lem_sub_mode"));
+    v.set ("{tune}", hzLabel (p ("lem_sub_tune")));
+    v.set ("{tune15}", hzLabel (1.5 * p ("lem_sub_tune")));
+    v.set ("{lift}", hzLabel (p ("lem_lift_freq")));
+    v.set ("{rot}", hzLabel (p ("lem_rot_freq")));
+    v.set ("{schpf}", hzLabel (p ("bus_sc_hpf")));
+    v.set ("{split}", hzLabel (p ("st_split_freq")));
+    const bool monoActive = p ("lem_on") >= 0.5f && p ("lem_mono_on") >= 0.5f;
+    v.set ("{stlow}", hzLabel (monoActive ? p ("lem_mono_freq") : 120.0f)); // the Stereo low split follows the mono maker
+    v.set ("{ifsplit}", p ("infl_split") >= 0.5f ? "On" : "Off");
+    v.set ("{limbands}", choice ("lim_bands"));
+    const auto rangeText = [] (double lo, double hi)
+    {
+        if (lo <= 0.0)
+            return "< " + hzLabel (hi);
+        if (hi <= 0.0)
+            return "> " + hzLabel (lo);
+        return hzLabel (lo) + " \xe2\x80\x93 " + hzLabel (hi);
+    };
+    int satBand = -1;
+    if (source != nullptr && source->getProperties().contains ("band"))
+    {
+        const int b = juce::jlimit (0, params::mbBands - 1, (int) source->getProperties()["band"]);
+        const double xo[3] = { p ("mb_xo1_freq"), p ("mb_xo2_freq"), p ("mb_xo3_freq") };
+        v.set ("{band}", params::mbBandNames[b]);
+        v.set ("{range}", rangeText (b == 0 ? 0.0 : xo[b - 1], b == params::mbBands - 1 ? 0.0 : xo[b]));
+    }
+    if (source != nullptr && source->getProperties().contains ("satBand"))
+    {
+        satBand = juce::jlimit (0, params::satBands - 1, (int) source->getProperties()["satBand"]);
+        static constexpr double edges[] = { 60.0, 150.0, 500.0, 2000.0, 6000.0 }; // dsp::Saturation::edges
+        v.set ("{band}", params::satBandNames[satBand]);
+        v.set ("{range}", rangeText (satBand == 0 ? 0.0 : edges[satBand - 1], satBand == params::satBands - 1 ? 0.0 : edges[satBand]));
+    }
+    if (juce::String (scopeKey).startsWith ("scope.mb") && v["{band}"].isEmpty())
+        return;
+    if (juce::String (scopeKey) == "scope.sat" && satBand < 0)
+        return;
+    for (const auto& c : controls())
+        if (juce::String (c.id) == scopeKey)
+        {
+            auto text = u (c.text);
+            for (const auto& k : v.getAllKeys())
+                text = text.replace (k, v[k]);
+            s.push_back ({ u (c.title), text, false });
+        }
+    if (satBand >= 0)
+        for (const auto& c : controls())
+            if (juce::String (c.id) == "sat.band." + juce::String (satBand + 1))
+                s.push_back ({ u (c.title), u (c.text), false });
+}
+} // namespace
+
 void fillTip (TipBubble& bubble, const juce::String& tip, juce::Component* source, juce::AudioProcessorValueTreeState& state)
 {
     using namespace tips;
@@ -731,6 +856,7 @@ void fillTip (TipBubble& bubble, const juce::String& tip, juce::Component* sourc
                     s.push_back ({ u ("\xd0\xa1\xd1\x82\xd0\xb0\xd1\x82\xd1\x83\xd1\x81"), u ("\xd0\x9c\xd0\xbe\xd0\xb4\xd1\x83\xd0\xbb\xd1\x8c \xd0\xb2\xd1\x8b\xd0\xba\xd0\xbb\xd1\x8e\xd1\x87\xd0\xb5\xd0\xbd (Bypassed). \xd0\xa0\xd1\x83\xd1\x87\xd0\xba\xd0\xb0 \xd1\x81\xd0\xb5\xd0\xb9\xd1\x87\xd0\xb0\xd1\x81 \xd0\xbd\xd0\xb5 \xd0\xb8\xd0\xb7\xd0\xbc\xd0\xb5\xd0\xbd\xd1\x8f\xd0\xb5\xd1\x82 \xd0\xb7\xd0\xb2\xd1\x83\xd0\xba."), true });
                 juce::ignoreUnused (modText); // no module section in knob tooltips (mockup v13)
                 s.push_back ({ u ("\xd0\xa0\xd1\x83\xd1\x87\xd0\xba\xd0\xb0"), u (k.text), false });
+                addScope (s, key, source, state);
                 if (auto* knob = dynamic_cast<Knob*> (source); knob != nullptr && knob->hasRing())
                     for (const auto& c : controls())
                         if (juce::String (c.id) == (knob->meterInverse ? "thr.ring.inv" : "thr.ring"))
@@ -803,8 +929,10 @@ void fillTip (TipBubble& bubble, const juce::String& tip, juce::Component* sourc
             if (id == c.id)
             {
                 const auto f = [&] (const char* s) { return u (s).replace ("{n}", n); };
-                std::vector<TipBubble::Section> s { { u ("\xd0\xa7\xd1\x82\xd0\xbe \xd0\xb4\xd0\xb5\xd0\xbb\xd0\xb0\xd0\xb5\xd1\x82"), f (c.text), false },
-                                                    { u (c.kind), f (c.tip), u (c.kind) == warning } };
+                std::vector<TipBubble::Section> s { { u ("\xd0\xa7\xd1\x82\xd0\xbe \xd0\xb4\xd0\xb5\xd0\xbb\xd0\xb0\xd0\xb5\xd1\x82"), f (c.text), false } };
+                addScope (s, id, source, state);
+                if (juce::String (c.tip).isNotEmpty())
+                    s.push_back ({ u (c.kind), f (c.tip), u (c.kind) == warning });
                 bubble.setContent (f (c.title), f (c.values), s, u (c.gesture));
                 return;
             }

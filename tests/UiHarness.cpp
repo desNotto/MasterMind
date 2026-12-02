@@ -1,6 +1,8 @@
 // Layout test harness (spec section 10): renders the editor at several sizes, fails if any
 // control leaves the window or overlaps a neighbouring control, and writes PNG snapshots.
 #include "PluginProcessor.h"
+#include "reference/ReferenceLibrary.h"
+#include "reference/TrackAnalysis.h"
 #include "ui/AutoMatch.h"
 #include "state/Parameters.h"
 #include "ui/Locale.h"
@@ -145,9 +147,112 @@ void feedAudio (MasterMindProcessor& p, double seconds)
 }
 } // namespace
 
+
+/** D-056 mockup gallery: three references, every module working, a snapshot of every tab and module
+    (MM_GALLERY=<folder>). */
+int runGallery (const juce::File& dir)
+{
+    dir.createDirectory();
+    MasterMindProcessor proc;
+    proc.setPlayConfigDetails (2, 2, 48000.0, 512);
+    proc.prepareToPlay (48000.0, 512);
+    // three references with different tonal balance: metal-like noise with a different low end and top
+    const auto makeRef = [] (double subGain, double airGain, int seed)
+    {
+        mm::analysis::TapAnalyzer a;
+        a.setLightweight (true);
+        a.prepare (48000.0, 13);
+        juce::Random r (seed);
+        juce::IIRFilter lowShelf[2], highShelf[2];
+        for (auto& f : lowShelf)
+            f.setCoefficients (juce::IIRCoefficients::makeLowShelf (48000.0, 90.0, 0.7, (float) subGain));
+        for (auto& f : highShelf)
+            f.setCoefficients (juce::IIRCoefficients::makeHighShelf (48000.0, 5000.0, 0.7, (float) airGain));
+        std::vector<float> l (4096), rr (4096);
+        double b0 = 0, b1 = 0, b2 = 0, ph = 0;
+        for (int block = 0; block < 240; ++block)
+        {
+            for (int i = 0; i < 4096; ++i)
+            {
+                const double w = r.nextDouble() * 2.0 - 1.0;
+                b0 = 0.99765 * b0 + w * 0.0990460;
+                b1 = 0.96300 * b1 + w * 0.2965164;
+                b2 = 0.57000 * b2 + w * 1.0526913;
+                ph += 2.0 * juce::MathConstants<double>::pi * 49.0 / 48000.0;
+                const double v = (b0 + b1 + b2 + w * 0.1848) * 0.08 + 0.25 * std::sin (ph) * std::exp (-std::fmod (block * 4096 + i, 12000) / 3000.0);
+                l[(size_t) i] = (float) v;
+                rr[(size_t) i] = (float) (v * 0.95);
+            }
+            for (int c = 0; c < 2; ++c)
+            {
+                auto* d = c == 0 ? l.data() : rr.data();
+                lowShelf[c].processSamples (d, 4096);
+                highShelf[c].processSamples (d, 4096);
+            }
+            a.process (l.data(), rr.data(), 4096);
+        }
+        return mm::reference::fromAnalyzer (a, 240.0 * 4096.0 / 48000.0);
+    };
+    auto& refs = proc.getReferences();
+    const char* names[] = { "Gojira - Amazonia.wav", "Meshuggah - Bleed.wav", "Spiritbox - Holy Roller.wav" };
+    const double sub[] = { 1.4, 0.8, 1.9 }, air[] = { 1.0, 0.7, 1.4 };
+    for (int i = 0; i < 3; ++i)
+    {
+        auto t = makeRef (sub[i], air[i], 11 + i);
+        t.name = juce::File (names[i]).getFileNameWithoutExtension();
+        refs.setAnalysed (i, dir.getChildFile (names[i]), t);
+    }
+    refs.choose (1);
+    // every module working
+    for (auto [id, v] : std::initializer_list<std::pair<const char*, double>> {
+             { "in_on", 1 }, { "hpf_on", 1 }, { "eq_on", 1 }, { "pq_lo_boost", 4 }, { "pq_lo_atten", 2 }, { "pq_hi_boost", 3 }, { "pq_hi_atten", 2 }, { "pq_lowcut", 25 },
+             { "mb_on", 1 }, { "lem_on", 1 }, { "lem_sub_on", 1 }, { "lem_sub_amount", 30 }, { "lem_lift_db", 3 }, { "lem_tr_on", 1 }, { "lem_tr_amount", 25 },
+             { "lem_harm_char", 2 }, { "lem_tight_amount", 40 }, { "bus_on", 1 }, { "sat_on", 1 }, { "sat_b2_drive", 3 }, { "sat_b4_drive", 1.5 }, { "st_on", 1 },
+             { "st_high_width", 120 }, { "clip_on", 1 }, { "lim_on", 1 }, { "lim_drive", 5 } })
+        if (auto* prm = proc.getValueTreeState().getParameter (id))
+            prm->setValueNotifyingHost (prm->convertTo0to1 ((float) v));
+    feedAudio (proc, 8.0);
+    auto editor = std::unique_ptr<MasterMindEditor> (dynamic_cast<MasterMindEditor*> (proc.createEditor()));
+    const auto shot = [&] (int w, int h, const char* tab, int module, const juce::String& file)
+    {
+        editor->setSize (w, h);
+        editor->showTab (tab);
+        if (module >= 0)
+            editor->selectModule (module);
+        for (int i = 0; i < 8; ++i)
+        {
+            feedAudio (proc, 0.2);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (30);
+            editor->forceUpdate();
+        }
+        auto image = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
+        const auto f = dir.getChildFile (file);
+        f.deleteFile();
+        juce::FileOutputStream os (f);
+        juce::PNGImageFormat().writeImageToStream (image, os);
+        std::printf ("%s\n", f.getFileName().toRawUTF8());
+    };
+    for (int m = 0; m < mm::ui::numModuleCards; ++m)
+        shot (1280, 800, "Master", m, "master-" + juce::String (mm::ui::moduleList()[(size_t) m].key) + ".png");
+    for (const char* tab : { "Eyes", "Low-End", "Stereo", "Spectrogram", "Album", "References" })
+        shot (1280, 800, tab, -1, juce::String (tab).toLowerCase() + ".png");
+    refs.setAverage (true);
+    shot (1280, 800, "References", -1, "references-average.png");
+    shot (1280, 800, "Eyes", -1, "eyes-average.png");
+    refs.setAverage (false);
+    shot (1600, 1000, "Master", 3, "scale125-master-le.png");
+    shot (1920, 1200, "Master", 8, "scale150-master-li.png");
+    shot (640, 400, "Master", 3, "compact-master-le.png");
+    editor.reset();
+    proc.releaseResources();
+    return 0;
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
+    if (const auto g = juce::SystemStats::getEnvironmentVariable ("MM_GALLERY", {}); g.isNotEmpty())
+        return runGallery (juce::File (g));
 
     const juce::File outDir = argc > 1 ? juce::File (juce::String (argv[1])) : juce::File::getCurrentWorkingDirectory().getChildFile ("ui-snapshots");
     outDir.createDirectory();
@@ -261,7 +366,8 @@ int main (int argc, char** argv)
                            { 1536, 960, "Master", false, 6 },     { 640, 400, "Master", false, 6 },
                            { 1280, 800, "Master", false, 3 },     { 1536, 960, "Master", false, 3 }, { 640, 400, "Master", false, 3 },
                            { 1280, 800, "Master", false, 7 },     { 1280, 800, "Master", false, 8 }, { 1000, 640, "Master", false, 4 },
-                           { 1536, 960, "Master", false, 8 } };
+                           { 1536, 960, "Master", false, 8 },     { 1600, 1000, "Master", false, 3 }, { 1920, 1200, "Master", false, 8 },
+                           { 1920, 1200, "References", false },   { 1280, 800, "Eyes", false } };
     int failures = 0;
     // every module editor at the reference size and at the smallest full-mode window
     for (auto [w, h] : { std::pair { 1280, 800 }, std::pair { 1000, 640 }, std::pair { 640, 400 } })
@@ -395,6 +501,29 @@ int main (int argc, char** argv)
             if (auto* prm = proc.getValueTreeState().getParameter (id))
                 prm->setValueNotifyingHost (prm->getDefaultValue());
         feedAudio (proc, 0.1);
+    }
+
+    // D-055: every knob and control tooltip names where it works; print a few for the review
+    if (const auto dump = juce::SystemStats::getEnvironmentVariable ("MM_TIP_DUMP", {}); dump.isNotEmpty())
+    {
+        const juce::File dumpFile { dump };
+        dumpFile.deleteFile();
+        juce::FileOutputStream os (dumpFile);
+        mm::ui::TipBubble bubble;
+        juce::Component fake;
+        for (auto [tip, prop, val] : { std::tuple { "k:mb.thresh", "band", 1 }, { "k:sat.drive", "satBand", 1 }, { "k:sat.drive", "satBand", 5 },
+                                        { "k:pq.loboost", "", 0 }, { "k:pq.lowcut", "", 0 }, { "k:le.sub.amount", "", 0 }, { "k:le.lift", "", 0 },
+                                        { "k:le.trans", "", 0 }, { "k:st.mid", "", 0 }, { "k:li.again", "", 0 }, { "k:bc.thr", "", 0 }, { "c:le.solo", "", 0 },
+                                        { "c:in.hpf", "", 0 }, { "c:mb.bypass", "band", 3 }, { "k:if.effect", "", 0 } })
+        {
+            fake.getProperties().clear();
+            if (juce::String (prop).isNotEmpty())
+                fake.getProperties().set (prop, val);
+            mm::ui::fillTip (bubble, tip, &fake, proc.getValueTreeState());
+            os << "== " << tip << " " << prop << "=" << val << "\n";
+            for (const auto& sct : bubble.getSections())
+                os << "  [" << sct.label << "] " << sct.text << "\n";
+        }
     }
 
     // Russian interface strings
