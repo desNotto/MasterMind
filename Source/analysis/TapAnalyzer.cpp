@@ -347,18 +347,27 @@ void TapAnalyzer::process (const float* left, const float* right, int numSamples
 
 void TapAnalyzer::analyseFrame()
 {
-    float* xl = work.data();
-    float* xr = work.data() + 2 * n;
+    // D-058: both channels in one complex FFT (z = L + iR), then L and R are separated:
+    // L(k) = (Z(k) + conj Z(N-k)) / 2, R(k) = (Z(k) - conj Z(N-k)) / 2i
+    auto* z = reinterpret_cast<juce::dsp::Complex<float>*> (work.data());
+    auto* zo = z + n;
     for (int i = 0; i < n; ++i)
     {
         const int idx = (ringPos + i) % n;
-        xl[i] = ringL[(size_t) idx] * window[(size_t) i];
-        xr[i] = ringR[(size_t) idx] * window[(size_t) i];
+        z[i] = { ringL[(size_t) idx] * window[(size_t) i], ringR[(size_t) idx] * window[(size_t) i] };
     }
-    std::fill (xl + n, xl + 2 * n, 0.0f);
-    std::fill (xr + n, xr + 2 * n, 0.0f);
-    fft->performRealOnlyForwardTransform (xl, true);
-    fft->performRealOnlyForwardTransform (xr, true);
+    fft->perform (z, zo, false);
+    float* xl = work.data();          // the separated one-sided spectra in the old layout (re, im per bin);
+    float* xr = work.data() + n + 2;  // zo starts at float 2n, so bins 0..n/2 of both fit below it
+    for (int k = 0; k <= n / 2; ++k)
+    {
+        const auto zk = zo[k], zn = zo[k == 0 ? 0 : n - k];
+        const float a = zk.real(), b = zk.imag(), c = zn.real(), d = zn.imag();
+        xl[2 * k] = 0.5f * (a + c);
+        xl[2 * k + 1] = 0.5f * (b - d);
+        xr[2 * k] = 0.5f * (b + d);
+        xr[2 * k + 1] = 0.5f * (c - a);
+    }
 
     ++frames;
     const double norm = 1.0 / ((double) n * windowPower);

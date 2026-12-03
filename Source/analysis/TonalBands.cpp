@@ -138,27 +138,25 @@ void TonalBands::pushLow (float left, float right) noexcept
 
 void TonalBands::analyseHigh()
 {
-    float* xl = highWork.data();
-    float* xr = highWork.data() + 2 * highN;
+    // D-058: both channels in one complex FFT (z = L + iR), half the work of two real FFTs:
+    // |L(k)|^2 + |R(k)|^2 = (|Z(k)|^2 + |Z(N-k)|^2) / 2
+    auto* z = reinterpret_cast<juce::dsp::Complex<float>*> (highWork.data());
+    auto* zo = z + highN;
     for (int i = 0; i < highN; ++i)
     {
         const int idx = (highPos + i) % highN;
-        xl[i] = highL[(size_t) idx] * highWin[(size_t) i];
-        xr[i] = highR[(size_t) idx] * highWin[(size_t) i];
+        z[i] = { highL[(size_t) idx] * highWin[(size_t) i], highR[(size_t) idx] * highWin[(size_t) i] };
     }
-    std::fill (xl + highN, xl + 2 * highN, 0.0f);
-    std::fill (xr + highN, xr + 2 * highN, 0.0f);
-    highFft->performRealOnlyForwardTransform (xl, true);
-    highFft->performRealOnlyForwardTransform (xr, true);
+    highFft->perform (z, zo, false);
     std::array<double, numBands> bands {};
     for (int k = 1; k < highN / 2; ++k)
     {
         const int b = highBandOfBin[(size_t) k];
         if (b < 0)
             continue;
-        const double pl = (double) xl[2 * k] * xl[2 * k] + (double) xl[2 * k + 1] * xl[2 * k + 1];
-        const double pr = (double) xr[2 * k] * xr[2 * k] + (double) xr[2 * k + 1] * xr[2 * k + 1];
-        bands[(size_t) b] += highNorm * (pl + pr); // 2 x one-sided, averaged over the two channels
+        const auto zk = zo[k], zn = zo[highN - k];
+        const double p2 = (double) zk.real() * zk.real() + (double) zk.imag() * zk.imag() + (double) zn.real() * zn.real() + (double) zn.imag() * zn.imag();
+        bands[(size_t) b] += highNorm * 0.5 * p2; // (pl + pr): 2 x one-sided, averaged over the two channels
     }
     for (int b = 0; b < numBands; ++b)
     {
@@ -171,27 +169,25 @@ void TonalBands::analyseHigh()
 
 void TonalBands::analyseLow()
 {
-    float* xl = lowWork.data();
-    float* xr = lowWork.data() + 2 * lowN;
+    // D-058: both channels in one complex FFT (z = L + iR), half the work of two real FFTs:
+    // |L(k)|^2 + |R(k)|^2 = (|Z(k)|^2 + |Z(N-k)|^2) / 2
+    auto* z = reinterpret_cast<juce::dsp::Complex<float>*> (lowWork.data());
+    auto* zo = z + lowN;
     for (int i = 0; i < lowN; ++i)
     {
         const int idx = (lowPos + i) % lowN;
-        xl[i] = lowL[(size_t) idx] * lowWin[(size_t) i];
-        xr[i] = lowR[(size_t) idx] * lowWin[(size_t) i];
+        z[i] = { lowL[(size_t) idx] * lowWin[(size_t) i], lowR[(size_t) idx] * lowWin[(size_t) i] };
     }
-    std::fill (xl + lowN, xl + 2 * lowN, 0.0f);
-    std::fill (xr + lowN, xr + 2 * lowN, 0.0f);
-    lowFft->performRealOnlyForwardTransform (xl, true);
-    lowFft->performRealOnlyForwardTransform (xr, true);
+    lowFft->perform (z, zo, false);
     std::array<double, numBands> bands {};
     for (int k = 1; k < lowN / 2; ++k)
     {
         const int b = lowBandOfBin[(size_t) k];
         if (b < 0)
             continue;
-        const double pl = (double) xl[2 * k] * xl[2 * k] + (double) xl[2 * k + 1] * xl[2 * k + 1];
-        const double pr = (double) xr[2 * k] * xr[2 * k] + (double) xr[2 * k + 1] * xr[2 * k + 1];
-        bands[(size_t) b] += lowNorm * (pl + pr);
+        const auto zk = zo[k], zn = zo[lowN - k];
+        const double p2 = (double) zk.real() * zk.real() + (double) zk.imag() * zk.imag() + (double) zn.real() * zn.real() + (double) zn.imag() * zn.imag();
+        bands[(size_t) b] += lowNorm * 0.5 * p2; // (pl + pr): 2 x one-sided, averaged over the two channels
     }
     for (int b = 0; b < numBands; ++b)
     {
