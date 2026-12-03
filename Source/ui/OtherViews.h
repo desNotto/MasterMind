@@ -46,7 +46,7 @@ public:
     void mouseDown (const juce::MouseEvent&) override;
 
 private:
-    void rebuildImage();
+    void rebuildImage (int added = -1);
     Context& ctx;
     Segmented tapSel { { "In", "Out" } };
     Dropdown seconds;

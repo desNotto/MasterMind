@@ -33,7 +33,7 @@ float layoutScale (int width, int height);
 
 /** The MasterMind window (approved mockup v9). Everything is drawn in reference units of the
     current layout mode and scaled uniformly with the window. */
-class MasterMindEditor final : public juce::AudioProcessorEditor, private juce::Timer
+class MasterMindEditor final : public juce::AudioProcessorEditor, private juce::Timer, private juce::AudioProcessorParameter::Listener
 {
 public:
     explicit MasterMindEditor (MasterMindProcessor&);
@@ -48,7 +48,11 @@ public:
     /** For the layout test harness. */
     juce::Component& getRoot() noexcept;
     void showTab (const juce::String& name);
-    void forceUpdate() { timerCallback(); }
+    void forceUpdate()
+    {
+        forceNext = true;
+        timerCallback();
+    }
     /** For the layout harness: show the tip of a component as if the mouse were on it (nullptr: release). */
     void showTipFor (juce::Component* c)
     {
@@ -66,6 +70,9 @@ private:
     class Footer;
 
     void timerCallback() override;
+    // D-059: any parameter change (any thread) marks the views for an update
+    void parameterValueChanged (int, float) override { paramsTouched.store (true, std::memory_order_relaxed); }
+    void parameterGestureChanged (int, bool) override {}
     void updateTooltip();
     void placeTip();
     void notify (const juce::String& message);
@@ -103,6 +110,10 @@ private:
     bool lastPlayer = false, lastBypass = false;
     uint64_t lastSerial = 0;
     int frame = 0;
+    // D-059: the views repaint only when something they show can have changed
+    std::atomic<bool> paramsTouched { true };
+    bool forceNext = true;
+    juce::Point<float> lastMouse;
 
     mm::window::Size lastSavedSize;
     double saveDueAtMs = 0.0;

@@ -1,5 +1,7 @@
 // Layout test harness (spec section 10): renders the editor at several sizes, fails if any
 // control leaves the window or overlaps a neighbouring control, and writes PNG snapshots.
+#include <functional>
+#include <typeinfo>
 #include "PluginProcessor.h"
 #include "reference/ReferenceLibrary.h"
 #include "reference/TrackAnalysis.h"
@@ -213,6 +215,62 @@ int runGallery (const juce::File& dir)
             prm->setValueNotifyingHost (prm->convertTo0to1 ((float) v));
     feedAudio (proc, 8.0);
     auto editor = std::unique_ptr<MasterMindEditor> (dynamic_cast<MasterMindEditor*> (proc.createEditor()));
+    if (juce::SystemStats::getEnvironmentVariable ("MM_PAINT_BENCH", {}).isNotEmpty())
+    {
+        // D-059: software paint time per frame of each view (relative cost of the 30 Hz updates)
+        editor->setSize (1280, 800);
+        const auto bench = [&] (const char* tab, int module)
+        {
+            editor->showTab (tab);
+            if (module >= 0)
+                editor->selectModule (module);
+            feedAudio (proc, 0.2);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (30);
+            editor->forceUpdate();
+            juce::Image img (juce::Image::ARGB, 1280, 800, true);
+            const auto t0 = juce::Time::getMillisecondCounterHiRes();
+            const int frames = 30;
+            for (int i = 0; i < frames; ++i)
+            {
+                juce::Graphics g (img);
+                editor->paintEntireComponent (g, true);
+            }
+            const auto upd0 = juce::Time::getMillisecondCounterHiRes();
+            for (int i = 0; i < frames; ++i)
+                editor->forceUpdate();
+            const auto t1 = juce::Time::getMillisecondCounterHiRes();
+            std::printf ("%-12s module %2d: paint %6.2f ms/frame, update %5.2f ms/frame\n", tab, module, (upd0 - t0) / frames, (t1 - upd0) / frames);
+        };
+        // the most expensive components of the Master view with the Multiband editor
+        editor->showTab ("Master");
+        editor->selectModule (2);
+        editor->forceUpdate();
+        std::function<void (juce::Component&, int)> walk = [&] (juce::Component& c, int depth)
+        {
+            for (auto* ch : c.getChildren())
+            {
+                if (! ch->isVisible() || ch->getWidth() <= 0 || ch->getHeight() <= 0)
+                    continue;
+                juce::Image img (juce::Image::ARGB, ch->getWidth(), ch->getHeight(), true);
+                juce::Graphics g (img);
+                ch->paintEntireComponent (g, true);
+                const auto t0 = juce::Time::getMillisecondCounterHiRes();
+                for (int i = 0; i < 20; ++i)
+                    ch->paintEntireComponent (g, true);
+                const double ms = (juce::Time::getMillisecondCounterHiRes() - t0) / 20.0;
+                if (ms > 0.15)
+                    std::printf ("%*s%s %s %dx%d: %.2f ms\n", depth * 2, "", typeid (*ch).name(), ch->getName().toRawUTF8(), ch->getWidth(), ch->getHeight(), ms);
+                if (depth < 4 && ms > 0.3)
+                    walk (*ch, depth + 1);
+            }
+        };
+        walk (*editor, 0);
+        for (const char* tab : { "Eyes", "Low-End", "Stereo", "Spectrogram", "Album", "References" })
+            bench (tab, -1);
+        for (int m = 0; m < mm::ui::numModuleCards; ++m)
+            bench ("Master", m);
+        return 0;
+    }
     const auto shot = [&] (int w, int h, const char* tab, int module, const juce::String& file)
     {
         editor->setSize (w, h);
@@ -243,6 +301,33 @@ int runGallery (const juce::File& dir)
     shot (1600, 1000, "Master", 3, "scale125-master-le.png");
     shot (1920, 1200, "Master", 8, "scale150-master-li.png");
     shot (640, 400, "Master", 3, "compact-master-le.png");
+    // D-060: Stereo (mockup v27) with the guard at work, at 125 %, compact and in Russian
+    {
+        const auto setP = [&proc] (const char* id, float v)
+        {
+            auto* prm = proc.getValueTreeState().getParameter (id);
+            prm->setValueNotifyingHost (prm->convertTo0to1 (v));
+        };
+        setP ("st_guard_on", 1.0f);
+        setP ("st_guard_thr", 0.995f);
+        setP ("st_mid_width", 140.0f);
+        setP ("st_high_width", 160.0f);
+        setP ("st_ms_balance", 2.0f);
+        setP ("st_lr_balance", -0.4f);
+        shot (1280, 800, "Master", 6, "master-st-guard.png");
+        shot (1600, 1000, "Master", 6, "scale125-master-st.png");
+        shot (640, 400, "Master", 6, "compact-master-st.png");
+        mm::ui::setLanguage (mm::ui::Language::russian);
+        shot (1280, 800, "Master", 6, "ru-master-st.png");
+        mm::ui::setLanguage (mm::ui::Language::english);
+        for (const char* id : { "st_guard_on", "st_guard_thr", "st_mid_width", "st_high_width", "st_ms_balance", "st_lr_balance" })
+        {
+            auto* prm = proc.getValueTreeState().getParameter (id);
+            prm->setValueNotifyingHost (prm->getDefaultValue());
+        }
+        shot (1280, 800, "Master", 6, "master-st-default.png");
+        setP ("st_high_width", 120.0f);
+    }
     // D-058: the tip card in place of Checks, inline under a row, floating where no Checks panel is shown
     {
         const std::function<juce::Component* (juce::Component&, const juce::String&, const char*, int)> find =
@@ -361,6 +446,7 @@ int runGallery (const juce::File& dir)
 
 int main (int argc, char** argv)
 {
+    std::setvbuf (stdout, nullptr, _IONBF, 0); // progress stays visible if a step crashes
     juce::ScopedJuceInitialiser_GUI gui;
     if (const auto g = juce::SystemStats::getEnvironmentVariable ("MM_GALLERY", {}); g.isNotEmpty())
         return runGallery (juce::File (g));
@@ -643,7 +729,8 @@ int main (int argc, char** argv)
                                         { "k:pq.loboost", "", 0 }, { "k:pq.lowcut", "", 0 }, { "k:le.sub.amount", "", 0 }, { "k:le.lift", "", 0 },
                                         { "k:le.trans", "", 0 }, { "k:st.mid", "", 0 }, { "k:li.again", "", 0 }, { "k:bc.thr", "", 0 }, { "c:le.solo", "", 0 },
                                         { "c:in.hpf", "", 0 }, { "c:mb.bypass", "band", 3 }, { "k:if.effect", "", 0 }, { "c:sat.mute", "satBand", 2 },
-                                        { "c:sat.type", "satBand", 0 }, { "c:in.polL", "", 0 }, { "m:li", "", 0 } })
+                                        { "c:sat.type", "satBand", 0 }, { "c:in.polL", "", 0 }, { "m:li", "", 0 }, { "k:st.lr", "", 0 }, { "c:st.solo", "", 0 },
+                                        { "c:st.corrband", "", 0 }, { "c:st.lrmeter", "", 0 }, { "k:st.bal", "", 0 } })
         {
             fake.getProperties().clear();
             if (juce::String (prop).isNotEmpty())

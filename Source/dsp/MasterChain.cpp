@@ -36,7 +36,7 @@ struct ParamPtrsImpl
     A busModel, busThr, busRatio, busAtt, busRel, busRelAuto, busKnee, busSc, busMix, busDetect, busLink, busMakeup, busMakeupDb;
     struct SatBand { A drive, type, bias, mix, out, solo, mute; };
     std::array<SatBand, params::satBands> satb {};
-    A stSplit, stMid, stHigh, stBal, stGuard, stGuardThr;
+    A stSplit, stMid, stHigh, stBal, stGuard, stGuardThr, stLr, stSoloMid, stSoloHigh;
     A inflInput, inflEffect, inflCurve, inflOutput, inflClip, inflSplit;
     A limLook, limRel, limRelAuto, limMode, limDrive, limCeil, limLink, limTrans, limBands, limAGain, limASpeed, limATrans, limClip, limLevel, limSoft, limDens, limOutClip;
     A outGain, outDither, outBits;
@@ -142,6 +142,9 @@ ParamPtrsImpl resolve (const params::Raw& r)
     p.stBal = r.get ("st_ms_balance");
     p.stGuard = r.get ("st_guard_on");
     p.stGuardThr = r.get ("st_guard_thr");
+    p.stLr = r.get ("st_lr_balance");
+    p.stSoloMid = r.get ("st_solo_mid");
+    p.stSoloHigh = r.get ("st_solo_high");
     p.inflInput = r.get ("infl_input");
     p.inflEffect = r.get ("infl_effect");
     p.inflCurve = r.get ("infl_curve");
@@ -340,6 +343,9 @@ void MasterChain::readSettings() noexcept
     st.balanceDb = v (q.stBal);
     st.guardOn = bv (q.stGuard);
     st.guardThreshold = v (q.stGuardThr);
+    st.lrBalanceDb = v (q.stLr);
+    st.soloMid = bv (q.stSoloMid);
+    st.soloHigh = bv (q.stSoloHigh);
 
     auto& inf = inflModule.settings;
     inf.inputDb = v (q.inflInput);
@@ -440,11 +446,8 @@ void MasterChain::updateLinearPhase()
     if (mbs.linearPhase)
     {
         const auto key = keyOf (mbs);
-        if (key != lastMbKey)
-        {
-            mbModule.buildLinearPhase (mbs);
+        if (key != lastMbKey && mbModule.buildLinearPhase (mbs)) // false: the audio thread has not taken the last kernels yet
             lastMbKey = key;
-        }
     }
     else
     {
@@ -489,8 +492,8 @@ bool MasterChain::process (juce::AudioBuffer<float>& buffer) noexcept
                 preLimiterTpOvers.fetch_add (tpOvers, std::memory_order_relaxed);
             }
             bool want = s.onParam == nullptr || s.onParam->load (std::memory_order_relaxed) >= 0.5f;
-            if (si == limiter && want && isLimiterIdle())
-                want = false; // D-056: idle, the bypass path (same latency) passes the audio
+            if (want && ((si == limiter && isLimiterIdle()) || s.module->idle()))
+                want = false; // D-056, D-059: idle, the bypass path (same latency) passes the audio
             if (want && ! s.on && s.fade <= 0.0)
                 s.module->reset(); // start clean, fade in from the delayed dry signal
             s.on = want;

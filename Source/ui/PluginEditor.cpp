@@ -366,12 +366,16 @@ MasterMindEditor::MasterMindEditor (MasterMindProcessor& p) : AudioProcessorEdit
     lastSavedSize = stored;
     setSize (initial.width, initial.height);
     initialised = true;
+    for (auto* prm : processorRef.getParameters())
+        prm->addListener (this);
     startTimerHz (30);
 }
 
 MasterMindEditor::~MasterMindEditor()
 {
     stopTimer();
+    for (auto* prm : processorRef.getParameters())
+        prm->removeListener (this);
     processorRef.onStateRestored = nullptr;
     saveSizeIfChanged();
     processorRef.syncExtraState();
@@ -673,8 +677,19 @@ void MasterMindEditor::placeTip()
 
 void MasterMindEditor::timerCallback()
 {
-    if (ctx.engine.copySnapshot (ctx.snap, lastSerial))
+    // D-059: while the host is stopped no new analysis arrives; the views then repaint only after a
+    // parameter change, a mouse move, or at the 4 Hz keep-alive (nothing they show can change)
+    const bool newSnapshot = ctx.engine.copySnapshot (ctx.snap, lastSerial);
+    if (newSnapshot)
         lastSerial = ctx.snap.serial;
+    const auto mouse = juce::Desktop::getInstance().getMainMouseSource().getScreenPosition();
+    // D-061: a plain mouse move changes nothing the views draw from (hover effects repaint themselves);
+    // a drag still counts
+    const bool mouseMoved = mouse != lastMouse && juce::Desktop::getInstance().getMainMouseSource().isDragging();
+    lastMouse = mouse;
+    const bool busy = newSnapshot || paramsTouched.exchange (false, std::memory_order_relaxed) || mouseMoved || forceNext
+                      || frame % 8 == 0;
+    forceNext = false;
     ctx.engine.setTargets ([&]
     {
         auto t = ctx.refs.checkTargets();
@@ -697,25 +712,29 @@ void MasterMindEditor::timerCallback()
         repaint();
     }
     ++frame;
-    if (frame % 3 == 0)
+    if (frame % 3 == 0 && busy)
         topBar->update();
-    footer->repaint();
-    if (spectrumCompact->isVisible())
-        spectrumCompact->update();
-    if (master->isVisible())
-        master->update();
-    if (eyes->isVisible())
-        eyes->update();
-    if (checksCompact->isVisible())
-        checksCompact->repaint();
-    if (lowEnd->isVisible())
-        lowEnd->update();
-    if (stereo->isVisible())
-        stereo->update();
-    if (spectrogram->isVisible())
-        spectrogram->update();
-    if (albumView->isVisible() && frame % 15 == 0)
-        albumView->update();
+    if (frame % 5 == 0)
+        footer->repaint(); // the CPU figure at 6 Hz
+    if (busy)
+    {
+        if (spectrumCompact->isVisible())
+            spectrumCompact->update();
+        if (master->isVisible())
+            master->update();
+        if (eyes->isVisible())
+            eyes->update();
+        if (checksCompact->isVisible())
+            checksCompact->repaint();
+        if (lowEnd->isVisible())
+            lowEnd->update();
+        if (stereo->isVisible())
+            stereo->update();
+        if (spectrogram->isVisible())
+            spectrogram->update();
+        if (albumView->isVisible() && frame % 15 == 0)
+            albumView->update();
+    }
     if (! tipPinned)
         updateTooltip();
     if (toast.isNotEmpty() && juce::Time::getMillisecondCounterHiRes() > toastUntil)

@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>MasterMind Stereo v27</title>
+<!-- Mockup v27 (2026-12-03): the Stereo module editor redrawn (D-059). Guard action per band,
+     per-band output correlation, locked low band, balance that keeps loudness. Items tagged NEW are
+     proposals that need the user's approval (new parameters). -->
+<style>
+:root { --bg:#111317; --panel:#171a20; --panel2:#1d2129; --sunk:#0d0f13; --line:#272c35; --line2:#343a46;
+  --text:#e8eaee; --text2:#a4acb9; --text3:#6f7786; --blue:#4ea1ff; --orange:#ff9f43; --yellow:#ffd84d;
+  --ok:#3ccf91; --warn:#f2c23a; --bad:#ff5468; --cyan:#4fd1e8; --violet:#a98bff; --sel:#2b4a73; }
+* { box-sizing:border-box; }
+body { margin:0; background:#0b0c0f; color:var(--text); font-family:"Segoe UI",system-ui,sans-serif; }
+.stage { transform-origin:0 0; }
+.ed { width:862px; height:388px; background:var(--panel); border:1px solid var(--line); border-radius:10px; position:relative; overflow:hidden; }
+.hd { height:34px; display:flex; align-items:center; gap:10px; padding:0 12px; border-bottom:1px solid var(--line); }
+.dot { width:12px; height:12px; border-radius:50%; background:var(--ok); box-shadow:0 0 0 2px #1f4f3a; }
+.hd b { font-size:13.5px; font-weight:600; }
+.hd i { font-style:normal; font-size:12px; color:var(--text3); }
+.sp { flex:1; }
+.pill { height:24px; border:1px solid var(--line2); border-radius:6px; background:var(--panel2); font-size:12px; color:var(--text2); display:flex; align-items:center; gap:7px; padding:0 10px; }
+.pill.on { background:var(--sel); border-color:#3c6aa3; color:var(--text); }
+.led { width:8px; height:8px; border-radius:50%; background:var(--text3); }
+.led.ok { background:var(--ok); } .led.act { background:var(--orange); box-shadow:0 0 6px var(--orange); }
+.new { outline:1.5px dashed var(--yellow); outline-offset:2px; position:relative; }
+.newtag { position:absolute; top:-9px; right:-6px; background:var(--yellow); color:#15171b; font-size:9.5px; font-weight:700; padding:0 4px; border-radius:3px; letter-spacing:.3px; }
+.body { position:absolute; top:34px; left:0; right:0; bottom:0; }
+svg text { font-family:"Segoe UI",system-ui,sans-serif; }
+.knobs { position:absolute; left:10px; right:10px; bottom:8px; height:96px; display:flex; gap:10px; }
+.grp { background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:5px 8px 4px; display:flex; flex-direction:column; }
+.grp .gt { font-size:11px; color:var(--text3); display:flex; gap:8px; }
+.grp .gt em { font-style:normal; color:var(--text2); }
+.grp .row { display:flex; gap:6px; flex:1; align-items:flex-end; }
+.knob { width:64px; display:flex; flex-direction:column; align-items:center; font-size:11px; color:var(--text3); position:relative; }
+.knob .v { font-size:12.5px; color:var(--text); font-weight:600; margin-top:1px; }
+.status { font-size:12px; line-height:1.4; color:var(--text2); flex:1; padding:0 0 4px 4px; }
+.status b { font-weight:600; }
+/* page chrome */
+.page { padding:16px 20px 30px; }
+.page h1 { font-size:18px; margin:0 0 4px; font-weight:600; }
+.page .sub { color:var(--text3); font-size:13px; margin-bottom:12px; }
+.tabs { display:flex; gap:6px; margin:0 0 12px; flex-wrap:wrap; }
+.tabs button { font:inherit; font-size:13px; color:var(--text2); background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:6px 12px; cursor:pointer; }
+.tabs button.on { background:var(--sel); color:var(--text); border-color:#3c6aa3; }
+.note { margin-top:14px; max-width:860px; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px 16px; font-size:13.5px; line-height:1.5; }
+.note h2 { font-size:15px; margin:0 0 6px; }
+.note ul { margin:0; padding-left:18px; } .note li { margin:3px 0; }
+</style>
+</head>
+<body>
+<div class="page" id="page">
+<h1>MasterMind — макет v27: модуль Stereo</h1>
+<div class="sub">новый вид панели модуля · жёлтая пунктирная рамка «NEW» — предложения, которые нужно одобрить отдельно</div>
+<div class="tabs" id="tabs"></div>
+<div id="frame"></div>
+<div class="note" id="note"></div>
+</div>
+<script>
+const STATES = {
+  act:  { title:'100 % · Guard работает', scale:1, compact:false, guard:true, midW:140, highW:160, midEff:140, highEff:104, split:4000, low:120, bal:2.0, thr:0.0, corrMid:0.21, corrHigh:0.00, corrAll:0.18, mixMid:38, mixHigh:61, refMid:45, refHigh:70, lr:-0.4,
+    note:['Guard сузил верхнюю полосу со 160 % до 104 %: оранжевая штриховка показывает, сколько ширины он убрал, а подпись — на сколько.','Под каждой полосой — её корреляция на выходе и белая метка порога. Видно, что High стоит ровно на пороге 0.00.','M/S-баланс теперь меняет соотношение центра и сторон, а общая громкость остаётся прежней.','Лампа у кнопки Guard горит оранжевым, когда он работает, и зелёным, когда включён, но не вмешивается.']},
+  idle: { title:'100 % · Guard включён, не вмешивается', scale:1, compact:false, guard:true, midW:110, highW:120, midEff:110, highEff:120, split:4000, low:120, bal:0, thr:0.0, corrMid:0.46, corrHigh:0.31, corrAll:0.52, mixMid:38, mixHigh:61, refMid:45, refHigh:70, lr:0.1,
+    note:['Обычное состояние: ширина задана, корреляция выше порога, Guard ничего не трогает (зелёная лампа).','Нижняя полоса (до частоты Mono из Low-End) серая с замком: её модуль не трогает никогда.']},
+  off:  { title:'100 % · по умолчанию (модуль прозрачен)', scale:1, compact:false, guard:false, midW:100, highW:100, midEff:100, highEff:100, split:4000, low:120, bal:0, thr:0.0, corrMid:0.55, corrHigh:0.40, corrAll:0.61, mixMid:38, mixHigh:61, refMid:45, refHigh:70, lr:0.0,
+    note:['Все ручки по умолчанию: модуль ничего не меняет и не тратит процессор (надпись «прозрачен» в шапке).','Guard выключен: полоски корреляции под полосами остаются, но без метки порога.']},
+  s125: { title:'125 %', scale:1.25, compact:false, guard:true, midW:140, highW:160, midEff:140, highEff:104, split:4000, low:120, bal:2.0, thr:0.0, corrMid:0.21, corrHigh:0.00, corrAll:0.18, mixMid:38, mixHigh:61, refMid:45, refHigh:70, lr:-0.4,
+    note:['При масштабе 125 % (и 150 %) раскладка та же, всё просто крупнее.']},
+  cmp:  { title:'Компактный 640 × 400', scale:1, compact:true, guard:true, midW:140, highW:160, midEff:140, highEff:104, split:4000, low:120, bal:2.0, thr:0.0, corrMid:0.21, corrHigh:0.00, corrAll:0.18, mixMid:38, mixHigh:61, refMid:45, refHigh:70, lr:-0.4,
+    note:['В компактном окне гониометр скрыт, график ниже; полоски корреляции и ручки остаются.']},
+};
+const fmin=20,fmax=20000;
+function fx(f,x0,w){ return x0 + w*Math.log(f/fmin)/Math.log(fmax/fmin); }
+function sgn(v,d=2){ const s=Math.abs(v).toFixed(d); return Math.abs(v)<0.5*Math.pow(10,-d)? s : (v<0?'−':'+')+s; }
+function knobSvg(val,min,max,col,bip){
+  const a0=-135,a1=135, t=(val-min)/(max-min), a=a0+(a1-a0)*t, r=15, cx=20, cy=20;
+  const p=(ang)=>[cx+r*Math.sin(ang*Math.PI/180), cy-r*Math.cos(ang*Math.PI/180)];
+  const arc=(s,e)=>{ const [x1,y1]=p(s),[x2,y2]=p(e); const large=Math.abs(e-s)>180?1:0; return `M${x1},${y1} A${r},${r} 0 ${large} ${e>s?1:0} ${x2},${y2}`; };
+  const from = bip?0:a0;
+  return `<svg width="40" height="40"><path d="${arc(a0,a1)}" stroke="#2d323c" stroke-width="3.5" fill="none" stroke-linecap="round"/>
+   ${Math.abs(a-from)>0.5?`<path d="${arc(Math.min(from,a),Math.max(from,a))}" stroke="${col}" stroke-width="3.5" fill="none" stroke-linecap="round"/>`:''}
+   <circle cx="20" cy="20" r="10.5" fill="#262a33" stroke="#3a404c"/><line x1="20" y1="20" x2="${p(a)[0]*0.62+20*0.38}" y2="${p(a)[1]*0.62+20*0.38}" stroke="#e8eaee" stroke-width="2" stroke-linecap="round"/></svg>`;
+}
+function knob(label,val,txt,min,max,col,bip,isNew){
+  return `<div class="knob${isNew?' new':''}">${isNew?'<span class="newtag">NEW</span>':''}${knobSvg(val,min,max,col,bip)}<div class="v">${txt}</div><div>${label}</div></div>`;
+}
+function graph(s,W,H){
+  const x0=34,x1=W-8,w=x1-x0, top=H<200?34:44, gh=H-top-56, base=top+gh, yOf=(p)=>base-gh*p/200;
+  const xl=fx(s.low,x0,w), xs=fx(s.split,x0,w);
+  let g=`<svg width="${W}" height="${H}">
+  <defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="rgba(255,159,67,.10)"/><line x1="0" y1="0" x2="0" y2="6" stroke="rgba(255,159,67,.75)" stroke-width="2"/></pattern>
+  <pattern id="lock" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><line x1="0" y1="0" x2="0" y2="7" stroke="#252a33" stroke-width="3"/></pattern></defs>
+  <rect x="${x0}" y="${top}" width="${w}" height="${gh}" fill="#0d0f13" rx="4"/>`;
+  // grid
+  for(const p of [0,50,100,150,200]){ const y=yOf(p); g+=`<line x1="${x0}" x2="${x1}" y1="${y}" y2="${y}" stroke="${p==100?'#3a404c':'#1e222a'}" ${p==100?'stroke-dasharray="4 3"':''}/><text x="${x0-5}" y="${y+4}" fill="#6f7786" font-size="10.5" text-anchor="end">${p}</text>`; }
+  for(const f of [50,100,200,500,1000,2000,5000,10000]){ const x=fx(f,x0,w); g+=`<line x1="${x}" x2="${x}" y1="${top}" y2="${base}" stroke="#1a1e25"/><text x="${x}" y="${base+13}" fill="#6f7786" font-size="10.5" text-anchor="middle">${f>=1000?(f/1000)+'k':f}</text>`; }
+  // low locked band
+  g+=`<rect x="${x0}" y="${top}" width="${xl-x0}" height="${gh}" fill="url(#lock)"/><rect x="${x0}" y="${yOf(100)}" width="${xl-x0}" height="${base-yOf(100)}" fill="rgba(111,119,134,.18)"/>
+  <g transform="translate(${(x0+xl)/2-6},${top+10})"><rect x="1" y="6" width="10" height="8" rx="1.5" fill="#6f7786"/><path d="M3,6 V4 a3,3 0 0 1 6,0 V6" stroke="#6f7786" stroke-width="1.6" fill="none"/></g>
+  <text x="${(x0+xl)/2}" y="${top+38}" fill="#a4acb9" font-size="11" text-anchor="middle">Low</text>
+  <text x="${(x0+xl)/2}" y="${top+52}" fill="#6f7786" font-size="10.5" text-anchor="middle">не трогается</text>`;
+  // bands
+  const band=(xa,xb,set,eff,col,name,mix,ref)=>{
+    let o=`<rect x="${xa+1}" y="${yOf(eff)}" width="${xb-xa-2}" height="${base-yOf(eff)}" fill="${col}" fill-opacity=".16"/>`;
+    if(set>eff+0.5) o+=`<rect x="${xa+1}" y="${yOf(set)}" width="${xb-xa-2}" height="${yOf(eff)-yOf(set)}" fill="url(#hatch)"/>
+       <line x1="${xa+1}" x2="${xb-1}" y1="${yOf(set)}" y2="${yOf(set)}" stroke="${col}" stroke-width="1.5" stroke-dasharray="5 3"/>`;
+    o+=`<line x1="${xa+1}" x2="${xb-1}" y1="${yOf(eff)}" y2="${yOf(eff)}" stroke="${col}" stroke-width="2.5"/>`;
+    o+=`<line x1="${xa+6}" x2="${xb-6}" y1="${yOf(mix)}" y2="${yOf(mix)}" stroke="#e8eaee" stroke-width="1.4" stroke-opacity=".75"/>`;
+    o+=`<line x1="${xa+6}" x2="${xb-6}" y1="${yOf(ref)}" y2="${yOf(ref)}" stroke="#e8eaee" stroke-width="1.2" stroke-dasharray="3 3" stroke-opacity=".6"/>`;
+    const hx=(xa+xb)/2, hy=yOf(set);
+    o+=`<circle cx="${hx}" cy="${hy}" r="6.5" fill="${col}" stroke="#0d0f13" stroke-width="2"/>`;
+    const lab = `${name} ${set} %`;
+    const tw = lab.length*6.6+16, ty= hy-30;
+    o+=`<rect x="${hx-tw/2}" y="${ty}" width="${tw}" height="19" rx="4" fill="#0d0f13" stroke="${col}"/><text x="${hx}" y="${ty+13.5}" fill="#e8eaee" font-size="11.5" font-weight="600" text-anchor="middle">${lab}</text>`;
+    if(set>eff+0.5){ const gy=(yOf(set)+yOf(eff))/2; o+=`<rect x="${hx-48}" y="${gy-9}" width="96" height="18" rx="9" fill="#ff9f43"/><text x="${hx}" y="${gy+4}" fill="#15171b" font-size="11" font-weight="700" text-anchor="middle">Guard → ${eff} %</text>`; }
+    return o;
+  };
+  g+=band(xl,xs,s.midW,s.midEff,'#4fd1e8','Mid',s.mixMid,s.refMid);
+  g+=band(xs,x1,s.highW,s.highEff,'#a98bff','High',s.mixHigh,s.refHigh);
+  // split handle
+  g+=`<line x1="${xs}" x2="${xs}" y1="${top}" y2="${base}" stroke="#ffd84d" stroke-width="2"/><rect x="${xs-26}" y="${base-20}" width="52" height="17" rx="4" fill="#ffd84d"/><text x="${xs}" y="${base-7.5}" fill="#15171b" font-size="11" font-weight="700" text-anchor="middle">${(s.split/1000).toFixed(1)} kHz</text>`;
+  g+=`<line x1="${xl}" x2="${xl}" y1="${top}" y2="${base}" stroke="#6f7786" stroke-width="1.2" stroke-dasharray="3 3"/>`;
+  // legend
+  g+=`<text x="${x0}" y="14" fill="#6f7786" font-size="11">ширина, %</text>
+  <g transform="translate(${x1-262},2)"><rect width="262" height="16" rx="3" fill="#0d0f13"/><line x1="8" x2="22" y1="8" y2="8" stroke="#4fd1e8" stroke-width="2.5"/><text x="26" y="12" fill="#a4acb9" font-size="10.5">модуль</text>
+  <line x1="74" x2="88" y1="8" y2="8" stroke="#e8eaee" stroke-width="1.4"/><text x="92" y="12" fill="#a4acb9" font-size="10.5">ваш микс</text>
+  <line x1="148" x2="162" y1="8" y2="8" stroke="#e8eaee" stroke-dasharray="3 3"/><text x="166" y="12" fill="#a4acb9" font-size="10.5">референс</text>
+  <rect x="222" y="3" width="10" height="10" fill="url(#hatch)"/><text x="236" y="12" fill="#a4acb9" font-size="10.5">Guard</text></g>`;
+  // per-band correlation strips
+  const strip=(xa,xb,c,name,col)=>{
+    const y=base+22, bw=xb-xa-16, bx=xa+8, h=12, cxp=(v)=>bx+bw*(v+1)/2;
+    let o=`<rect x="${bx}" y="${y}" width="${bw}" height="${h}" rx="3" fill="#0d0f13" stroke="#272c35"/>
+    <rect x="${bx}" y="${y}" width="${bw/2}" height="${h}" rx="3" fill="rgba(255,84,104,.18)"/>`;
+    const cc = c < s.thr+0.02 && s.guard ? '#ff9f43' : (c<0?'#ff5468':'#3ccf91');
+    o+=`<rect x="${Math.min(cxp(0),cxp(c))}" y="${y+2}" width="${Math.abs(cxp(c)-cxp(0))}" height="${h-4}" rx="2" fill="${cc}"/>`;
+    o+=`<line x1="${cxp(0)}" x2="${cxp(0)}" y1="${y}" y2="${y+h}" stroke="#3a404c"/>`;
+    if(s.guard) o+=`<rect x="${cxp(s.thr)-1}" y="${y-3}" width="2" height="${h+6}" fill="#fff"/>`;
+    o+=`<text x="${bx}" y="${y+h+13}" fill="#6f7786" font-size="10.5">корр. ${name}</text><text x="${bx+bw}" y="${y+h+13}" fill="${cc}" font-size="11" font-weight="600" text-anchor="end">${sgn(c)}</text>`;
+    return o;
+  };
+  g+=strip(xl,xs,s.corrMid,'Mid'); g+=strip(xs,x1,s.corrHigh,'High');
+  
+  // side solo (NEW)
+  g+=`</svg>`;
+  return g;
+}
+function soloBtns(s,W,gH){
+  const x0=34,w=W-8-x0, xl=fx(s.low,x0,w), xs=fx(s.split,x0,w);
+  const b=(x)=>`<div class="new" style="position:absolute;left:${x-38}px;top:${gH-82}px;width:76px;height:20px;border:1px solid #343a46;border-radius:5px;background:#1d2129;font-size:11px;color:#a4acb9;display:flex;align-items:center;justify-content:center;gap:4px"><span class="newtag">NEW</span>Solo Side</div>`;
+  return b((xl+xs)/2) + b((xs+W-8)/2);
+}
+function scope(s,size){
+  const c=size/2, r=size/2-14;
+  let o=`<svg width="${size}" height="${size}"><rect width="${size}" height="${size}" rx="6" fill="#0d0f13" stroke="#272c35"/>
+  <circle cx="${c}" cy="${c}" r="${r}" fill="none" stroke="#1e222a"/><line x1="${c}" y1="${c-r}" x2="${c}" y2="${c+r}" stroke="#1e222a"/><line x1="${c-r}" y1="${c}" x2="${c+r}" y2="${c}" stroke="#1e222a"/>
+  <line x1="${c-r*.7}" y1="${c-r*.7}" x2="${c+r*.7}" y2="${c+r*.7}" stroke="#1a1e25"/><line x1="${c+r*.7}" y1="${c-r*.7}" x2="${c-r*.7}" y2="${c+r*.7}" stroke="#1a1e25"/>
+  <text x="${c}" y="11" fill="#a4acb9" font-size="10" text-anchor="middle">M</text><text x="${c-r*.72-6}" y="${c-r*.72}" fill="#6f7786" font-size="10">L</text><text x="${c+r*.72}" y="${c-r*.72}" fill="#6f7786" font-size="10">R</text>
+  <text x="4" y="${c+4}" fill="#6f7786" font-size="10">−S</text><text x="${size-18}" y="${c+4}" fill="#6f7786" font-size="10">+S</text>`;
+  // cloud of points
+  let seed=7; const rnd=()=>{ seed=(seed*16807)%2147483647; return seed/2147483647; };
+  const spread = 0.12 + (1-s.corrAll)*0.35;
+  for(let i=0;i<900;i++){ const g1=(rnd()+rnd()+rnd()-1.5)/1.5, g2=(rnd()+rnd()+rnd()-1.5)/1.5; const x=c+g2*r*spread+ s.lr*6, y=c+g1*r*0.85; o+=`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="0.9" fill="#ff9f43" fill-opacity=".55"/>`; }
+  return o+`</svg>`;
+}
+function corrBar(s,W){
+  const h=12, cxp=(v)=>W*(v+1)/2;
+  let o=`<svg width="${W}" height="44"><text x="0" y="11" fill="#6f7786" font-size="11">Корреляция, вся полоса</text><text x="${W}" y="11" fill="#e8eaee" font-size="12.5" font-weight="600" text-anchor="end">${sgn(s.corrAll)}</text>
+  <defs><linearGradient id="cg" x1="0" x2="1"><stop offset="0" stop-color="#ff5468" stop-opacity=".55"/><stop offset=".5" stop-color="#f2c23a" stop-opacity=".35"/><stop offset="1" stop-color="#3ccf91" stop-opacity=".55"/></linearGradient></defs>
+  <rect x="0" y="17" width="${W}" height="${h}" rx="3" fill="url(#cg)"/><rect x="${cxp(s.corrAll)-1.5}" y="15" width="3" height="${h+4}" fill="#fff"/>`;
+  if(s.guard) o+=`<polygon points="${cxp(s.thr)-4},${17+h+9} ${cxp(s.thr)+4},${17+h+9} ${cxp(s.thr)},${17+h+3}" fill="#ff9f43"/>`;
+  o+=`<text x="0" y="42" fill="#6f7786" font-size="10.5">−1</text><text x="${W}" y="42" fill="#6f7786" font-size="10.5" text-anchor="end">+1</text>`;
+  if(s.guard) o+=`<text x="${W/2}" y="42" fill="#ff9f43" font-size="10.5" text-anchor="middle">▲ порог Guard ${sgn(s.thr)}</text>`;
+  return o+`</svg>`;
+}
+function lrBar(s,W){
+  const pct=50+s.lr*5, cx=W*pct/100;
+  return `<div class="new" style="margin-top:6px"><span class="newtag">NEW</span><svg width="${W}" height="30"><text x="0" y="11" fill="#6f7786" font-size="11">Баланс L/R</text><text x="${W}" y="11" fill="#e8eaee" font-size="12" font-weight="600" text-anchor="end">${s.lr==0?'центр':(s.lr<0?'L ':'R ')+Math.abs(s.lr).toFixed(1)+' dB'}</text>
+  <rect x="0" y="17" width="${W}" height="8" rx="3" fill="#0d0f13" stroke="#272c35"/><line x1="${W/2}" x2="${W/2}" y1="15" y2="27" stroke="#3a404c"/><circle cx="${cx}" cy="21" r="4.5" fill="#4ea1ff"/></svg></div>`;
+}
+function editor(s){
+  const compact=s.compact, W= compact?624:862, H= compact?330:388;
+  const gW = compact? W-20 : 578, gH = compact? 190 : 236;
+  const guardLed = !s.guard ? '' : (s.highEff<s.highW||s.midEff<s.midW ? 'act':'ok');
+  const neutral = !s.guard && s.midW==100 && s.highW==100 && s.bal==0;
+  let h=`<div class="ed" style="width:${W}px;height:${H}px"><div class="hd"><span class="dot"></span><b>Stereo</b><i>${compact?'ширина по полосам':'ширина по полосам · Low не трогается · Guard держит моно-совместимость'}</i>${neutral?'<span style="font-size:11px;color:#3ccf91;border:1px solid #2a5a45;border-radius:4px;padding:1px 6px">прозрачен</span>':''}<span class="sp"></span>
+    <div class="pill ${s.guard?'on':''}"><span class="led ${guardLed}"></span>Guard${s.guard?(guardLed=='act'?' · работает':' · ждёт'):' · выкл'}</div></div><div class="body">`;
+  h+=`<div style="position:absolute;left:4px;top:4px">${graph(s,gW,gH)}</div>`;
+  if(!compact) h+=`<div style="position:absolute;left:4px;top:4px;width:${gW}px;height:0">${soloBtns(s,gW,gH)}</div>`;
+  if(!compact){
+    h+=`<div style="position:absolute;left:${gW+16}px;top:8px;width:${W-gW-28}px">${scope(s,128)}<div style="margin-top:8px">${corrBar(s,W-gW-28)}</div>${lrBar(s,W-gW-28)}</div>`;
+  }
+  // knob groups
+  const guardStatus = !s.guard ? '<b style="color:#6f7786">выключен</b><br>включите, чтобы ширина не ломала моно' :
+     (guardLed=='act' ? `<b style="color:#ff9f43">работает</b><br>High: ${s.highW} → ${s.highEff} %` : '<b style="color:#3ccf91">не вмешивается</b><br>корреляция выше порога');
+  h+=`<div class="knobs" style="${compact?'height:88px;bottom:6px':''}">
+    <div class="grp"><div class="gt">Ширина</div><div class="row">${knob('Mid width',s.midW,s.midW+' %',0,200,'#4fd1e8',false)}${knob('High width',s.highW,s.highW+' %',0,200,'#a98bff',false)}${knob('Split',Math.log(s.split/1000)/Math.log(10),(s.split/1000).toFixed(1)+' kHz',0,1,'#ffd84d',false)}</div></div>
+    <div class="grp" style="min-width:${compact?90:160}px"><div class="gt">Баланс</div><div class="row">${knob('M/S',s.bal,sgn(s.bal,1)+' dB',-6,6,'#ff9f43',true)}${compact?'':knob('L/R',s.lr,s.lr==0?'0.0 dB':sgn(s.lr,1)+' dB',-3,3,'#4ea1ff',true,true)}</div></div>
+    <div class="grp" style="flex:1"><div class="gt">Guard${compact?'':' <em>порог корреляции</em>'}</div><div class="row">${knob('Порог',s.thr,sgn(s.thr),-1,1,'#ff9f43',true)}${compact?'':`<div class="status">${guardStatus}</div>`}</div></div>
+  </div>`;
+  return h+`</div></div>`;
+}
+const order=['act','idle','off','s125','cmp'];
+const tabs=document.getElementById('tabs');
+function show(k){
+  const s=STATES[k];
+  [...tabs.children].forEach(b=>b.classList.toggle('on',b.dataset.k==k));
+  document.getElementById('frame').innerHTML=`<div class="stage" style="transform:scale(${s.scale});width:${(s.compact?624:862)*s.scale}px;height:${(s.compact?330:388)*s.scale}px">${editor(s)}</div>`;
+  document.getElementById('note').innerHTML=`<h2>${s.title}</h2><ul>${s.note.map(n=>'<li>'+n+'</li>').join('')}</ul>`;
+}
+order.forEach(k=>{ const b=document.createElement('button'); b.textContent=STATES[k].title; b.dataset.k=k; b.onclick=()=>show(k); tabs.appendChild(b); });
+const q=new URLSearchParams(location.search).get('s');
+show(q&&STATES[q]?q:'act');
+</script>
+</body>
+</html>

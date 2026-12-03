@@ -5,6 +5,7 @@
 #include "TestHost.h"
 #include "analysis/Loudness.h"
 #include "dsp/Filters.h"
+#include "dsp/SatStereo.h"
 
 #include <juce_dsp/juce_dsp.h>
 
@@ -978,4 +979,204 @@ TEST_CASE ("Knob steps: whole numbers except ratios, the true peak ceiling and s
     CHECK (formatStepped (*find ("bus_thr"), -12.4f, 1.0f) == juce::String (juce::CharPointer_UTF8 ("\xe2\x88\x92")) + "12 dB");
     CHECK (formatStepped (*find ("bus_ratio_v"), 1.8399f, 0.1f) == "1.8:1");
     CHECK (formatStepped (*find ("lim_lookahead"), 0.5f, 1.0f) == "0.5 ms"); // the range end keeps its decimals
+}
+
+// ---- D-059 Stereo ---------------------------------------------------------------------------------
+namespace
+{
+struct StereoStats { double corrIn, corrOut, levelDb, monoDb; };
+
+/** White noise with mid and side at a ratio that gives the input correlation `corrIn`, through a
+    StereoStage. Statistics over the last two seconds. */
+StereoStats runStereoNoise (mm::dsp::StereoStage::Settings st, double corrIn, std::vector<float>* outL = nullptr)
+{
+    mm::dsp::StereoStage stage;
+    stage.settings = st;
+    stage.prepare ({ 48000.0, 512 });
+    const double ratio = std::sqrt ((1.0 - corrIn) / (1.0 + corrIn));
+    juce::Random rnd (11);
+    const int n = 3 * 48000, skip = 48000;
+    std::vector<float> l ((size_t) n), r ((size_t) n);
+    for (int i = 0; i < n; ++i)
+    {
+        const double m = rnd.nextFloat() - 0.5, s = (rnd.nextFloat() - 0.5) * ratio;
+        l[(size_t) i] = (float) (0.5 * (m + s));
+        r[(size_t) i] = (float) (0.5 * (m - s));
+    }
+    const auto l0 = l, r0 = r;
+    for (int i = 0; i < n; i += 512)
+        stage.process (l.data() + i, r.data() + i, std::min (512, n - i));
+    auto stats = [&] (const std::vector<float>& a, const std::vector<float>& b, double& corr, double& level, double& mono)
+    {
+        double ab = 0, aa = 0, bb = 0, mm = 0;
+        for (int i = skip; i < n; ++i)
+        {
+            const double x = a[(size_t) i], y = b[(size_t) i];
+            ab += x * y, aa += x * x, bb += y * y, mm += 0.25 * (x + y) * (x + y);
+        }
+        corr = ab / std::sqrt (aa * bb);
+        level = 10.0 * std::log10 (0.5 * (aa + bb));
+        mono = 10.0 * std::log10 (mm);
+    };
+    StereoStats in {}, out {};
+    stats (l0, r0, in.corrIn, in.levelDb, in.monoDb);
+    stats (l, r, out.corrOut, out.levelDb, out.monoDb);
+    if (outL != nullptr)
+        *outL = l;
+    return { in.corrIn, out.corrOut, out.levelDb - in.levelDb, out.monoDb - in.monoDb };
+}
+} // namespace
+
+TEST_CASE ("Stereo: width keeps the mono sum, neutral settings are idle (D-059)", "[dsp][stereo]")
+{
+    mm::dsp::StereoStage::Settings st;
+    mm::dsp::StereoStage idleCheck;
+    idleCheck.settings = st;
+    CHECK (idleCheck.idle());
+    idleCheck.settings.guardOn = true;
+    CHECK_FALSE (idleCheck.idle());
+
+    st.midWidth = st.highWidth = 2.0f;
+    const auto wide = runStereoNoise (st, 0.3);
+    CHECK (wide.monoDb == Approx (0.0).margin (0.05));
+    CHECK (wide.corrOut < -0.3);
+    st.midWidth = st.highWidth = 0.0f;
+    const auto mono = runStereoNoise (st, 0.3);
+    CHECK (mono.monoDb == Approx (0.0).margin (0.05));
+    CHECK (mono.corrOut > 0.98);
+}
+
+TEST_CASE ("Stereo: the guard holds the output correlation at the threshold (D-059)", "[dsp][stereo]")
+{
+    mm::dsp::StereoStage::Settings st;
+    st.guardOn = true;
+    st.guardThreshold = 0.0f;
+    st.midWidth = st.highWidth = 2.0f;
+    const auto wide = runStereoNoise (st, 0.3); // 200 % alone would give -0.36
+    CHECK (wide.corrOut == Approx (0.0).margin (0.05));
+
+    st.midWidth = st.highWidth = 1.0f;
+    const auto below = runStereoNoise (st, -0.2); // narrows to the threshold, not past it
+    CHECK (below.corrOut == Approx (0.0).margin (0.05));
+
+    st.guardThreshold = 0.5f;
+    const auto above = runStereoNoise (st, 0.3);
+    CHECK (above.corrOut == Approx (0.5).margin (0.05));
+
+    st.guardThreshold = 0.0f;
+    const auto untouched = runStereoNoise (st, 0.3); // above the threshold: the guard does nothing
+    CHECK (untouched.corrOut == Approx (0.3).margin (0.02));
+    CHECK (untouched.levelDb == Approx (0.0).margin (0.05));
+
+    // the closed-form check of the limit, with a panned source (mid*side product not zero)
+    const double a = 1.0, b = 0.8, c = 0.3;
+    const double k = mm::dsp::StereoStage::guardLimit (a, b, c, 2.0, 0.2);
+    CHECK (mm::dsp::StereoStage::scaledCorrelation (a, b, c, k) == Approx (0.2).margin (1.0e-4));
+}
+
+TEST_CASE ("Stereo: balance keeps the loudness and leaves the low band alone (D-059)", "[dsp][stereo]")
+{
+    mm::dsp::StereoStage::Settings st;
+    for (const float balance : { -6.0f, 6.0f })
+    {
+        st.balanceDb = balance;
+        const auto r = runStereoNoise (st, 0.3);
+        CHECK (r.levelDb == Approx (0.0).margin (0.3));
+        CHECK ((balance > 0.0f ? r.corrOut < 0.2 : r.corrOut > 0.4));
+    }
+
+    // a 50 Hz side tone below the 120 Hz split keeps its level at 200 % width and +6 dB balance
+    mm::dsp::StereoStage stage;
+    stage.settings.midWidth = stage.settings.highWidth = 2.0f;
+    stage.settings.balanceDb = 6.0f;
+    stage.prepare ({ 48000.0, 512 });
+    const int n = 96000;
+    std::vector<float> l ((size_t) n), r ((size_t) n);
+    for (int i = 0; i < n; ++i)
+    {
+        const float s = 0.25f * (float) std::sin (twoPi * 50.0 * i / 48000.0);
+        l[(size_t) i] = s;
+        r[(size_t) i] = -s;
+    }
+    for (int i = 0; i < n; i += 512)
+        stage.process (l.data() + i, r.data() + i, std::min (512, n - i));
+    double peak = 0.0;
+    for (int i = n / 2; i < n; ++i)
+        peak = std::max (peak, (double) std::abs (l[(size_t) i]));
+    CHECK (20.0 * std::log10 (peak / 0.25) == Approx (0.0).margin (0.3));
+}
+
+TEST_CASE ("Stereo Side solo is heard, the chain output (the analysis) stays the same (D-060)", "[dsp][stereo][solo]")
+{
+    const double fs = 48000.0;
+    juce::AudioBuffer<float> mix (2, (int) (fs * 2.0));
+    juce::Random rnd (5);
+    for (int i = 0; i < mix.getNumSamples(); ++i)
+    {
+        const float m = rnd.nextFloat() - 0.5f, s = 0.4f * (rnd.nextFloat() - 0.5f);
+        mix.setSample (0, i, m + s);
+        mix.setSample (1, i, m - s);
+    }
+    for (const float width : { 100.0f, 150.0f })
+        for (const char* soloId : { "st_solo_mid", "st_solo_high" })
+        {
+            juce::AudioBuffer<float> outs[2];
+            double soloEnergy = 0.0;
+            for (int withSolo = 0; withSolo < 2; ++withSolo)
+            {
+                Host h;
+                for (auto* id : { "in_on", "eq_on", "mb_on", "lem_on", "bus_on", "sat_on", "clip_on", "lim_on" })
+                    h.set (id, 0.0f);
+                h.set ("st_on", 1.0f);
+                h.set ("st_high_width", width);
+                h.set (soloId, (float) withSolo);
+                auto out = mix;
+                h.chain.prepare (fs, 512, false);
+                for (int s = 0; s < out.getNumSamples(); s += 512)
+                {
+                    const int n = std::min (512, out.getNumSamples() - s);
+                    float* ch[2] = { out.getWritePointer (0) + s, out.getWritePointer (1) + s };
+                    juce::AudioBuffer<float> view (ch, 2, n);
+                    h.chain.process (view);
+                    CHECK (h.chain.soloActive() == (withSolo == 1));
+                    if (withSolo == 1)
+                        for (int i = 0; i < n; ++i)
+                            soloEnergy += (double) h.chain.soloOut().getSample (0, i) * h.chain.soloOut().getSample (0, i);
+                }
+                outs[withSolo] = out;
+            }
+            bool same = true;
+            for (int c = 0; c < 2; ++c)
+                for (int i = 0; i < mix.getNumSamples(); ++i)
+                    same = same && outs[0].getSample (c, i) == outs[1].getSample (c, i);
+            INFO (soloId << " at width " << width);
+            CHECK (same);
+            CHECK (soloEnergy > 1.0);
+        }
+}
+
+TEST_CASE ("Stereo L/R balance moves the mid and high bands, not the low band (D-060)", "[dsp][stereo]")
+{
+    const auto levels = [] (double freq, float lr)
+    {
+        mm::dsp::StereoStage stage;
+        stage.settings.lrBalanceDb = lr;
+        stage.prepare ({ 48000.0, 512 });
+        const int n = 48000;
+        std::vector<float> l ((size_t) n), r ((size_t) n);
+        for (int i = 0; i < n; ++i)
+            l[(size_t) i] = r[(size_t) i] = 0.25f * (float) std::sin (twoPi * freq * i / 48000.0);
+        for (int i = 0; i < n; i += 512)
+            stage.process (l.data() + i, r.data() + i, std::min (512, n - i));
+        double pl = 0.0, pr = 0.0;
+        for (int i = n / 2; i < n; ++i)
+            pl = std::max (pl, (double) std::abs (l[(size_t) i])), pr = std::max (pr, (double) std::abs (r[(size_t) i]));
+        return std::pair<double, double> { 20.0 * std::log10 (pl / 0.25), 20.0 * std::log10 (pr / 0.25) };
+    };
+    const auto mid = levels (1000.0, 3.0f);
+    CHECK (mid.first == Approx (-1.5).margin (0.1));
+    CHECK (mid.second == Approx (1.5).margin (0.1));
+    const auto low = levels (40.0, 3.0f);
+    CHECK (low.first == Approx (0.0).margin (0.2));
+    CHECK (low.second == Approx (0.0).margin (0.2));
 }

@@ -4,6 +4,7 @@
 #include "dsp/Oversampler.h"
 
 #include <array>
+#include <vector>
 
 namespace mm::dsp
 {
@@ -77,7 +78,14 @@ private:
     std::array<Meter, numBands> peakMeters;
 };
 
-/** 4.7 Width per band, mid/side balance and the correlation guard. */
+/** 4.7 Width per band, mid/side balance and the correlation guard (D-059).
+
+    Mid and side go through the same three-band Linkwitz-Riley split (one SIMD lane each), so they
+    keep the same phase. The low band (below the mono-maker frequency) passes unchanged. In the mid
+    and high bands the width scales the side; the balance tilts mid against side at a constant
+    loudness of those bands. The guard reads the correlation the band would have at the output and
+    caps its width so the output correlation stays at or above the threshold. At neutral settings
+    the module is idle and the chain passes the audio bit-exact. */
 class StereoStage final : public Module
 {
 public:
@@ -89,33 +97,60 @@ public:
         float balanceDb = 0.0f;
         bool guardOn = false;
         float guardThreshold = 0.0f;
+        float lrBalanceDb = 0.0f;               // D-060: positive = right louder, mid and high bands only
+        bool soloMid = false, soloHigh = false; // D-060: listen to the side of a band (ears only)
     } settings;
 
     void prepare (const Context& ctx) override;
     void reset() override;
     void process (float* left, float* right, int numSamples) noexcept override;
+    bool idle() const noexcept override
+    {
+        return settings.midWidth == 1.0f && settings.highWidth == 1.0f && settings.balanceDb == 0.0f && ! settings.guardOn
+               && settings.lrBalanceDb == 0.0f && ! settings.soloMid && ! settings.soloHigh;
+    }
+    /** D-050 / D-060: the side of the soloed bands (the same signal in both channels). The module
+        output stays the whole mix, so the analysis (tonal balance, meters) never hears the solo. */
+    bool soloTap (const float*& left, const float*& right) const noexcept override
+    {
+        left = tap.data();
+        right = tap.data();
+        return tapActive;
+    }
 
-    /** Width reduction applied by the guard per band (0..1, 1 = no reduction), for the meter. */
+    /** Width kept by the guard per band (0..1, 1 = no reduction; band 0 is never guarded). */
     float guardFactor (int band) const noexcept { return guardMeters[(size_t) band].get(); }
-    /** Lowest correlation of the guarded bands (mid, high); above 1 when the guard is off. */
-    float guardCorrelation() const noexcept { return corrMeter.get(); }
+    /** Output correlation of a band (1 = mid, 2 = high). */
+    float bandCorrelation (int band) const noexcept { return corrMeters[(size_t) band].get(); }
+    /** Lowest output correlation of the mid and high bands. */
+    float guardCorrelation() const noexcept { return std::min (corrMeters[1].get(), corrMeters[2].get()); }
+
+    /** Output correlation of a band with mid energy a, side energy b and mid*side product c when
+        the side is scaled by k. */
+    static double scaledCorrelation (double a, double b, double c, double k) noexcept;
+    /** Largest side scale (0..kMax) that keeps scaledCorrelation at or above the threshold. */
+    static double guardLimit (double a, double b, double c, double kMax, double threshold) noexcept;
 
 private:
     void updateSplits (double lo, double hi) noexcept;
+    void controlUpdate (int samples) noexcept;
 
     double fs = 48000.0;
-    struct ThreeWay
-    {
-        LinkwitzRiley lo, hi;
-        Cascade ap; // compensation of the low band for the high split
-    };
-    std::array<ThreeWay, 2> split; // mid, side
+    StereoLinkwitzRiley loSplit, hiSplit; // lane 0 = mid, lane 1 = side
+    StereoCascade lowAp;                   // the low band gets the phase of the high split
     FreqRamp lowFreq, highFreq;
-    Ramp midW, highW, bal;
-    std::array<double, 3> corrLR {}, corrLL {}, corrRR {};
-    std::array<double, 3> guard { 1.0, 1.0, 1.0 };
-    double corrCoeff = 0.0, guardCoeff = 0.0;
-    std::array<Meter, 3> guardMeters;
-    Meter corrMeter;
+    Ramp midW, highW, bal, lrBal;
+
+    // smoothed energies per band (1 = mid, 2 = high): mid, side, mid*side
+    std::array<double, 3> eM {}, eS {}, eMS {};
+    // slow energies of the upper bands for the balance loudness: mid, side after the width
+    double eUpM = 0.0, eUpS = 0.0;
+    std::array<double, 3> guard { 1.0, 1.0, 1.0 }, guardTarget { 1.0, 1.0, 1.0 };
+    double gainM = 1.0, gainS = 1.0, gainMStep = 0.0, gainSStep = 0.0; // balance with compensation
+    double lrA = 1.0, lrB = 0.0, lrAStep = 0.0, lrBStep = 0.0;          // L/R balance in mid/side form
+    std::vector<float> tap;
+    bool tapActive = false;
+    double energyCoeff = 0.0, slowCoeff = 0.0, guardAtt = 0.0, guardRel = 0.0;
+    std::array<Meter, 3> guardMeters, corrMeters;
 };
 } // namespace mm::dsp

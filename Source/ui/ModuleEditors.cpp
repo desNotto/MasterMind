@@ -3,6 +3,7 @@
 
 #include "automatch/MatchEngine.h"
 #include "dsp/BusComp.h"
+#include "dsp/FastFFT.h"
 #include "dsp/LowEnd.h"
 #include "dsp/ClipLimit.h"
 #include "dsp/Dynamics.h"
@@ -203,6 +204,9 @@ public:
     void refresh()
     {
         const auto& chain = ctx.proc.getChain();
+        const auto oldPrefix = prefix, oldValue = value;
+        const bool oldAccent = valueAccent;
+        const float oldGr = gr;
         prefix.clear();
         value.clear();
         valueAccent = false;
@@ -272,7 +276,9 @@ public:
             }
             default: grText (chain.getLimiter().gainReductionDb(), 6.0f); break;
         }
-        repaint();
+        // D-061: repaint only when the tile shows something new
+        if (prefix != oldPrefix || value != oldValue || valueAccent != oldAccent || gr != oldGr)
+            repaint();
     }
 
     Context& ctx;
@@ -1104,8 +1110,27 @@ public:
     void refresh()
     {
         setAlpha (ctx.param (params::mb (band, "bypass")) >= 0.5f ? 0.6f : 1.0f);
-        repaint();
+        // D-061: the frame and head repaint when their parameters change, the GR row when its values change
+        const auto& mb = ctx.proc.getChain().getMultiband();
+        const bool isSolo = ctx.param (params::mb (band, "solo")) >= 0.5f;
+        const float lo = band > 1 ? ctx.param (params::mbXo (band - 1)) : 0.0f, hi = band < params::mbBands ? ctx.param (params::mbXo (band)) : 0.0f;
+        const bool agOn = ctx.param (params::mb (band, "auto_gain")) >= 0.5f;
+        const float grNow = mb.gainReductionDb (band - 1), agNow = agOn ? mb.autoGainDb (band - 1) : 0.0f;
+        if (isSolo != shownSolo || lo != shownLo || hi != shownHi)
+        {
+            shownSolo = isSolo;
+            shownLo = lo;
+            shownHi = hi;
+            repaint();
+        }
+        else if (grNow != shownGr || agOn != shownAgOn || agNow != shownAg)
+            repaint (grArea);
+        shownGr = grNow;
+        shownAgOn = agOn;
+        shownAg = agNow;
     }
+    bool shownSolo = false, shownAgOn = false;
+    float shownLo = -1.0f, shownHi = -1.0f, shownGr = 1.0f, shownAg = -1.0f;
 
     Context& ctx;
     int band;
@@ -1411,9 +1436,18 @@ public:
     {
         const bool on = ctx.param ("sat_on") >= 0.5f;
         const float target = on ? juce::jlimit (0.0f, 1.0f, ctx.proc.getChain().getSaturation().bandPeak (band - 1)) : 0.0f;
-        level = target > level ? target : std::max (target, level - 0.02f);
-        repaint();
+        const float next = target > level ? target : std::max (target, level - 0.02f);
+        // D-061: repaint when the level or a parameter of the curve changes
+        const std::array<float, 4> ps { ctx.param (params::sat (band, "type")), ctx.param (params::sat (band, "drive")), ctx.param (params::sat (band, "bias")),
+                                        ctx.param (params::sat (band, "mix")) };
+        if (next != level || ps != shownParams || ! painted)
+            repaint();
+        level = next;
+        shownParams = ps;
+        painted = true;
     }
+    bool painted = false;
+    std::array<float, 4> shownParams {};
     Context& ctx;
     int band;
     float level = 0.0f;
@@ -1581,8 +1615,7 @@ public:
         for (auto& c : cards)
         {
             c->curve.refresh();
-            c->setAlpha (c->silent() ? 0.55f : 1.0f);
-            c->repaint();
+            c->setAlpha (c->silent() ? 0.55f : 1.0f); // D-061: the card itself shows nothing live
         }
     }
 
@@ -1680,13 +1713,15 @@ public:
 private:
     void bands (const std::array<float, size>& ring, std::array<float, points>& out)
     {
-        std::fill (fft.begin(), fft.end(), 0.0f);
+        if (window[1] == 0.0f)
+            for (int i = 0; i < size; ++i)
+                window[(size_t) i] = 0.5f - 0.5f * std::cos (juce::MathConstants<float>::twoPi * i / (size - 1));
         for (int i = 0; i < size; ++i)
-        {
-            const float w = 0.5f - 0.5f * std::cos (juce::MathConstants<float>::twoPi * i / (size - 1));
-            fft[(size_t) i] = ring[(size_t) ((pos + i) % size)] * w;
-        }
-        engine.performFrequencyOnlyForwardTransform (fft.data(), true);
+            fft[(size_t) i] = ring[(size_t) ((pos + i) & (size - 1))] * window[(size_t) i];
+        // D-061: FastFFT, magnitudes in place (as performFrequencyOnlyForwardTransform)
+        engine.forwardReal (fft.data());
+        for (int k = 0; k < size / 2; ++k)
+            fft[(size_t) k] = std::hypot (fft[(size_t) (2 * k)], fft[(size_t) (2 * k + 1)]);
         const double binHz = rate / size, norm = (size / 4.0) * (size / 4.0) * 1.5; // Hann: amplitude, ENBW
         for (int p = 0; p < points; ++p)
         {
@@ -1699,8 +1734,9 @@ private:
             out[(size_t) p] = out[(size_t) p] < -110.0f ? db : 0.6f * out[(size_t) p] + 0.4f * db;
         }
     }
-    juce::dsp::FFT engine { order };
+    dsp::FastFFT engine { order };
     std::array<float, size * 2> fft {};
+    std::array<float, size> window {};
     std::array<float, size> ringIn, ringOut;
     int pos = 0;
 };
@@ -3908,161 +3944,346 @@ public:
 /** Width per band: the module's setting (left axis, 0-200 %) against the measured width of your mix and
     of the reference (right axis, analysis width 0-100 %, D-033). Drag a band for its width, the yellow
     handle for the split frequency. */
+// ---- Stereo (mockup v27, D-060) ----------------------------------------------------------------------
+const juce::Colour stMidColour { 0xff4fd1e8 }, stHighColour { 0xffa98bff };
+
+juce::String utf8 (const char* s) { return juce::String (juce::CharPointer_UTF8 (s)); }
+
+/** Diagonal hatching inside a rectangle. */
+void hatch (juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c, float step, float thickness, bool rising)
+{
+    if (r.isEmpty())
+        return;
+    juce::Graphics::ScopedSaveState s (g);
+    g.reduceClipRegion (r.toNearestInt());
+    g.setColour (c);
+    const float h = r.getHeight();
+    for (float x = r.getX() - h; x < r.getRight() + h; x += step)
+        g.drawLine (x, rising ? r.getBottom() : r.getY(), x + h, rising ? r.getY() : r.getBottom(), thickness);
+}
+
+/** State of the guard for the header pill and the status text. */
+struct StGuardState
+{
+    bool on = false, acting = false;
+    float set[3] {}, eff[3] {};
+};
+
+StGuardState stGuardState (const Context& ctx)
+{
+    StGuardState s;
+    s.on = ctx.param ("st_guard_on") >= 0.5f;
+    const bool running = s.on && ctx.param ("st_on") >= 0.5f;
+    const auto& st = ctx.proc.getChain().getStereo();
+    for (int b = 1; b < 3; ++b)
+    {
+        s.set[b] = ctx.param (b == 1 ? "st_mid_width" : "st_high_width");
+        const float f = running ? juce::jlimit (0.0f, 1.0f, st.guardFactor (b)) : 1.0f;
+        s.eff[b] = (float) juce::roundToInt (s.set[b] * f);
+        s.acting = s.acting || s.eff[b] < s.set[b] - 0.5f;
+    }
+    return s;
+}
+
+/** Width per band: the locked low band, the mid and high bands with the guard action, the split,
+    the correlation of each band under it and the Side solo buttons. */
 class StGraph final : public juce::Component
 {
 public:
-    explicit StGraph (Context& c) : ctx (c) { setTip (*this, "c:st.graph"); }
-    float xOf (double f) const { return (float) (std::log (f / 20.0) / std::log (1000.0)) * getWidth(); }
-    double fOf (float x) const { return 20.0 * std::pow (1000.0, juce::jlimit (0.0, 1.0, (double) x / getWidth())); }
-    float pb() const { return getHeight() - 14.0f; }
-    float ySetting (float w) const { return pb() - w / 200.0f * (pb() - 16.0f); }
-    float yMeasured (double w) const { return pb() - (float) juce::jlimit (0.0, 100.0, w) / 100.0f * (pb() - 16.0f); }
-    float lowSplit() const { return ctx.param ("lem_on") >= 0.5f && ctx.param ("lem_mono_on") >= 0.5f ? ctx.param ("lem_mono_freq") : 120.0f; }
-
-    /** Measured widths: zone 1 (mid) averages the 150-500 Hz and 0.5-4 kHz analysis bands, zone 2 (high) is > 4 kHz. */
-    std::pair<double, double> measured (const std::array<analysis::TapAnalyzer::StereoBand, analysis::numStereoBands>& b) const
+    explicit StGraph (Context& c) : ctx (c)
     {
-        return { 0.5 * (b[1].widthPercent + b[2].widthPercent), b[3].widthPercent };
+        setTip (*this, "c:st.graph");
+        soloMid.attach (ctx.apvts, "st_solo_mid");
+        soloHigh.attach (ctx.apvts, "st_solo_high");
+        for (auto* b : { &soloMid, &soloHigh })
+        {
+            b->accent = true;
+            setTip (*b, "c:st.solo");
+            addAndMakeVisible (*b);
+        }
+    }
+
+    float x0() const { return 34.0f; }
+    float x1() const { return (float) getWidth() - 8.0f; }
+    float top() const { return getHeight() < 200 ? 34.0f : 44.0f; }
+    float base() const { return (float) getHeight() - 56.0f; }
+    float xOf (double f) const { return x0() + (float) (std::log (f / 20.0) / std::log (1000.0)) * (x1() - x0()); }
+    double fOf (float x) const { return 20.0 * std::pow (1000.0, juce::jlimit (0.0, 1.0, (double) (x - x0()) / (x1() - x0()))); }
+    float yOf (float w) const { return base() - (base() - top()) * juce::jlimit (0.0f, 200.0f, w) / 200.0f; }
+    float yMeasured (double w) const { return base() - (base() - top()) * (float) juce::jlimit (0.0, 100.0, w) / 100.0f; }
+    float lowSplit() const { return ctx.param ("lem_on") >= 0.5f && ctx.param ("lem_mono_on") >= 0.5f ? ctx.param ("lem_mono_freq") : 120.0f; }
+    float split() const { return ctx.param ("st_split_freq"); }
+
+    void update()
+    {
+        layoutButtons();
+        repaint();
+    }
+    void resized() override { layoutButtons(); }
+
+    void layoutButtons()
+    {
+        const float xl = xOf (lowSplit()), xs = xOf (split()), xe = x1();
+        const auto place = [this] (Btn& b, float a, float c)
+        {
+            const bool fits = ! compact && c - a > 84.0f; // mockup v27: no Solo Side in the compact window
+            b.setVisible (fits);
+            if (fits)
+                b.setBounds (juce::Rectangle<int> (juce::roundToInt ((a + c) / 2.0f) - 38, juce::roundToInt (base()) - 26, 76, 20));
+        };
+        place (soloMid, xl, xs);
+        place (soloHigh, xs, xe);
     }
 
     void paint (juce::Graphics& g) override
     {
-        const auto r = getLocalBounds().toFloat();
+        const float t = top(), b = base(), xa = x0(), xe = x1();
+        const auto plot = juce::Rectangle<float> (xa, t, xe - xa, b - t);
         g.setColour (col::sunk);
-        g.fillRoundedRectangle (r, 6.0f);
-        const float bottom = pb();
+        g.fillRoundedRectangle (plot, 4.0f);
+
+        // grid
         g.setFont (font (11.0f));
+        for (float p : { 0.0f, 50.0f, 100.0f, 150.0f, 200.0f })
+        {
+            const float y = yOf (p);
+            if (p == 100.0f)
+            {
+                const float dash[] = { 4.0f, 3.0f };
+                g.setColour (juce::Colour (0xff3a404c));
+                g.drawDashedLine (juce::Line<float> (xa, y, xe, y), dash, 2, 1.0f);
+            }
+            else
+            {
+                g.setColour (juce::Colour (0xff1e222a));
+                g.drawHorizontalLine (juce::roundToInt (y), xa, xe);
+            }
+            g.setColour (col::text3);
+            g.drawText (juce::String (juce::roundToInt (p)), juce::Rectangle<float> (0.0f, y - 7.0f, xa - 5.0f, 14.0f), juce::Justification::centredRight);
+        }
         for (double f : { 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0 })
         {
             const float x = xOf (f);
-            g.setColour (juce::Colour (0xff1b1f26));
-            g.drawVerticalLine ((int) x, 0.0f, bottom);
+            g.setColour (juce::Colour (0xff1a1e25));
+            g.drawVerticalLine (juce::roundToInt (x), t, b);
             g.setColour (col::text3);
-            g.drawText (f >= 1000.0 ? juce::String ((int) (f / 1000.0)) + "k" : juce::String ((int) f), juce::Rectangle<float> (x + 3, bottom, 30, 14), juce::Justification::centredLeft);
+            g.drawText (f >= 1000.0 ? juce::String ((int) (f / 1000.0)) + "k" : juce::String ((int) f), juce::Rectangle<float> (x - 20.0f, b + 2.0f, 40.0f, 14.0f), juce::Justification::centred);
         }
-        const float dash[] = { 3.0f, 4.0f };
-        g.setColour (col::line2);
-        g.drawDashedLine (juce::Line<float> (0.0f, ySetting (100.0f), (float) getWidth(), ySetting (100.0f)), dash, 2, 1.0f);
         g.setColour (col::text3);
-        g.drawText ("100% (no change)", juce::Rectangle<float> (4.0f, ySetting (100.0f) - 15.0f, 120.0f, 13.0f), juce::Justification::centredLeft);
+        g.drawText (tr ("width, %"), juce::Rectangle<float> (xa, 4.0f, 120.0f, 14.0f), juce::Justification::centredLeft);
 
-        const float split = ctx.param ("st_split_freq"), lo = lowSplit();
-        const float edges[4] = { 20.0f, lo, split, 20000.0f };
-        // low zone: mono below the Low-End frequency
-        g.setColour (juce::Colour (0xff20252d));
-        g.fillRect (juce::Rectangle<float> (0.0f, 0.0f, xOf (lo), bottom));
-        g.setColour (col::text3);
-        g.drawText ("mono", juce::Rectangle<float> (6.0f, 4.0f, 60.0f, 14.0f), juce::Justification::centredLeft);
+        // low band: locked
+        const float xl = xOf (lowSplit()), xs = xOf (split());
+        const auto lowR = juce::Rectangle<float> (xa, t, xl - xa, b - t);
+        hatch (g, lowR, juce::Colour (0xff252a33), 7.0f, 2.5f, true);
+        g.setColour (juce::Colour (0xff6f7786).withAlpha (0.18f));
+        g.fillRect (lowR.withTop (yOf (100.0f)));
+        if (lowR.getWidth() > 50.0f)
+        {
+            const float cx = lowR.getCentreX(), ly = t + 10.0f;
+            g.setColour (col::text3);
+            g.fillRoundedRectangle (cx - 5.0f, ly + 6.0f, 10.0f, 8.0f, 1.5f);
+            juce::Path arc;
+            arc.startNewSubPath (cx - 3.0f, ly + 6.0f);
+            arc.lineTo (cx - 3.0f, ly + 4.0f);
+            arc.addCentredArc (cx, ly + 4.0f, 3.0f, 3.0f, 0.0f, -juce::MathConstants<float>::halfPi, juce::MathConstants<float>::halfPi);
+            arc.lineTo (cx + 3.0f, ly + 6.0f);
+            g.strokePath (arc, juce::PathStrokeType (1.6f));
+            g.setColour (col::text2);
+            g.setFont (font (11.5f));
+            g.drawText ("Low", juce::Rectangle<float> (lowR.getX(), ly + 18.0f, lowR.getWidth(), 14.0f), juce::Justification::centred);
+            g.setColour (col::text3);
+            g.setFont (font (11.0f));
+            g.drawText (tr ("untouched"), juce::Rectangle<float> (lowR.getX(), ly + 32.0f, lowR.getWidth(), 14.0f), juce::Justification::centred, true);
+        }
 
+        // mid and high bands
+        const auto gs = stGuardState (ctx);
         const bool sig = ctx.snap.out.hasSignal;
-        const auto mix = measured (ctx.snap.out.bandsShort);
-        const auto t = ctx.refs.target();
-        const bool hasRef = t.count > 0;
-        const std::pair<double, double> ref { 0.5 * (t.width[1] + t.width[2]), t.width[3] };
-        const juce::Colour colours[2] = { juce::Colour (0xff4fc6e0), juce::Colour (0xffb78cff) };
+        const auto& bands = ctx.snap.out.bandsShort;
+        const std::pair<double, double> mix { 0.5 * (bands[1].widthPercent + bands[2].widthPercent), bands[3].widthPercent };
+        const std::pair<double, double> corr { 0.5 * (bands[1].correlation + bands[2].correlation), bands[3].correlation };
+        const auto target = ctx.refs.target();
+        const std::pair<double, double> ref { 0.5 * (target.width[1] + target.width[2]), target.width[3] };
+        const float thr = ctx.param ("st_guard_thr");
         static const char* names[] = { "Mid", "High" };
         for (int z = 0; z < 2; ++z)
         {
-            const float x0 = xOf (edges[z + 1]), x1 = xOf (edges[z + 2]);
-            const auto c = colours[z];
-            const float w = ctx.param (z == 0 ? "st_mid_width" : "st_high_width");
-            const double now = z == 0 ? mix.first : mix.second, rw = z == 0 ? ref.first : ref.second;
-            g.setColour (c.withAlpha (0.05f));
-            g.fillRect (juce::Rectangle<float> (x0, 0.0f, x1 - x0, bottom));
+            const float a = z == 0 ? xl : xs, c = z == 0 ? xs : xe;
+            const auto colour = z == 0 ? stMidColour : stHighColour;
+            const float set = gs.set[z + 1], eff = gs.eff[z + 1];
+            const float ys = yOf (set), ye = yOf (eff);
+            g.setColour (colour.withAlpha (0.16f));
+            g.fillRect (juce::Rectangle<float> (a + 1.0f, ye, c - a - 2.0f, b - ye));
+            if (set > eff + 0.5f)
+            {
+                const auto gr = juce::Rectangle<float> (a + 1.0f, ys, c - a - 2.0f, ye - ys);
+                g.setColour (col::orange.withAlpha (0.10f));
+                g.fillRect (gr);
+                hatch (g, gr, col::orange.withAlpha (0.75f), 6.0f, 1.6f, true);
+                const float dash[] = { 5.0f, 3.0f };
+                g.setColour (colour);
+                g.drawDashedLine (juce::Line<float> (a + 1.0f, ys, c - 1.0f, ys), dash, 2, 1.5f);
+            }
+            g.setColour (colour);
+            g.drawLine (a + 1.0f, ye, c - 1.0f, ye, 2.5f);
             if (sig)
             {
-                const float yn = yMeasured (now);
-                g.setColour (juce::Colour (0xff8b93a1).withAlpha (0.22f));
-                g.fillRect (juce::Rectangle<float> (x0 + 6, yn, x1 - x0 - 12, bottom - yn));
+                g.setColour (col::text.withAlpha (0.75f));
+                g.drawLine (a + 6.0f, yMeasured (z == 0 ? mix.first : mix.second), c - 6.0f, yMeasured (z == 0 ? mix.first : mix.second), 1.4f);
             }
-            const float y = ySetting (w);
-            g.setColour (c.withAlpha (0.14f));
-            g.fillRect (juce::Rectangle<float> (x0 + 4, y, x1 - x0 - 8, bottom - y));
-            g.setColour (c);
-            g.drawLine (x0 + 4, y, x1 - 4, y, 2.0f);
-            if (hasRef)
+            if (target.count > 0)
+            {
+                const float dash[] = { 3.0f, 3.0f };
+                const float yr = yMeasured (z == 0 ? ref.first : ref.second);
+                g.setColour (col::text.withAlpha (0.6f));
+                g.drawDashedLine (juce::Line<float> (a + 6.0f, yr, c - 6.0f, yr), dash, 2, 1.2f);
+            }
+            // handle and tag
+            const float cx = (a + c) / 2.0f;
+            g.setColour (colour);
+            g.fillEllipse (cx - 6.5f, ys - 6.5f, 13.0f, 13.0f);
+            g.setColour (col::sunk);
+            g.drawEllipse (cx - 6.5f, ys - 6.5f, 13.0f, 13.0f, 2.0f);
+            const auto label = juce::String (names[z]) + " " + juce::String (juce::roundToInt (set)) + " %";
+            const float lw = juce::GlyphArrangement::getStringWidth (font (11.5f, true), label) + 16.0f;
+            float ty = ys - 30.0f;
+            if (ty < 20.0f)
+                ty = ys + 10.0f;
+            const float tx = juce::jlimit (a + 2.0f, std::max (a + 2.0f, c - lw - 2.0f), cx - lw / 2.0f);
+            const juce::Rectangle<float> tag (tx, ty, lw, 19.0f);
+            g.setColour (col::sunk);
+            g.fillRoundedRectangle (tag, 4.0f);
+            g.setColour (colour);
+            g.drawRoundedRectangle (tag, 4.0f, 1.0f);
+            g.setColour (col::text);
+            g.setFont (font (11.5f, true));
+            g.drawText (label, tag, juce::Justification::centred, true);
+            if (set > eff + 0.5f && ye - ys > 14.0f)
+            {
+                const auto gl = juce::String ("Guard ") + utf8 ("\xe2\x86\x92 ") + juce::String (juce::roundToInt (eff)) + " %";
+                const float gw = std::min (c - a - 6.0f, juce::GlyphArrangement::getStringWidth (font (11.0f, true), gl) + 18.0f);
+                const juce::Rectangle<float> pill (cx - gw / 2.0f, (ys + ye) / 2.0f - 9.0f, gw, 18.0f);
+                g.setColour (col::orange);
+                g.fillRoundedRectangle (pill, 9.0f);
+                g.setColour (juce::Colour (0xff15171b));
+                g.setFont (font (11.0f, true));
+                g.drawText (gl, pill, juce::Justification::centred, true);
+            }
+
+            // correlation of the band
+            const auto bar = juce::Rectangle<float> (a + 8.0f, b + 22.0f, c - a - 16.0f, 12.0f);
+            if (bar.getWidth() > 20.0f)
+            {
+                const double cv = z == 0 ? corr.first : corr.second;
+                const auto xc = [&bar] (double v) { return bar.getX() + bar.getWidth() * (float) (juce::jlimit (-1.0, 1.0, v) + 1.0) / 2.0f; };
+                g.setColour (col::sunk);
+                g.fillRoundedRectangle (bar, 3.0f);
+                g.setColour (col::bad.withAlpha (0.18f));
+                g.fillRoundedRectangle (bar.withWidth (bar.getWidth() / 2.0f), 3.0f);
+                g.setColour (col::line);
+                g.drawRoundedRectangle (bar, 3.0f, 1.0f);
+                const bool guardEdge = gs.on && eff < set - 0.5f;
+                const auto cc = ! sig ? col::text3 : (guardEdge ? col::orange : (cv < 0.0 ? col::bad : col::ok));
+                if (sig)
+                {
+                    g.setColour (cc);
+                    const float p0 = xc (0.0), p1 = xc (cv);
+                    g.fillRoundedRectangle (juce::Rectangle<float> (std::min (p0, p1), bar.getY() + 2.0f, std::abs (p1 - p0), bar.getHeight() - 4.0f), 2.0f);
+                }
+                g.setColour (juce::Colour (0xff3a404c));
+                g.drawVerticalLine (juce::roundToInt (xc (0.0)), bar.getY(), bar.getBottom());
+                if (gs.on)
+                {
+                    g.setColour (juce::Colours::white);
+                    g.fillRect (xc (thr) - 1.0f, bar.getY() - 3.0f, 2.0f, bar.getHeight() + 6.0f);
+                }
+                g.setFont (font (11.0f));
+                g.setColour (col::text3);
+                g.drawText (tr ("corr.") + " " + names[z], juce::Rectangle<float> (bar.getX(), bar.getBottom() + 2.0f, bar.getWidth(), 14.0f), juce::Justification::centredLeft, true);
+                g.setColour (cc);
+                g.setFont (font (11.5f, true));
+                g.drawText (sig ? fmtSigned (cv, 2) : utf8 ("\xe2\x80\x93"), juce::Rectangle<float> (bar.getX(), bar.getBottom() + 2.0f, bar.getWidth(), 14.0f), juce::Justification::centredRight);
+                corrAreas[(size_t) z] = bar.withBottom (bar.getBottom() + 16.0f);
+            }
+        }
+
+        // split handle and the low split
+        {
+            const float dash[] = { 3.0f, 3.0f };
+            g.setColour (col::text3);
+            g.drawDashedLine (juce::Line<float> (xl, t, xl, b), dash, 2, 1.2f);
+        }
+        g.setColour (col::yellow);
+        g.fillRect (xs - 1.0f, t, 2.0f, b - t);
+        const auto st = hzText (split());
+        const float sw = juce::GlyphArrangement::getStringWidth (font (11.0f, true), st) + 14.0f;
+        const juce::Rectangle<float> sp (xs - sw / 2.0f, b - 20.0f, sw, 17.0f);
+        g.fillRoundedRectangle (sp, 4.0f);
+        g.setColour (juce::Colour (0xff15171b));
+        g.setFont (font (11.0f, true));
+        g.drawText (st, sp, juce::Justification::centred);
+
+        // legend
+        const float lgW = 262.0f;
+        const auto lg = juce::Rectangle<float> (xe - lgW, 2.0f, lgW, 16.0f);
+        g.setColour (col::sunk);
+        g.fillRoundedRectangle (lg, 3.0f);
+        g.setFont (font (11.0f));
+        float lx = lg.getX() + 8.0f;
+        const auto item = [&] (int kind, const juce::String& text)
+        {
+            const float cy = lg.getCentreY();
+            if (kind == 0)
+            {
+                g.setColour (stMidColour);
+                g.drawLine (lx, cy, lx + 14.0f, cy, 2.5f);
+            }
+            else if (kind == 1)
             {
                 g.setColour (col::text);
-                g.drawDashedLine (juce::Line<float> (x0 + 4, yMeasured (rw), x1 - 4, yMeasured (rw)), dash, 2, 1.3f);
+                g.drawLine (lx, cy, lx + 14.0f, cy, 1.4f);
             }
-            const float cx = (x0 + x1) / 2;
-            g.setColour (c);
-            g.fillEllipse (cx - 6, y - 6, 12, 12);
-            g.setColour (col::sunk);
-            g.drawEllipse (cx - 6, y - 6, 12, 12, 2.0f);
-            juce::String full = juce::String (names[z]) + " " + juce::String (juce::roundToInt (w)) + "%";
-            if (sig)
-                full << juce::String (juce::CharPointer_UTF8 (" \xc2\xb7 mix ")) << juce::String (juce::roundToInt (now)) << "%";
-            if (hasRef)
-                full << juce::String (juce::CharPointer_UTF8 (" \xc2\xb7 ref ")) << juce::String (juce::roundToInt (rw)) << "%";
-            auto label = full;
-            float lw = juce::GlyphArrangement::getStringWidth (font (11.5f, true), label) + 14.0f;
-            if (lw > x1 - x0 - 4)
+            else if (kind == 2)
             {
-                label = juce::String (names[z]) + " " + juce::String (juce::roundToInt (w)) + "%";
-                lw = juce::GlyphArrangement::getStringWidth (font (11.5f, true), label) + 14.0f;
+                const float dash[] = { 3.0f, 3.0f };
+                g.setColour (col::text);
+                g.drawDashedLine (juce::Line<float> (lx, cy, lx + 14.0f, cy), dash, 2, 1.2f);
             }
-            const float px = juce::jmax (x0 + 2, juce::jmin (x1 - lw - 2, cx - lw / 2));
-            const juce::Rectangle<float> pill (px, juce::jmax (1.0f, y - 25.0f), lw, 17.0f);
-            g.setColour (col::sunk);
-            g.fillRoundedRectangle (pill, 4.0f);
-            g.setColour (c);
-            g.drawRoundedRectangle (pill, 4.0f, 1.0f);
-            g.setFont (font (11.5f, true));
-            g.drawText (label, pill, juce::Justification::centred, true);
-        }
-        // split handle
-        const float xs = xOf (split);
-        g.setColour (col::yellow);
-        g.fillRect (xs - 1.0f, 0.0f, 2.0f, bottom);
-        const auto st = hzText (split);
-        const float sw = juce::GlyphArrangement::getStringWidth (font (11.5f, true), st) + 12.0f;
-        const juce::Rectangle<float> pill (xs - sw / 2, bottom - 18.0f, sw, 16.0f);
-        g.fillRoundedRectangle (pill, 4.0f);
-        g.setColour (juce::Colour (0xff1b1600));
-        g.setFont (font (11.5f, true));
-        g.drawText (st, pill, juce::Justification::centred);
-        // legend
-        auto lg = juce::Rectangle<float> ((float) getWidth() - 214.0f, 6.0f, 208.0f, 20.0f);
-        g.setColour (col::sunk);
-        g.fillRoundedRectangle (lg, 4.0f);
-        g.setColour (col::line);
-        g.drawRoundedRectangle (lg, 4.0f, 1.0f);
-        g.setFont (font (11.0f));
-        auto item = [&] (float x, juce::Colour c, const char* t, int kind)
-        {
-            g.setColour (c);
-            if (kind == 2)
-                g.drawDashedLine (juce::Line<float> (lg.getX() + x, lg.getCentreY(), lg.getX() + x + 14.0f, lg.getCentreY()), dash, 2, 1.2f);
             else
-                g.fillRect (juce::Rectangle<float> (lg.getX() + x, lg.getCentreY() - (kind == 1 ? 3.0f : 2.0f), 14.0f, kind == 1 ? 6.0f : 4.0f));
+                hatch (g, juce::Rectangle<float> (lx + 2.0f, cy - 5.0f, 10.0f, 10.0f), col::orange.withAlpha (0.8f), 4.0f, 1.4f, true);
             g.setColour (col::text2);
-            g.drawText (t, juce::Rectangle<float> (lg.getX() + x + 18.0f, lg.getY(), 56.0f, lg.getHeight()), juce::Justification::centredLeft);
+            const float w = juce::GlyphArrangement::getStringWidth (font (11.0f), text);
+            g.drawText (text, juce::Rectangle<float> (lx + 18.0f, lg.getY(), w + 2.0f, lg.getHeight()), juce::Justification::centredLeft);
+            lx += 18.0f + w + 10.0f;
         };
-        item (8.0f, colours[0], "module", 0);
-        item (74.0f, juce::Colour (0xff8b93a1).withAlpha (0.6f), "your mix", 1);
-        item (144.0f, col::text, "reference", 2);
-        g.setColour (col::line);
-        g.drawRoundedRectangle (r.reduced (0.5f), 6.0f, 1.0f);
+        item (0, tr ("module"));
+        item (1, tr ("your mix"));
+        item (2, tr ("reference"));
+        item (3, "Guard");
     }
 
     int hit (juce::Point<float> p, bool& isSplit) const
     {
-        isSplit = std::abs (p.x - xOf (ctx.param ("st_split_freq"))) < 6.0f;
+        isSplit = std::abs (p.x - xOf (split())) < 6.0f && p.y < base();
         if (isSplit)
             return 1;
-        if (p.x > xOf (lowSplit()) && p.x < xOf (ctx.param ("st_split_freq")))
+        if (p.y > base() || p.x < x0())
+            return 0;
+        if (p.x > xOf (lowSplit()) && p.x < xOf (split()))
             return 1;
-        if (p.x > xOf (ctx.param ("st_split_freq")))
+        if (p.x > xOf (split()))
             return 2;
         return 0;
     }
-    juce::String idFor (int z, bool split) const { return split ? juce::String ("st_split_freq") : juce::String (z == 1 ? "st_mid_width" : "st_high_width"); }
+    juce::String idFor (int z, bool isSplit) const { return isSplit ? juce::String ("st_split_freq") : juce::String (z == 1 ? "st_mid_width" : "st_high_width"); }
     void mouseMove (const juce::MouseEvent& e) override
     {
-        bool split = false;
-        const int z = hit (e.position, split);
-        setMouseCursor (z == 0 ? juce::MouseCursor::NormalCursor : (split ? juce::MouseCursor::LeftRightResizeCursor : juce::MouseCursor::UpDownResizeCursor));
+        bool isSplit = false;
+        const int z = hit (e.position, isSplit);
+        setMouseCursor (z == 0 ? juce::MouseCursor::NormalCursor : (isSplit ? juce::MouseCursor::LeftRightResizeCursor : juce::MouseCursor::UpDownResizeCursor));
+        const bool onCorr = corrAreas[0].contains (e.position) || corrAreas[1].contains (e.position);
+        setTip (*this, onCorr ? "c:st.corrband" : "c:st.graph");
     }
     void mouseDown (const juce::MouseEvent& e) override
     {
@@ -4079,9 +4300,9 @@ public:
             return;
         auto* p = ctx.apvts.getParameter (idFor (zone, splitDrag));
         const float v = splitDrag ? (float) juce::jlimit (1000.0, 10000.0, fOf (e.position.x))
-                                  : juce::jlimit (0.0f, 200.0f, std::round ((pb() - e.position.y) / (pb() - 16.0f) * 200.0f));
+                                  : juce::jlimit (0.0f, 200.0f, std::round ((base() - e.position.y) / (base() - top()) * 200.0f));
         p->setValueNotifyingHost (p->convertTo0to1 (v));
-        repaint();
+        update();
     }
     void mouseUp (const juce::MouseEvent&) override
     {
@@ -4091,72 +4312,159 @@ public:
     }
     void mouseDoubleClick (const juce::MouseEvent& e) override
     {
-        bool split = false;
-        const int z = hit (e.position, split);
-        if (z > 0 && ! split)
+        bool isSplit = false;
+        const int z = hit (e.position, isSplit);
+        if (z > 0 && ! isSplit)
             ctx.setParam (idFor (z, false), 100.0f); // double-click: back to 100 % (no change)
     }
+
     Context& ctx;
+    Btn soloMid { "Solo Side", true }, soloHigh { "Solo Side", true };
+    std::array<juce::Rectangle<float>, 2> corrAreas;
+    bool compact = false;
     int zone = 0;
     bool splitDrag = false;
 };
 
-/** Vectorscope and correlation with the guard threshold. */
-class StScope final : public juce::Component
+/** Vectorscope, correlation of the whole band with the guard threshold, measured L/R balance. */
+class StSide final : public juce::Component
 {
 public:
-    explicit StScope (Context& c) : ctx (c) {}
+    explicit StSide (Context& c) : ctx (c) {}
     void paint (juce::Graphics& g) override
     {
-        auto r = getLocalBounds().toFloat();
-        const float sz = std::min (r.getWidth(), r.getHeight() - 64.0f);
-        scope = juce::Rectangle<float> (r.getX(), r.getY(), sz, sz);
+        const float w = (float) getWidth();
+        const float sz = std::min (128.0f, w);
+        scope = juce::Rectangle<float> (0.0f, 0.0f, sz, sz);
         g.setColour (col::sunk);
         g.fillRoundedRectangle (scope, 6.0f);
         drawVectorscope (g, scope.reduced (4.0f), ctx.snap.out.scope);
         g.setColour (col::line);
         g.drawRoundedRectangle (scope.reduced (0.5f), 6.0f, 1.0f);
-        auto c = r.withTrimmedTop (sz + 10.0f);
-        corr = c;
+
+        // correlation of the whole band
+        float y = sz + 10.0f;
+        corr = juce::Rectangle<float> (0.0f, y, w, 46.0f);
         const double now = ctx.snap.out.broadShort.correlation;
+        const bool sig = ctx.snap.out.hasSignal;
+        g.setFont (font (11.5f));
         g.setColour (col::text3);
-        g.setFont (font (12.0f));
-        g.drawText ("Correlation", c.removeFromTop (16.0f), juce::Justification::centredLeft);
+        g.drawText (tr ("Correlation, whole band"), juce::Rectangle<float> (0.0f, y, w, 14.0f), juce::Justification::centredLeft, true);
         g.setColour (col::text);
-        g.setFont (font (13.0f, true));
-        g.drawText (fmtSigned (now, 2), juce::Rectangle<float> (c.getX(), c.getY() - 16.0f, c.getWidth(), 16.0f), juce::Justification::centredRight);
-        auto bar = c.removeFromTop (18.0f).reduced (0.0f, 1.0f);
-        drawCorrelation (g, bar, now);
+        g.setFont (font (12.5f, true));
+        g.drawText (sig ? fmtSigned (now, 2) : utf8 ("\xe2\x80\x93"), juce::Rectangle<float> (0.0f, y, w, 14.0f), juce::Justification::centredRight);
+        const auto bar = juce::Rectangle<float> (0.0f, y + 17.0f, w, 12.0f);
+        drawCorrelation (g, bar, sig ? now : 1.0);
+        const bool guardOn = ctx.param ("st_guard_on") >= 0.5f;
         const float thr = ctx.param ("st_guard_thr");
-        const float gx = bar.getX() + (thr + 1.0f) / 2.0f * bar.getWidth();
-        g.setColour (juce::Colours::white);
-        g.fillRect (gx - 1.0f, bar.getY() - 3.0f, 2.0f, bar.getHeight() + 6.0f);
+        g.setFont (font (11.0f));
+        g.setColour (col::text3);
+        g.drawText (minusSign() + "1", juce::Rectangle<float> (0.0f, y + 31.0f, 30.0f, 14.0f), juce::Justification::centredLeft);
+        g.drawText ("+1", juce::Rectangle<float> (w - 30.0f, y + 31.0f, 30.0f, 14.0f), juce::Justification::centredRight);
+        if (guardOn)
+        {
+            const float gx = bar.getX() + (thr + 1.0f) / 2.0f * bar.getWidth();
+            juce::Path tri;
+            tri.addTriangle (gx - 4.0f, bar.getBottom() + 9.0f, gx + 4.0f, bar.getBottom() + 9.0f, gx, bar.getBottom() + 3.0f);
+            g.setColour (col::orange);
+            g.fillPath (tri);
+            g.drawText (utf8 ("\xe2\x96\xb2 ") + tr ("Guard threshold") + " " + fmtSigned (thr, 2), juce::Rectangle<float> (24.0f, y + 31.0f, w - 48.0f, 14.0f), juce::Justification::centred, true);
+        }
+
+        // measured L/R balance of the output (positive = right louder)
+        y += 54.0f;
+        lr = juce::Rectangle<float> (0.0f, y, w, 30.0f);
+        const double bal = ctx.snap.out.balanceDb;
+        juce::String txt = utf8 ("\xe2\x80\x93");
+        if (sig)
+            txt = std::abs (bal) < 0.05 ? tr ("center") : (bal < 0.0 ? "L " : "R ") + juce::String (std::abs (bal), 1) + " dB";
         g.setColour (col::text3);
         g.setFont (font (11.5f));
-        g.drawText (minusSign() + "1", c.withHeight (16.0f), juce::Justification::centredLeft);
-        g.drawText ("+1", c.withHeight (16.0f), juce::Justification::centredRight);
-        g.drawText ((ctx.param ("st_guard_on") >= 0.5f ? "guard " : "guard off ") + fmtSigned (thr, 2), c.withHeight (16.0f), juce::Justification::centred);
+        g.drawText (tr ("L/R balance"), juce::Rectangle<float> (0.0f, y, w, 14.0f), juce::Justification::centredLeft);
+        g.setColour (col::text);
+        g.setFont (font (12.0f, true));
+        g.drawText (txt, juce::Rectangle<float> (0.0f, y, w, 14.0f), juce::Justification::centredRight);
+        const auto track = juce::Rectangle<float> (0.0f, y + 18.0f, w, 8.0f);
+        g.setColour (col::sunk);
+        g.fillRoundedRectangle (track, 3.0f);
+        g.setColour (col::line);
+        g.drawRoundedRectangle (track, 3.0f, 1.0f);
+        g.setColour (juce::Colour (0xff3a404c));
+        g.drawVerticalLine (juce::roundToInt (track.getCentreX()), track.getY() - 2.0f, track.getBottom() + 2.0f);
+        if (sig)
+        {
+            const float px = track.getCentreX() + (float) juce::jlimit (-3.0, 3.0, bal) / 3.0f * (track.getWidth() / 2.0f - 5.0f);
+            g.setColour (col::blue);
+            g.fillEllipse (px - 4.5f, track.getCentreY() - 4.5f, 9.0f, 9.0f);
+        }
     }
-    void mouseMove (const juce::MouseEvent& e) override { setTip (*this, scope.contains (e.position) ? "c:st.scope" : (corr.contains (e.position) ? "c:st.corr" : juce::String())); }
+    void mouseMove (const juce::MouseEvent& e) override
+    {
+        setTip (*this, scope.contains (e.position) ? "c:st.scope" : (corr.contains (e.position) ? "c:st.corr" : (lr.contains (e.position) ? "c:st.lrmeter" : juce::String())));
+    }
     Context& ctx;
-    juce::Rectangle<float> scope, corr;
+    juce::Rectangle<float> scope, corr, lr;
+};
+
+/** The Guard switch in the header: a lamp (grey off, green waiting, orange acting) and its state. */
+class StGuardPill final : public juce::Component
+{
+public:
+    explicit StGuardPill (Context& c) : ctx (c) { setMouseCursor (juce::MouseCursor::PointingHandCursor); }
+    void paint (juce::Graphics& g) override
+    {
+        const auto s = stGuardState (ctx);
+        const auto r = getLocalBounds().toFloat().reduced (0.5f);
+        g.setColour (s.on ? col::selBlue : col::panel2);
+        g.fillRoundedRectangle (r, 6.0f);
+        g.setColour (s.on ? juce::Colour (0xff3c6aa3) : col::line2);
+        g.drawRoundedRectangle (r, 6.0f, 1.0f);
+        const auto lamp = juce::Rectangle<float> (10.0f, r.getCentreY() - 4.0f, 8.0f, 8.0f);
+        const auto lampColour = ! s.on ? col::text3 : (s.acting ? col::orange : col::ok);
+        if (s.on && s.acting)
+        {
+            g.setColour (col::orange.withAlpha (0.35f));
+            g.fillEllipse (lamp.expanded (3.0f));
+        }
+        g.setColour (lampColour);
+        g.fillEllipse (lamp);
+        g.setColour (s.on ? col::text : col::text2);
+        g.setFont (font (12.0f));
+        const auto state = ! s.on ? tr ("off##pill") : (s.acting ? tr ("active##pill") : tr ("waiting##pill"));
+        g.drawText ("Guard" + utf8 (" \xc2\xb7 ") + state, r.withTrimmedLeft (24.0f).withTrimmedRight (6.0f), juce::Justification::centredLeft, true);
+    }
+    void mouseUp (const juce::MouseEvent& e) override
+    {
+        if (! e.mouseWasClicked())
+            return;
+        auto* p = ctx.apvts.getParameter ("st_guard_on");
+        p->beginChangeGesture();
+        p->setValueNotifyingHost (p->getValue() >= 0.5f ? 0.0f : 1.0f);
+        p->endChangeGesture();
+        repaint();
+    }
+    Context& ctx;
 };
 
 class StereoEditor final : public ModuleEditor
 {
 public:
-    explicit StereoEditor (Context& c) : ModuleEditor (c, 6, "width per band and the correlation guard, drag a band up or down"), graph (c), scope (c)
+    explicit StereoEditor (Context& c)
+        : ModuleEditor (c, 6, "width per band, Low untouched, Guard keeps the mono compatibility"), graph (c), side (c), pill (c)
     {
-        guard.attach (ctx.apvts, "st_guard_on");
-        setTip (guard, "c:st.guardon");
-        addRight (guard, 136);
+        setTip (pill, "c:st.guardon");
+        addRight (pill, 168);
         addAndMakeVisible (graph);
-        addAndMakeVisible (scope);
-        row.push_back (&makeKnob (*this, "st_mid_width", "Mid width", "st.mid", col::orange));
-        row.push_back (&makeKnob (*this, "st_high_width", "High width", "st.high", col::orange));
-        row.push_back (&makeKnob (*this, "st_split_freq", "Split", "st.split", col::yellow));
-        row.push_back (&makeKnob (*this, "st_ms_balance", "M/S bal.", "st.bal", col::orange, true));
-        auto& g = makeKnob (*this, "st_guard_thr", "Guard thr", "st.guard", col::orange, true);
+        addAndMakeVisible (side);
+        widthRow.push_back (&makeKnob (*this, "st_mid_width", "Mid width", "st.mid", stMidColour));
+        widthRow.push_back (&makeKnob (*this, "st_high_width", "High width", "st.high", stHighColour));
+        widthRow.push_back (&makeKnob (*this, "st_split_freq", "Split", "st.split", col::yellow));
+        balRow.push_back (&makeKnob (*this, "st_ms_balance", "M/S", "st.bal", col::orange, true));
+        lrKnob = &makeKnob (*this, "st_lr_balance", "L/R", "st.lr", col::blue, true);
+        balRow[0]->valueStep = 0.1f; // mockup v27: tenths of a dB for both balances
+        lrKnob->valueStep = 0.1f;
+        balRow.push_back (lrKnob);
+        auto& g = makeKnob (*this, "st_guard_thr", "Threshold", "st.guard", col::orange, true);
         g.meterInverse = true;
         g.meterLevel = [this]
         {
@@ -4165,34 +4473,146 @@ public:
             const float v = ctx.proc.getChain().getStereo().guardCorrelation();
             return v > 1.5f ? noSignal() : v;
         };
-        row.push_back (&g);
+        guardRow.push_back (&g);
+        status.draw = [this] (juce::Graphics& gr, juce::Rectangle<int> r)
+        {
+            const auto s = stGuardState (ctx);
+            juce::String head, line;
+            juce::Colour hc = col::text3;
+            if (! s.on)
+                head = tr ("off##status"), line = tr ("turn it on to keep the width mono-safe");
+            else if (s.acting)
+            {
+                head = tr ("active##status"), hc = col::orange;
+                const auto arrow = utf8 (" \xe2\x86\x92 ");
+                for (int b = 1; b < 3; ++b)
+                    if (s.eff[b] < s.set[b] - 0.5f)
+                        line << (line.isEmpty() ? "" : ", ") << (b == 1 ? "Mid: " : "High: ") << juce::roundToInt (s.set[b]) << arrow << juce::roundToInt (s.eff[b]) << " %";
+            }
+            else
+                head = tr ("waiting##status"), hc = col::ok, line = tr ("correlation above the threshold");
+            auto rr = r.toFloat();
+            gr.setColour (hc);
+            gr.setFont (font (12.0f, true));
+            gr.drawText (head, rr.removeFromTop (rr.getHeight() / 2.0f), juce::Justification::bottomLeft, true);
+            gr.setColour (col::text2);
+            gr.setFont (font (12.0f));
+            gr.drawText (line, rr, juce::Justification::topLeft, true);
+        };
+        setTip (status, "c:st.guardon");
+        addAndMakeVisible (status);
     }
-    int naturalHeight (int) const override { return compact ? headH + 8 + 120 + 8 + knobH + 8 : headH + 8 + 176 + 8 + knobH + 8; }
+
+    int naturalHeight (int) const override { return headH + 8 + (compact ? 190 : 236) + 8 + groupH + 8; }
+
     void update() override
     {
         ModuleEditor::update();
-        graph.repaint();
-        scope.repaint();
+        graph.update();
+        side.repaint();
+        pill.repaint();
+        status.repaint();
+        const bool idle = ctx.param ("st_on") >= 0.5f && ctx.proc.getChain().getStereo().idle();
+        if (idle != lastIdle)
+        {
+            lastIdle = idle;
+            repaint (0, 0, getWidth(), headH);
+        }
     }
+
+    void paint (juce::Graphics& g) override
+    {
+        ModuleEditor::paint (g);
+        // the group boxes of the knobs
+        const auto box = [&g] (juce::Rectangle<int> r, const juce::String& title, const juce::String& note)
+        {
+            if (r.isEmpty())
+                return;
+            drawSectionBox (g, r);
+            g.setFont (font (11.5f));
+            g.setColour (col::text3);
+            const auto tr0 = r.reduced (9, 5).removeFromTop (15);
+            const int tw = juce::roundToInt (juce::GlyphArrangement::getStringWidth (font (11.5f), title)) + 8;
+            g.drawText (title, tr0.withWidth (tw), juce::Justification::centredLeft);
+            if (note.isNotEmpty())
+            {
+                g.setColour (col::text2);
+                g.drawText (note, tr0.withTrimmedLeft (tw), juce::Justification::centredLeft, true);
+            }
+        };
+        box (widthBox, tr ("Width"), {});
+        box (balBox, tr ("Balance"), {});
+        box (guardBox, "Guard", compact ? juce::String() : tr ("correlation threshold"));
+        // "transparent" after the subtitle while the module is on and does nothing
+        if (lastIdle && ! compact)
+        {
+            const juce::String title = "Stereo";
+            const float x = 30.0f + juce::GlyphArrangement::getStringWidth (semibold (14.0f), title) + 10.0f
+                            + juce::GlyphArrangement::getStringWidth (font (12.5f), tr (subtitle)) + 10.0f;
+            const auto text = tr ("transparent");
+            const float w = juce::GlyphArrangement::getStringWidth (font (11.0f), text) + 12.0f;
+            if (x + w < (float) pill.getX() - 8.0f)
+            {
+                const juce::Rectangle<float> r (x, headH / 2.0f - 8.5f, w, 17.0f);
+                g.setColour (juce::Colour (0xff2a5a45));
+                g.drawRoundedRectangle (r, 4.0f, 1.0f);
+                g.setColour (col::ok);
+                g.setFont (font (11.0f));
+                g.drawText (text, r, juce::Justification::centred);
+            }
+        }
+    }
+
     void layoutBody (juce::Rectangle<int> r) override
     {
-        auto top = r.removeFromTop (compact ? 120 : 176);
+        auto top = r.removeFromTop (compact ? 190 : 236);
         if (! compact)
         {
-            scope.setBounds (top.removeFromRight (236));
-            top.removeFromRight (10);
-            scope.setVisible (true);
+            side.setBounds (top.removeFromRight (250).withTrimmedTop (4));
+            top.removeFromRight (12);
+            side.setVisible (true);
         }
         else
-            scope.setVisible (false);
+            side.setVisible (false);
+        graph.compact = compact;
         graph.setBounds (top);
+        graph.layoutButtons();
         r.removeFromTop (8);
-        layoutKnobRow (r.removeFromTop (knobH), row);
+        auto groups = r.removeFromTop (groupH);
+        const auto rowW = [] (const std::vector<Knob*>& ks)
+        {
+            int w = 0;
+            for (auto* k : ks)
+                w += (int) k->getProperties().getWithDefault ("w", 56) + 4;
+            return w - 4;
+        };
+        lrKnob->setVisible (! compact);
+        std::vector<Knob*> bal { balRow[0] };
+        if (! compact)
+            bal.push_back (lrKnob);
+        widthBox = groups.removeFromLeft (rowW (widthRow) + 20);
+        groups.removeFromLeft (10);
+        balBox = groups.removeFromLeft (std::max (compact ? 90 : 160, rowW (bal) + 20));
+        groups.removeFromLeft (10);
+        guardBox = groups;
+        const auto knobArea = [] (juce::Rectangle<int> box) { return box.reduced (10, 6).withTrimmedTop (16); };
+        layoutKnobRow (knobArea (widthBox), widthRow);
+        layoutKnobRow (knobArea (balBox), bal);
+        const int used = layoutKnobRow (knobArea (guardBox), guardRow);
+        auto st = knobArea (guardBox).withTrimmedLeft (used + 12);
+        status.setVisible (! compact && st.getWidth() > 60);
+        status.setBounds (st.withSizeKeepingCentre (st.getWidth(), 36).translated (0, -4));
     }
+
+    static constexpr int groupH = 92;
     StGraph graph;
-    StScope scope;
-    Btn guard { "Correlation guard", true };
-    std::vector<Knob*> row;
+    StSide side;
+    StGuardPill pill;
+    Painter status;
+    std::vector<Knob*> widthRow, balRow, guardRow;
+    Knob* lrKnob = nullptr;
+    juce::Rectangle<int> widthBox, balBox, guardBox;
+    bool lastIdle = false;
 };
 } // namespace
 

@@ -52,13 +52,14 @@ void SpectralBank::prepare (double sampleRate)
     filterLength = 4096 * scale;
     partitions = filterLength / blockSize;
     bins = fftSize / 2 + 1;
-    fftBlock = std::make_unique<juce::dsp::FFT> (juce::roundToInt (std::log2 (fftSize)));
-    fftLong = std::make_unique<juce::dsp::FFT> (juce::roundToInt (std::log2 (filterLength)));
-    fftAna = std::make_unique<juce::dsp::FFT> (juce::roundToInt (std::log2 (filterLength / 2)));
+    fftBlock = std::make_unique<FastFFT> (juce::roundToInt (std::log2 (fftSize)));
+    fftLong = std::make_unique<FastFFT> (juce::roundToInt (std::log2 (filterLength)));
+    fftAna = std::make_unique<FastFFT> (juce::roundToInt (std::log2 (filterLength / 2)));
 
     work.assign ((size_t) 2 * filterLength, 0.0f);
     work2.assign ((size_t) 2 * filterLength, 0.0f);
     analysisBuf.assign ((size_t) 2 * filterLength, 0.0f);
+    timeBuf.assign ((size_t) fftSize, 0.0f);
     windowLong.resize ((size_t) filterLength);
     for (int i = 0; i < filterLength; ++i)
         windowLong[(size_t) i] = (float) (0.5 - 0.5 * std::cos (juce::MathConstants<double>::twoPi * i / filterLength));
@@ -112,15 +113,15 @@ void SpectralBank::designSet (BandSetData& set, int bandSet)
                 m = 1.0f - w[(size_t) k];
             work[(size_t) 2 * k] = (k % 2 == 0) ? m : -m;
         }
-        fftLong->performRealOnlyInverseTransform (work.data());
+        fftLong->inverseReal (work.data());
         for (int i = 0; i < L; ++i)
             work[(size_t) i] *= windowLong[(size_t) i];
         for (int p = 0; p < K; ++p)
         {
-            std::fill (work2.begin(), work2.begin() + 2 * fftSize, 0.0f);
+            std::fill (work2.begin(), work2.begin() + fftSize, 0.0f);
             std::copy (work.begin() + p * B, work.begin() + (p + 1) * B, work2.begin());
-            fftBlock->performRealOnlyForwardTransform (work2.data(), true);
-            std::copy (work2.begin(), work2.begin() + (long) spec, set.spectra.begin() + (long) (((size_t) b * (size_t) K + (size_t) p) * spec));
+            float* dst = set.spectra.data() + ((size_t) b * (size_t) K + (size_t) p) * spec;
+            fftBlock->forwardRealSplit (work2.data(), dst, dst + bins);
         }
     }
 
@@ -216,18 +217,26 @@ void SpectralBank::analyse (int ch) noexcept
     const auto& h = history[(size_t) ch];
     const int La = filterLength / 2;
     // long analysis: the newest La samples with a Hann window (about 21 ms ahead of the output)
-    std::fill (analysisBuf.begin(), analysisBuf.begin() + 2 * La, 0.0f);
-    for (int i = 0; i < La; ++i)
+    float* xw = analysisBuf.data();
     {
-        const int idx = (histPos[(size_t) ch] - La + i + filterLength) % filterLength;
-        analysisBuf[(size_t) i] = h[(size_t) idx] * windowLong[(size_t) (2 * i)];
+        // the ring in two straight pieces (D-061: no modulo per sample)
+        int idx = histPos[(size_t) ch] - La;
+        if (idx < 0)
+            idx += filterLength;
+        const int first = std::min (La, filterLength - idx);
+        for (int i = 0; i < first; ++i)
+            xw[i] = h[(size_t) (idx + i)] * windowLong[(size_t) (2 * i)];
+        for (int i = first; i < La; ++i)
+            xw[i] = h[(size_t) (i - first)] * windowLong[(size_t) (2 * i)];
     }
-    fftAna->performRealOnlyForwardTransform (analysisBuf.data(), true);
+    float* specRe = xw + La;
+    float* specIm = specRe + La / 2 + 1;
+    fftAna->forwardRealSplit (xw, specRe, specIm);
     auto& el = eLong[(size_t) ch];
     std::fill (el.begin(), el.end(), 0.0f);
     for (int k = 0; k <= La / 2; ++k)
     {
-        const float re = analysisBuf[(size_t) (2 * k)], im = analysisBuf[(size_t) (2 * k + 1)];
+        const float re = specRe[k], im = specIm[k];
         const float p = re * re + im * im;
         const int j = set.lowBandLong[(size_t) k];
         const float w = set.wLong[(size_t) k];
@@ -247,7 +256,7 @@ void SpectralBank::analyseShort (int ch) noexcept
     std::fill (es.begin(), es.end(), 0.0f);
     for (int k = 0; k < bins; ++k)
     {
-        const float re = X[2 * k], im = X[2 * k + 1];
+        const float re = X[k], im = X[bins + k];
         const float p = re * re + im * im;
         const int j = set.lowBandShort[(size_t) k];
         const float w = set.wShort[(size_t) k];
@@ -384,22 +393,18 @@ void SpectralBank::buildFilter (const BandSetData& set, const float* gains, floa
 void SpectralBank::convolve (int ch, const float* filter, float* out) noexcept
 {
     const int spec = fftSize + 2;
-    std::fill (work.begin(), work.begin() + 2 * fftSize, 0.0f);
-    float* y = work.data();
+    float* yr = work.data();
+    float* yi = work.data() + bins;
+    std::fill (yr, yr + spec, 0.0f);
     const auto& x = fdl[(size_t) ch];
     for (int p = 0; p < partitions; ++p)
     {
         const float* X = x.data() + (size_t) (((fdlPos - p + partitions) % partitions) * spec);
         const float* H = filter + (size_t) (p * spec);
-        for (int k = 0; k < bins; ++k)
-        {
-            const float xr = X[2 * k], xi = X[2 * k + 1], hr = H[2 * k], hi = H[2 * k + 1];
-            y[2 * k] += xr * hr - xi * hi;
-            y[2 * k + 1] += xr * hi + xi * hr;
-        }
+        complexMultiplyAdd (X, X + bins, H, H + bins, yr, yi, bins);
     }
-    fftBlock->performRealOnlyInverseTransform (y);
-    std::copy (y + blockSize, y + 2 * blockSize, out);
+    fftBlock->inverseRealSplit (yr, yi, timeBuf.data());
+    std::copy (timeBuf.begin() + blockSize, timeBuf.begin() + 2 * blockSize, out);
 }
 
 void SpectralBank::runFrame() noexcept
@@ -416,10 +421,8 @@ void SpectralBank::runFrame() noexcept
 
     for (int ch = 0; ch < 2; ++ch)
     {
-        std::fill (work2.begin(), work2.begin() + 2 * fftSize, 0.0f);
-        std::copy (inFrame[(size_t) ch].begin(), inFrame[(size_t) ch].end(), work2.begin());
-        fftBlock->performRealOnlyForwardTransform (work2.data(), true);
-        std::copy (work2.begin(), work2.begin() + spec, fdl[(size_t) ch].begin() + (long) (fdlPos * spec));
+        float* X = fdl[(size_t) ch].data() + (size_t) (fdlPos * spec);
+        fftBlock->forwardRealSplit (inFrame[(size_t) ch].data(), X, X + bins);
         if (frameCount % 2 == 0)
             analyse (ch); // the long analysis every second frame (about 11 ms)
         analyseShort (ch);

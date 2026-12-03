@@ -126,7 +126,7 @@ private:
 
     // main FFT
     int order = 13, n = 8192, hop = 2048, fill = 0;
-    std::unique_ptr<juce::dsp::FFT> fft;
+    std::unique_ptr<dsp::FastFFT> fft;
     std::vector<float> window, ringL, ringR, work;
     int ringPos = 0;
     double windowPower = 1.0;
@@ -179,7 +179,7 @@ private:
     int decim = 32, decimCounter = 0, lowN = 2048, lowFill = 0, lowRingPos = 0;
     double lowFs = 1500.0, monoFreq = 120.0;
     std::array<dsp::Cascade, 2> antiAlias;
-    std::unique_ptr<juce::dsp::FFT> lowFft;
+    std::unique_ptr<dsp::FastFFT> lowFft;
     std::vector<float> lowWindow, lowRingL, lowRingR, lowWork;
     double lowWindowPower = 1.0;
     std::array<std::vector<float>, numSpecChannels> lowAvg, lowFrame;
@@ -196,7 +196,7 @@ private:
     static constexpr int sgOrder = 12;
     int sgN = 4096, sgHop = 1920, sgFill = 0;
     double sgSeconds = 20.0;
-    std::unique_ptr<juce::dsp::FFT> sgFft;
+    std::unique_ptr<dsp::FastFFT> sgFft;
     std::vector<float> sgWindow, sgRing, sgWork;
     int sgRingPos = 0;
     std::array<std::pair<int, int>, spectrogramBins> sgBinRanges {};

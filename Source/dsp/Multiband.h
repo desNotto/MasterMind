@@ -1,5 +1,6 @@
 #pragma once
 
+#include "dsp/Convolver.h"
 #include "dsp/Module.h"
 
 #include <juce_dsp/juce_dsp.h>
@@ -51,17 +52,18 @@ public:
     /** The auto gain of a band in dB (>= 0; 0 when Auto Gain is off). */
     float autoGainDb (int band) const noexcept { return autoMeters[(size_t) band].get(); }
 
-    /** Builds linear-phase crossover kernels (allocates; worker thread only). */
-    void buildLinearPhase (const Settings& snapshot);
+    /** Builds linear-phase crossover kernels (allocates; worker thread only). Returns false when the
+        audio thread has not taken the previous kernels yet (try again later). */
+    bool buildLinearPhase (const Settings& snapshot);
 
     /** Sorted crossover frequencies with a minimum spacing. */
     static std::array<double, numXo> sanitise (const std::array<float, numXo>& xo, double fs);
 
 private:
     void updateCrossovers (const std::array<double, numXo>& xo) noexcept;
-    void splitMinimumPhase (int ch, float* x, int len) noexcept;
-    void splitLinearPhase (int ch, float* x, int len) noexcept;
-    void compressBands (int len) noexcept;
+    void splitMinimumPhase (int ch, float* x, int len, int offset) noexcept;
+    void splitLinearPhase (float* inL, float* inR, int len) noexcept;
+    void compressBands (int offset, int len) noexcept;
 
     double fs = 48000.0;
     int maxBlock = 512, firLength = 4096;
@@ -86,7 +88,7 @@ private:
     juce::AudioBuffer<float> scratch;
     juce::AudioBuffer<float> tap; // D-050: the soloed bands of the last block
     bool tapActive = false;
-    std::array<juce::dsp::Convolution, 2 * numXo> conv; // [ch * numXo + k] low-pass k
+    StereoConvolver conv; // D-061: the three low-pass kernels, both channels (was 6 x juce::dsp::Convolution)
     DelayLine linDelay;
 };
 } // namespace mm::dsp

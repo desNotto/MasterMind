@@ -74,7 +74,7 @@ void TapAnalyzer::prepare (double sampleRate, int fftOrder)
     order = std::clamp (fftOrder, 11, 15);
     n = 1 << order;
     hop = n / 4;
-    fft = std::make_unique<juce::dsp::FFT> (order);
+    fft = std::make_unique<dsp::FastFFT> (order);
     window = blackmanHarris (n, windowPower);
     ringL.assign ((size_t) n, 0.0f);
     ringR.assign ((size_t) n, 0.0f);
@@ -113,7 +113,7 @@ void TapAnalyzer::prepare (double sampleRate, int fftOrder)
     decim = std::max (16, (int) std::lround (fs / 1500.0));
     lowFs = fs / decim;
     lowN = 2048;
-    lowFft = std::make_unique<juce::dsp::FFT> (11);
+    lowFft = std::make_unique<dsp::FastFFT> (11);
     lowWindow = blackmanHarris (lowN, lowWindowPower);
     lowRingL.assign ((size_t) lowN, 0.0f);
     lowRingR.assign ((size_t) lowN, 0.0f);
@@ -134,7 +134,7 @@ void TapAnalyzer::prepare (double sampleRate, int fftOrder)
 
     sgN = 1 << sgOrder;
     sgHop = std::max (256, (int) std::lround (fs / 25.0));
-    sgFft = std::make_unique<juce::dsp::FFT> (sgOrder);
+    sgFft = std::make_unique<dsp::FastFFT> (sgOrder);
     double unused = 0.0;
     sgWindow = blackmanHarris (sgN, unused);
     sgRing.assign ((size_t) sgN, 0.0f);
@@ -319,7 +319,8 @@ void TapAnalyzer::process (const float* left, const float* right, int numSamples
         if (! lightweight)
         {
             sgRing[(size_t) sgRingPos] = (float) m;
-            sgRingPos = (sgRingPos + 1) % sgN;
+            if (++sgRingPos == sgN)
+                sgRingPos = 0;
             if (++sgFill >= sgHop)
             {
                 sgFill = 0;
@@ -353,7 +354,7 @@ void TapAnalyzer::analyseFrame()
     auto* zo = z + n;
     for (int i = 0; i < n; ++i)
     {
-        const int idx = (ringPos + i) % n;
+        const int idx = (ringPos + i) & (n - 1); // n is a power of two
         z[i] = { ringL[(size_t) idx] * window[(size_t) i], ringR[(size_t) idx] * window[(size_t) i] };
     }
     fft->perform (z, zo, false);
@@ -425,14 +426,14 @@ void TapAnalyzer::analyseLowFrame()
     float* xr = lowWork.data() + 2 * lowN;
     for (int i = 0; i < lowN; ++i)
     {
-        const int idx = (lowRingPos + i) % lowN;
+        const int idx = (lowRingPos + i) & (lowN - 1);
         xl[i] = lowRingL[(size_t) idx] * lowWindow[(size_t) i];
         xr[i] = lowRingR[(size_t) idx] * lowWindow[(size_t) i];
     }
     std::fill (xl + lowN, xl + 2 * lowN, 0.0f);
     std::fill (xr + lowN, xr + 2 * lowN, 0.0f);
-    lowFft->performRealOnlyForwardTransform (xl, true);
-    lowFft->performRealOnlyForwardTransform (xr, true);
+    lowFft->forwardReal (xl);
+    lowFft->forwardReal (xr);
     ++lowFrames;
     const double norm = 1.0 / ((double) lowN * lowWindowPower);
     for (int k = 0; k <= lowN / 2; ++k)
@@ -454,9 +455,9 @@ void TapAnalyzer::analyseLowFrame()
 void TapAnalyzer::analyseSpectrogramFrame()
 {
     for (int i = 0; i < sgN; ++i)
-        sgWork[(size_t) i] = sgRing[(size_t) ((sgRingPos + i) % sgN)] * sgWindow[(size_t) i];
+        sgWork[(size_t) i] = sgRing[(size_t) ((sgRingPos + i) & (sgN - 1))] * sgWindow[(size_t) i];
     std::fill (sgWork.begin() + sgN, sgWork.end(), 0.0f);
-    sgFft->performRealOnlyForwardTransform (sgWork.data(), true);
+    sgFft->forwardReal (sgWork.data());
     std::array<float, spectrogramBins> col {};
     const double norm = 4.0 / ((double) sgN * sgN * 0.36 * 0.36);
     for (int b = 0; b < spectrogramBins; ++b)

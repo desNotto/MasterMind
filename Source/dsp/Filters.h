@@ -116,12 +116,17 @@ std::vector<Coeffs> butterworth (int order, bool highpass, double fs, double f);
 /** Butterworth allpass with the same poles as butterworth(order): B(-s)/B(s). */
 std::vector<Coeffs> butterworthAllpass (int order, double fs, double f);
 
+/** Allocation-free forms of the two designs above for the audio thread (D-059): they write at most
+    Cascade::maxSections sections to `out` and return the count. */
+int butterworthInto (int order, bool highpass, double fs, double f, Coeffs* out) noexcept;
+int butterworthAllpassInto (int order, double fs, double f, Coeffs* out) noexcept;
+
 /** Linkwitz-Riley two-way split of order 2, 4 or 8 (12, 24, 48 dB/oct). lo + hi equals an allpass,
     whose sections are available through makeAllpass() for phase compensation of other bands. */
 class LinkwitzRiley
 {
 public:
-    void setup (int order, double fs, double f);
+    void setup (int order, double fs, double f) noexcept; // allocation-free (D-059)
     void reset() noexcept;
 
     inline void process (double x, double& lo, double& hi) noexcept
@@ -131,8 +136,9 @@ public:
     }
 
     /** The allpass equivalent of lo + hi (same order and frequency). */
-    void makeAllpass (Cascade& ap) const { ap.setSections (apSections); }
-    const std::vector<Coeffs>& allpassSections() const noexcept { return apSections; }
+    void makeAllpass (Cascade& ap) const noexcept { ap.setSections (apSections.data(), apCount); }
+    const Coeffs* allpassSections() const noexcept { return apSections.data(); }
+    int numAllpassSections() const noexcept { return apCount; }
     const Cascade& lowCascade() const noexcept { return lp; }
     const Cascade& highCascade() const noexcept { return hp; }
     double highSign() const noexcept { return hpSign; }
@@ -142,7 +148,8 @@ public:
 
 private:
     Cascade lp, hp;
-    std::vector<Coeffs> apSections;
+    std::array<Coeffs, Cascade::maxSections> apSections {};
+    int apCount = 0;
     double hpSign = 1.0;
 };
 
@@ -159,12 +166,14 @@ public:
             set (i, c.section (i));
     }
 
-    void setSections (const std::vector<Coeffs>& c) noexcept
+    void setSections (const Coeffs* c, int count) noexcept
     {
-        num = std::min ((int) c.size(), Cascade::maxSections);
+        num = std::min (count, Cascade::maxSections);
         for (int i = 0; i < num; ++i)
-            set (i, c[(size_t) i]);
+            set (i, c[i]);
     }
+
+    void setSections (const std::vector<Coeffs>& c) noexcept { setSections (c.data(), (int) c.size()); }
 
     void reset() noexcept
     {
@@ -250,13 +259,15 @@ private:
 class StereoLinkwitzRiley
 {
 public:
-    void setup (int order, double fs, double f)
+    void setup (int order, double fs, double f) noexcept
     {
         LinkwitzRiley design;
         design.setup (order, fs, f);
         lp.setSections (design.lowCascade());
         hp.setSections (design.highCascade());
-        apSections = design.allpassSections();
+        apCount = design.numAllpassSections();
+        for (int i = 0; i < apCount; ++i)
+            apSections[(size_t) i] = design.allpassSections()[i];
         hpSign = design.highSign();
     }
 
@@ -266,7 +277,7 @@ public:
         hp.reset();
     }
 
-    void makeAllpass (StereoCascade& ap) const { ap.setSections (apSections); }
+    void makeAllpass (StereoCascade& ap) const noexcept { ap.setSections (apSections.data(), apCount); }
 
 #if MM_FILTERS_SSE
     inline void process (__m128d x, __m128d& lo, __m128d& hi) noexcept
@@ -288,7 +299,8 @@ public:
 
 private:
     StereoCascade lp, hp;
-    std::vector<Coeffs> apSections;
+    std::array<Coeffs, Cascade::maxSections> apSections {};
+    int apCount = 0;
     double hpSign = 1.0;
 };
 

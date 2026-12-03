@@ -1,5 +1,6 @@
 #pragma once
 
+#include "dsp/FastFFT.h"
 #include "dsp/Module.h"
 
 #include <juce_dsp/juce_dsp.h>
@@ -67,7 +68,7 @@ private:
     {
         int bands = 0;
         std::vector<double> fc;
-        std::vector<float> spectra;          // [band][partition][N + 2] filter partition spectra
+        std::vector<float> spectra;          // [band][partition][re bins | im bins] filter partition spectra (D-061: split)
         std::vector<int> lowBandLong, lowBandShort;  // per analysis bin: lower band index
         std::vector<float> wLong, wShort;    // weight of the lower band (the upper band gets 1 - w)
     };
@@ -90,14 +91,14 @@ private:
 
     double fs = 48000.0;
     int blockSize = 256, fftSize = 512, filterLength = 4096, partitions = 16, bins = 257;
-    std::unique_ptr<juce::dsp::FFT> fftBlock, fftLong, fftAna;
+    std::unique_ptr<FastFFT> fftBlock, fftLong, fftAna; // D-061
     std::array<BandSetData, 3> sets;
     int activeSet = 2;
 
     // per channel
     std::array<std::vector<float>, 2> history;   // last filterLength input samples (ring)
     std::array<int, 2> histPos {};
-    std::array<std::vector<float>, 2> fdl;       // K input spectra (ring of frames)
+    std::array<std::vector<float>, 2> fdl;       // K input spectra (ring of frames), split re | im
     int fdlPos = 0;
     std::array<std::vector<float>, 2> inFrame, outShaped, outFull;
     int framePos = 0;
@@ -113,7 +114,7 @@ private:
     std::array<std::array<bool, 2>, 2> sameAsPrev {};
     std::array<bool, 2> fullEq { true, true }, fullEqPrev { true, true };
     std::array<std::array<std::array<float, maxBands>, 2>, 2> builtGains {};
-    std::vector<float> work, work2, windowLong, windowShort, analysisBuf;
+    std::vector<float> work, work2, windowLong, windowShort, analysisBuf, timeBuf;
     std::array<float, maxBands> linkedGShaped {}, linkedGFull {};
 };
 } // namespace mm::dsp

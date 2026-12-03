@@ -114,44 +114,61 @@ std::complex<double> Coeffs::response (double fs, double f) const
     return (b0 + b1 * z1 + b2 * z2) / (1.0 + a1 * z1 + a2 * z2);
 }
 
-std::vector<Coeffs> butterworth (int order, bool highpass, double fs, double f)
+int butterworthInto (int order, bool highpass, double fs, double f, Coeffs* out) noexcept
 {
-    std::vector<Coeffs> out;
+    int n = 0;
     order = std::clamp (order, 1, 16);
-    for (int k = 0; k < order / 2; ++k)
+    for (int k = 0; k < order / 2 && n < Cascade::maxSections; ++k)
     {
         const double q = 1.0 / (2.0 * std::cos ((2.0 * k + 1.0) * pi / (2.0 * order)));
-        out.push_back (highpass ? Coeffs::highpass (fs, f, q) : Coeffs::lowpass (fs, f, q));
+        out[n++] = highpass ? Coeffs::highpass (fs, f, q) : Coeffs::lowpass (fs, f, q);
     }
-    if (order % 2 == 1)
-        out.push_back (highpass ? Coeffs::highpass1 (fs, f) : Coeffs::lowpass1 (fs, f));
-    return out;
+    if (order % 2 == 1 && n < Cascade::maxSections)
+        out[n++] = highpass ? Coeffs::highpass1 (fs, f) : Coeffs::lowpass1 (fs, f);
+    return n;
+}
+
+int butterworthAllpassInto (int order, double fs, double f, Coeffs* out) noexcept
+{
+    int n = 0;
+    for (int k = 0; k < order / 2 && n < Cascade::maxSections; ++k)
+    {
+        const double q = 1.0 / (2.0 * std::cos ((2.0 * k + 1.0) * pi / (2.0 * order)));
+        out[n++] = Coeffs::allpass (fs, f, q);
+    }
+    if (order % 2 == 1 && n < Cascade::maxSections)
+        out[n++] = Coeffs::allpass1 (fs, f);
+    return n;
+}
+
+std::vector<Coeffs> butterworth (int order, bool highpass, double fs, double f)
+{
+    std::array<Coeffs, Cascade::maxSections> c;
+    const int n = butterworthInto (order, highpass, fs, f, c.data());
+    return { c.begin(), c.begin() + n };
 }
 
 std::vector<Coeffs> butterworthAllpass (int order, double fs, double f)
 {
-    std::vector<Coeffs> out;
-    for (int k = 0; k < order / 2; ++k)
-    {
-        const double q = 1.0 / (2.0 * std::cos ((2.0 * k + 1.0) * pi / (2.0 * order)));
-        out.push_back (Coeffs::allpass (fs, f, q));
-    }
-    if (order % 2 == 1)
-        out.push_back (Coeffs::allpass1 (fs, f));
-    return out;
+    std::array<Coeffs, Cascade::maxSections> c;
+    const int n = butterworthAllpassInto (order, fs, f, c.data());
+    return { c.begin(), c.begin() + n };
 }
 
-void LinkwitzRiley::setup (int order, double fs, double f)
+void LinkwitzRiley::setup (int order, double fs, double f) noexcept
 {
-    const int bw = std::max (1, order / 2);
-    auto lo = butterworth (bw, false, fs, f);
-    auto hi = butterworth (bw, true, fs, f);
-    std::vector<Coeffs> lo2 (lo), hi2 (hi);
-    lo2.insert (lo2.end(), lo.begin(), lo.end());
-    hi2.insert (hi2.end(), hi.begin(), hi.end());
-    lp.setSections (lo2);
-    hp.setSections (hi2);
-    apSections = butterworthAllpass (bw, fs, f);
+    // D-059: no allocation, so the split can follow a frequency ramp on the audio thread
+    const int bw = std::clamp (order / 2, 1, Cascade::maxSections / 2);
+    std::array<Coeffs, Cascade::maxSections> lo, hi;
+    const int nLo = butterworthInto (bw, false, fs, f, lo.data());
+    const int nHi = butterworthInto (bw, true, fs, f, hi.data());
+    for (int i = 0; i < nLo && nLo + i < Cascade::maxSections; ++i)
+        lo[(size_t) (nLo + i)] = lo[(size_t) i];
+    for (int i = 0; i < nHi && nHi + i < Cascade::maxSections; ++i)
+        hi[(size_t) (nHi + i)] = hi[(size_t) i];
+    lp.setSections (lo.data(), std::min (2 * nLo, Cascade::maxSections));
+    hp.setSections (hi.data(), std::min (2 * nHi, Cascade::maxSections));
+    apCount = butterworthAllpassInto (bw, fs, f, apSections.data());
     // LR2 (two first-order Butterworth sections) needs an inverted high band to sum to an allpass.
     hpSign = (bw % 2 == 1) ? -1.0 : 1.0;
 }

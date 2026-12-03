@@ -28,6 +28,10 @@ public:
     /** Processing latency in samples for the current structural settings. */
     virtual int latency() const noexcept { return 0; }
 
+    /** D-059: true when the current settings do nothing to the sound. The chain then passes the
+        audio on its bypass path (same latency) and does not run the module. */
+    virtual bool idle() const noexcept { return false; }
+
     /** D-050 solo listen: while a band is soloed, the module output stays the whole signal (so the
         analysis and the later modules hear the mix) and the soloed band of the last block is here,
         aligned with the module output. The chain plays it instead of its output. */

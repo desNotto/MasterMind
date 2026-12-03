@@ -1,5 +1,6 @@
 #pragma once
 
+#include "dsp/FastFFT.h"
 #include "dsp/Filters.h"
 
 #include <juce_dsp/juce_dsp.h>
@@ -65,14 +66,14 @@ private:
     // full-rate FFT
     int highOrder = 12, highN = 4096, highFill = 0, highPos = 0;
     uint64_t highPushed = 0, lowPushed = 0; // frames count only once the ring is full (no zeros)
-    std::unique_ptr<juce::dsp::FFT> highFft;
+    std::unique_ptr<dsp::FastFFT> highFft;
     std::vector<float> highWin, highL, highR, highWork;
     double highNorm = 0.0;
     std::vector<int> highBandOfBin;
     // low FFT
     static constexpr int lowOrder = 12, lowN = 1 << lowOrder;
     int lowFill = 0, lowPos = 0;
-    std::unique_ptr<juce::dsp::FFT> lowFft;
+    std::unique_ptr<dsp::FastFFT> lowFft;
     std::vector<float> lowWin, lowL, lowR, lowWork;
     double lowNorm = 0.0;
     std::vector<int> lowBandOfBin;

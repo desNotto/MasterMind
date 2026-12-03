@@ -51,7 +51,7 @@ void TonalBands::prepare (double sampleRate, double lowRate)
     // about 5.9 Hz bins at every rate
     highOrder = std::clamp (13 + (int) std::lround (std::log2 (fs / 48000.0)), 12, 16);
     highN = 1 << highOrder;
-    highFft = std::make_unique<juce::dsp::FFT> (highOrder);
+    highFft = std::make_unique<dsp::FastFFT> (highOrder);
     double p = 0.0;
     highWin = hann (highN, p);
     highNorm = 1.0 / ((double) highN * p);
@@ -60,7 +60,7 @@ void TonalBands::prepare (double sampleRate, double lowRate)
     highWork.assign ((size_t) (4 * highN), 0.0f);
     highBandOfBin = bandsOfBins (highN, fs, lowSplit, edges[numBands]);
 
-    lowFft = std::make_unique<juce::dsp::FFT> (lowOrder);
+    lowFft = std::make_unique<dsp::FastFFT> (lowOrder);
     lowWin = hann (lowN, p);
     lowNorm = 1.0 / ((double) lowN * p);
     lowL.assign ((size_t) lowN, 0.0f);
@@ -105,7 +105,8 @@ void TonalBands::push (float left, float right) noexcept
 
     highL[(size_t) highPos] = left;
     highR[(size_t) highPos] = right;
-    highPos = (highPos + 1) % highN;
+    if (++highPos == highN)
+        highPos = 0;
     ++highPushed;
     if (++highFill >= highN / 2 && highPushed >= (uint64_t) highN) // Hann, 50 % overlap: even weighting
     {
@@ -127,7 +128,8 @@ void TonalBands::pushLow (float left, float right) noexcept
 {
     lowL[(size_t) lowPos] = left;
     lowR[(size_t) lowPos] = right;
-    lowPos = (lowPos + 1) % lowN;
+    if (++lowPos == lowN)
+        lowPos = 0;
     ++lowPushed;
     if (++lowFill >= lowN / 2 && lowPushed >= (uint64_t) lowN)
     {
@@ -144,7 +146,7 @@ void TonalBands::analyseHigh()
     auto* zo = z + highN;
     for (int i = 0; i < highN; ++i)
     {
-        const int idx = (highPos + i) % highN;
+        const int idx = (highPos + i) & (highN - 1); // powers of two
         z[i] = { highL[(size_t) idx] * highWin[(size_t) i], highR[(size_t) idx] * highWin[(size_t) i] };
     }
     highFft->perform (z, zo, false);
@@ -175,7 +177,7 @@ void TonalBands::analyseLow()
     auto* zo = z + lowN;
     for (int i = 0; i < lowN; ++i)
     {
-        const int idx = (lowPos + i) % lowN;
+        const int idx = (lowPos + i) & (lowN - 1);
         z[i] = { lowL[(size_t) idx] * lowWin[(size_t) i], lowR[(size_t) idx] * lowWin[(size_t) i] };
     }
     lowFft->perform (z, zo, false);

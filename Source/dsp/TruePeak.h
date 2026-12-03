@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <vector>
@@ -13,6 +14,12 @@
 
 namespace mm::dsp
 {
+/** D-061: true when the CPU and the OS support AVX (checked once). */
+bool cpuHasAvx() noexcept;
+/** D-061: the eight phases of the 8x detector in AVX registers (four partial sums); returns the
+    largest absolute value of phases 1..7. Agrees with the SSE path to float rounding. */
+float truePeakPhasesAvx8 (const float* history, const float* coeffT, int taps) noexcept;
+
 /** Polyphase interpolator (4x or 8x) for true-peak detection (ITU-R BS.1770 Annex 2 method).
 
     The standard's example filter is replaced by a Kaiser-windowed sinc centred on an input sample, so
@@ -36,6 +43,9 @@ public:
 
     static constexpr int latency() noexcept { return tapsPerPhase / 2; }
 
+    /** For the tests: the SSE path even when AVX is there. */
+    void disableAvx() noexcept { useAvx = false; }
+
     inline float process (float x) noexcept
     {
         // circular history, duplicated so that the newest tapsPerPhase samples are contiguous
@@ -45,6 +55,9 @@ public:
         const float* h = history.data() + pos;
 
         float peak = std::abs (h[tapsPerPhase / 2]); // phase 0 is the input sample itself
+        if constexpr (factor == 8)
+            if (useAvx)
+                return std::max (peak, truePeakPhasesAvx8 (h, coeffT.data(), tapsPerPhase));
 #if MM_TRUEPEAK_SSE
         // D-049: the phases run side by side in SIMD lanes; each lane adds its taps in the same order
         // as the scalar loop (multiply, then add, no fused multiply-add), so the result is bit-exact
@@ -124,6 +137,7 @@ private:
     std::array<float, tapsPerPhase * factor> coeffT {};
     std::array<float, 2 * tapsPerPhase> history {};
     int pos = 0;
+    bool useAvx = factor == 8 && cpuHasAvx();
 };
 
 using TruePeakDetector = TruePeakDetectorT<4, 16>;  // meters (BS.1770 uses 4x)

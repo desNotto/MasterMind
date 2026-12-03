@@ -27,9 +27,7 @@ void Multiband::prepare (const Context& ctx)
     bandBuf.setSize (2 * numBands, maxBlock, false, true, false);
     scratch.setSize (3, maxBlock, false, true, false);
     tap.setSize (2, maxBlock, false, true, false);
-    const juce::dsp::ProcessSpec spec { fs, (juce::uint32) maxBlock, 1 };
-    for (auto& c : conv)
-        c.prepare (spec);
+    conv.prepare (fs, maxBlock, firLength, numXo);
     linDelay.prepare (2, firLength / 2 + 1);
     linDelay.setDelay (firLength / 2);
     for (auto& d : dyn)
@@ -61,8 +59,7 @@ void Multiband::reset()
         d.mix.reset (settings.bands[(size_t) b].mix);
         grMeters[(size_t) b].set (0.0f);
     }
-    for (auto& c : conv)
-        c.reset();
+    conv.reset();
     linDelay.reset();
 }
 
@@ -79,12 +76,12 @@ void Multiband::updateCrossovers (const std::array<double, numXo>& xo) noexcept
     }
 }
 
-void Multiband::splitMinimumPhase (int ch, float* x, int len) noexcept
+void Multiband::splitMinimumPhase (int ch, float* x, int len, int offset) noexcept
 {
     auto& c = chans[(size_t) ch];
     float* b[numBands];
     for (int k = 0; k < numBands; ++k)
-        b[k] = bandBuf.getWritePointer (ch * numBands + k);
+        b[k] = bandBuf.getWritePointer (ch * numBands + k) + offset;
 
     for (int i = 0; i < len; ++i)
     {
@@ -99,28 +96,29 @@ void Multiband::splitMinimumPhase (int ch, float* x, int len) noexcept
     }
 }
 
-void Multiband::splitLinearPhase (int ch, float* x, int len) noexcept
+void Multiband::splitLinearPhase (float* inL, float* inR, int len) noexcept
 {
-    float* b[numBands];
-    for (int k = 0; k < numBands; ++k)
-        b[k] = bandBuf.getWritePointer (ch * numBands + k);
-
-    float* src[1] = { x };
-    juce::dsp::AudioBlock<float> in (src, 1, (size_t) len);
-    for (int k = 0; k < numXo; ++k)
+    float* outs[2][StereoConvolver::maxKernels] {};
+    for (int ch = 0; ch < 2; ++ch)
+        for (int k = 0; k < numXo; ++k)
+            outs[ch][k] = bandBuf.getWritePointer (ch * numBands + k);
+    const float* ins[2] = { inL, inR };
+    conv.process (ins, outs, len);
+    for (int ch = 0; ch < 2; ++ch)
     {
-        float* dst[1] = { b[k] };
-        juce::dsp::AudioBlock<float> out (dst, 1, (size_t) len);
-        conv[(size_t) (ch * numXo + k)].process (juce::dsp::ProcessContextNonReplacing<float> (in, out));
-    }
-    // b[k] holds low-pass k; convert to bands: b4 = delayed x - lp3, bk = lpk - lp(k-1)
-    for (int i = 0; i < len; ++i)
-    {
-        const float lp1 = b[0][i], lp2 = b[1][i], lp3 = b[2][i];
-        b[3][i] = x[i] - lp3; // x is already delayed by the caller
-        b[2][i] = lp3 - lp2;
-        b[1][i] = lp2 - lp1;
-        b[0][i] = lp1;
+        float* b[numBands];
+        for (int k = 0; k < numBands; ++k)
+            b[k] = bandBuf.getWritePointer (ch * numBands + k);
+        const float* x = ch == 0 ? inL : inR;
+        // b[k] holds low-pass k; convert to bands: b4 = delayed x - lp3, bk = lpk - lp(k-1)
+        for (int i = 0; i < len; ++i)
+        {
+            const float lp1 = b[0][i], lp2 = b[1][i], lp3 = b[2][i];
+            b[3][i] = x[i] - lp3; // x is already delayed by the caller
+            b[2][i] = lp3 - lp2;
+            b[1][i] = lp2 - lp1;
+            b[0][i] = lp1;
+        }
     }
 }
 
@@ -144,34 +142,37 @@ void Multiband::process (float* left, float* right, int numSamples) noexcept
         d.mix.setTarget (s.mix, 1200);
     }
 
+    if (settings.linearPhase)
+    {
+        // D-059: the FFT convolution runs once on the whole block. Fed in 32-sample pieces, the
+        // engine (partition = the maximum block) did a full FFT and inverse FFT for every piece.
+        const int len = numSamples;
+        float* lr[2] = { left, right };
+        // the subtraction for the top band needs the input delayed like the FIR outputs
+        float* inL = scratch.getWritePointer (0);
+        float* inR = scratch.getWritePointer (1);
+        std::copy (left, left + len, inL);
+        std::copy (right, right + len, inR);
+        splitLinearPhase (inL, inR, len); // uses undelayed copy for convolution input
+        // fix the top band: needs delayed input instead of the undelayed copy
+        linDelay.process (lr, 2, len);
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            float* top = bandBuf.getWritePointer (ch * numBands + numBands - 1);
+            const float* inp = ch == 0 ? inL : inR;
+            const float* del = ch == 0 ? left : right;
+            for (int i = 0; i < len; ++i)
+                top[i] += del[i] - inp[i];
+        }
+    }
+
     for (int start = 0; start < numSamples; start += controlBlock)
     {
         const int len = std::min (controlBlock, numSamples - start);
         float* l = left + start;
         float* r = right + start;
 
-        if (settings.linearPhase)
-        {
-            float* lr[2] = { l, r };
-            // the subtraction for the top band needs the input delayed like the FIR outputs
-            float* inL = scratch.getWritePointer (0);
-            float* inR = scratch.getWritePointer (1);
-            std::copy (l, l + len, inL);
-            std::copy (r, r + len, inR);
-            splitLinearPhase (0, inL, len); // uses undelayed copy for convolution input
-            splitLinearPhase (1, inR, len);
-            // fix the top band: needs delayed input instead of the undelayed copy
-            linDelay.process (lr, 2, len);
-            for (int ch = 0; ch < 2; ++ch)
-            {
-                float* top = bandBuf.getWritePointer (ch * numBands + numBands - 1);
-                const float* inp = ch == 0 ? inL : inR;
-                const float* del = ch == 0 ? l : r;
-                for (int i = 0; i < len; ++i)
-                    top[i] += del[i] - inp[i];
-            }
-        }
-        else
+        if (! settings.linearPhase)
         {
             bool ramping = false;
             std::array<double, numXo> xo {};
@@ -182,11 +183,11 @@ void Multiband::process (float* left, float* right, int numSamples) noexcept
             }
             if (ramping)
                 updateCrossovers (xo);
-            splitMinimumPhase (0, l, len);
-            splitMinimumPhase (1, r, len);
+            splitMinimumPhase (0, l, len, start);
+            splitMinimumPhase (1, r, len, start);
         }
 
-        compressBands (len);
+        compressBands (start, len);
 
         bool anySolo = false;
         for (const auto& b : settings.bands)
@@ -198,7 +199,7 @@ void Multiband::process (float* left, float* right, int numSamples) noexcept
             double sl = 0.0, sr = 0.0, tl = 0.0, tr = 0.0;
             for (int b = 0; b < numBands; ++b)
             {
-                const double xl = bandBuf.getSample (b, i), xr = bandBuf.getSample (numBands + b, i);
+                const double xl = bandBuf.getSample (b, start + i), xr = bandBuf.getSample (numBands + b, start + i);
                 sl += xl;
                 sr += xr;
                 if (settings.bands[(size_t) b].solo)
@@ -219,14 +220,14 @@ void Multiband::process (float* left, float* right, int numSamples) noexcept
     }
 }
 
-void Multiband::compressBands (int len) noexcept
+void Multiband::compressBands (int offset, int len) noexcept
 {
     for (int b = 0; b < numBands; ++b)
     {
         const auto& s = settings.bands[(size_t) b];
         auto& d = dyn[(size_t) b];
-        float* x0 = bandBuf.getWritePointer (b);
-        float* x1 = bandBuf.getWritePointer (numBands + b);
+        float* x0 = bandBuf.getWritePointer (b) + offset;
+        float* x1 = bandBuf.getWritePointer (numBands + b) + offset;
         if (s.bypass)
         {
             // D-056: B switches off only the compression; the band keeps its Trim level
@@ -295,7 +296,7 @@ void Multiband::compressBands (int len) noexcept
     }
 }
 
-void Multiband::buildLinearPhase (const Settings& snap)
+bool Multiband::buildLinearPhase (const Settings& snap)
 {
     const int n = firLength;
     juce::dsp::FFT fft (juce::roundToInt (std::log2 ((double) n)));
@@ -306,6 +307,7 @@ void Multiband::buildLinearPhase (const Settings& snap)
     const double scale = 1.0 / std::max (1.0e-9, (double) probe[0]);
 
     const auto xo = sanitise (snap.crossovers, fs);
+    std::vector<float> kernels ((size_t) numXo * (size_t) n, 0.0f);
     for (int k = 0; k < numXo; ++k)
     {
         LinkwitzRiley lr;
@@ -318,19 +320,16 @@ void Multiband::buildLinearPhase (const Settings& snap)
             spec[(size_t) (2 * bin)] = (float) (h * ((bin & 1) ? -1.0 : 1.0));
         }
         fft.performRealOnlyInverseTransform (spec.data());
-        for (int ch = 0; ch < 2; ++ch)
+        float* d = kernels.data() + (size_t) k * (size_t) n;
+        for (int i = 0; i < n; ++i)
         {
-            juce::AudioBuffer<float> ir (1, n);
-            auto* d = ir.getWritePointer (0);
-            for (int i = 0; i < n; ++i)
-            {
-                const double w = 0.42 - 0.5 * std::cos (2.0 * pi * i / (n - 1)) + 0.08 * std::cos (4.0 * pi * i / (n - 1));
-                d[i] = (float) (spec[(size_t) i] * scale * w);
-            }
-            conv[(size_t) (ch * numXo + k)].loadImpulseResponse (std::move (ir), fs, juce::dsp::Convolution::Stereo::no,
-                                                             juce::dsp::Convolution::Trim::no,
-                                                             juce::dsp::Convolution::Normalise::no);
+            const double w = 0.42 - 0.5 * std::cos (2.0 * pi * i / (n - 1)) + 0.08 * std::cos (4.0 * pi * i / (n - 1));
+            d[i] = (float) (spec[(size_t) i] * scale * w);
         }
     }
+    const float* ptrs[numXo];
+    for (int k = 0; k < numXo; ++k)
+        ptrs[k] = kernels.data() + (size_t) k * (size_t) n;
+    return conv.setKernels (ptrs);
 }
 } // namespace mm::dsp

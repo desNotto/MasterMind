@@ -2,6 +2,42 @@
 
 namespace mm::dsp
 {
+#if MM_FILTERS_SSE
+namespace
+{
+/** e^x for two doubles (Cephes exp: range reduction by ln 2, Pade approximant, scale by 2^n);
+    within 2e-16 of std::exp (D-061). */
+inline __m128d expPd (__m128d x) noexcept
+{
+    x = _mm_min_pd (_mm_max_pd (x, _mm_set1_pd (-700.0)), _mm_set1_pd (700.0));
+    const __m128i ni = _mm_cvtpd_epi32 (_mm_mul_pd (x, _mm_set1_pd (1.4426950408889634073599)));
+    const __m128d n = _mm_cvtepi32_pd (ni);
+    __m128d r = _mm_sub_pd (x, _mm_mul_pd (n, _mm_set1_pd (6.93145751953125e-1)));
+    r = _mm_sub_pd (r, _mm_mul_pd (n, _mm_set1_pd (1.42860682030941723212e-6)));
+    const __m128d xx = _mm_mul_pd (r, r);
+    __m128d p = _mm_add_pd (_mm_mul_pd (_mm_set1_pd (1.26177193074810590878e-4), xx), _mm_set1_pd (3.02994407707441961300e-2));
+    p = _mm_mul_pd (r, _mm_add_pd (_mm_mul_pd (p, xx), _mm_set1_pd (9.99999999999999999910e-1)));
+    __m128d q = _mm_add_pd (_mm_mul_pd (_mm_set1_pd (3.00198505138664455042e-6), xx), _mm_set1_pd (2.52448340349684104192e-3));
+    q = _mm_add_pd (_mm_mul_pd (q, xx), _mm_set1_pd (2.27265548208155028766e-1));
+    q = _mm_add_pd (_mm_mul_pd (q, xx), _mm_set1_pd (2.00000000000000000009e0));
+    const __m128d e = _mm_add_pd (_mm_set1_pd (1.0), _mm_div_pd (_mm_mul_pd (_mm_set1_pd (2.0), p), _mm_sub_pd (q, p)));
+    const __m128i m = _mm_add_epi32 (ni, _mm_set1_epi32 (1023));
+    const __m128i bits = _mm_slli_epi64 (_mm_unpacklo_epi32 (m, _mm_setzero_si128()), 52);
+    return _mm_mul_pd (e, _mm_castsi128_pd (bits));
+}
+
+/** tanh for two doubles: sign (u) * (1 - 2 / (e^2|u| + 1)). */
+inline __m128d tanhPd (__m128d u) noexcept
+{
+    const __m128d signMask = _mm_set1_pd (-0.0);
+    const __m128d a = _mm_andnot_pd (signMask, u);
+    const __m128d e = expPd (_mm_add_pd (a, a));
+    const __m128d t = _mm_sub_pd (_mm_set1_pd (1.0), _mm_div_pd (_mm_set1_pd (2.0), _mm_add_pd (e, _mm_set1_pd (1.0))));
+    return _mm_or_pd (t, _mm_and_pd (signMask, u));
+}
+} // namespace
+#endif
+
 // ---- Saturation --------------------------------------------------------------------------------------
 double Saturation::shapeOffset (int type, double bias) noexcept
 {
@@ -210,6 +246,39 @@ void Saturation::process (float* left, float* right, int numSamples) noexcept
                     ap[(size_t) k][(size_t) j].process (bandsLR[0][(size_t) k], bandsLR[1][(size_t) k]);
 #endif
         }
+        // drive into the shaper, then divide by the drive so the level stays comparable. D-061: Tube
+        // and Diode shape both channels at once (SIMD exp); the others as before
+        std::array<std::array<double, numBands>, 2> wetLR {};
+        for (int b = 0; b < numBands; ++b)
+        {
+            const int type = settings.bands[(size_t) b].type;
+            const double xl = bandsLR[0][(size_t) b] * drive[(size_t) b], xr = bandsLR[1][(size_t) b] * drive[(size_t) b];
+#if MM_FILTERS_SSE
+            if (type == 0 || type == 3)
+            {
+                const __m128d x = _mm_set_pd (xr, xl);
+                __m128d y;
+                if (type == 0)
+                    y = tanhPd (_mm_add_pd (x, _mm_set1_pd (bias[(size_t) b])));
+                else
+                {
+                    // Diode: v >= 0: 1 - e^-v; v < 0: -(1 - e^0.6v) / 0.6
+                    const __m128d v = _mm_add_pd (x, _mm_set1_pd (bias[(size_t) b]));
+                    const __m128d pos = _mm_cmpge_pd (v, _mm_setzero_pd());
+                    const __m128d arg = _mm_or_pd (_mm_and_pd (pos, _mm_sub_pd (_mm_setzero_pd(), v)), _mm_andnot_pd (pos, _mm_mul_pd (v, _mm_set1_pd (0.6))));
+                    const __m128d oneMinus = _mm_sub_pd (_mm_set1_pd (1.0), expPd (arg));
+                    const __m128d neg = _mm_div_pd (_mm_sub_pd (_mm_setzero_pd(), oneMinus), _mm_set1_pd (0.6));
+                    y = _mm_or_pd (_mm_and_pd (pos, oneMinus), _mm_andnot_pd (pos, neg));
+                }
+                y = _mm_div_pd (_mm_sub_pd (y, _mm_set1_pd (offset[(size_t) b])), _mm_set1_pd (drive[(size_t) b]));
+                wetLR[0][(size_t) b] = _mm_cvtsd_f64 (y);
+                wetLR[1][(size_t) b] = _mm_cvtsd_f64 (_mm_unpackhi_pd (y, y));
+                continue;
+            }
+#endif
+            wetLR[0][(size_t) b] = shapeWith (type, xl, bias[(size_t) b], offset[(size_t) b]) / drive[(size_t) b];
+            wetLR[1][(size_t) b] = shapeWith (type, xr, bias[(size_t) b], offset[(size_t) b]) / drive[(size_t) b];
+        }
         for (int c = 0; c < 2; ++c)
         {
             float* d = upBlock.getChannelPointer ((size_t) c);
@@ -217,11 +286,9 @@ void Saturation::process (float* left, float* right, int numSamples) noexcept
             double sum = 0.0, soloSum = 0.0;
             for (int b = 0; b < numBands; ++b)
             {
-                const int type = settings.bands[(size_t) b].type;
                 const double x = bands[(size_t) b];
                 peaks[(size_t) b] = std::max (peaks[(size_t) b], std::abs (x));
-                // drive into the shaper, then divide by the drive so the level stays comparable
-                const double wet = shapeWith (type, x * drive[(size_t) b], bias[(size_t) b], offset[(size_t) b]) / drive[(size_t) b];
+                const double wet = wetLR[(size_t) c][(size_t) b];
                 const double processed = (x + mixv[(size_t) b] * (wet - x)) * out[(size_t) b];
                 const double y = x + level[(size_t) b] * (processed - x);
                 sum += y;
@@ -250,20 +317,20 @@ void Saturation::process (float* left, float* right, int numSamples) noexcept
 void StereoStage::prepare (const Context& ctx)
 {
     fs = ctx.sampleRate;
-    corrCoeff = Envelope::coeff (fs, 300.0);
-    guardCoeff = Envelope::coeff (fs, 150.0);
+    energyCoeff = Envelope::coeff (fs, 300.0);
+    slowCoeff = Envelope::coeff (fs, 2000.0);
+    guardAtt = Envelope::coeff (fs, 20.0);
+    guardRel = Envelope::coeff (fs, 300.0);
+    tap.assign ((size_t) std::max (1, ctx.maxBlock), 0.0f);
     reset();
 }
 
 void StereoStage::updateSplits (double lo, double hi) noexcept
 {
     hi = std::max (hi, lo * 2.0);
-    for (auto& s : split)
-    {
-        s.lo.setup (4, fs, lo);
-        s.hi.setup (4, fs, hi);
-        s.hi.makeAllpass (s.ap);
-    }
+    loSplit.setup (4, fs, lo);
+    hiSplit.setup (4, fs, hi);
+    hiSplit.makeAllpass (lowAp);
 }
 
 void StereoStage::reset()
@@ -271,21 +338,84 @@ void StereoStage::reset()
     lowFreq.reset (settings.lowSplit);
     highFreq.reset (settings.split);
     updateSplits (settings.lowSplit, settings.split);
-    for (auto& s : split)
-    {
-        s.lo.reset();
-        s.hi.reset();
-        s.ap.reset();
-    }
+    loSplit.reset();
+    hiSplit.reset();
+    lowAp.reset();
     midW.reset (settings.midWidth);
     highW.reset (settings.highWidth);
     bal.reset (settings.balanceDb);
-    corrLR.fill (0.0);
-    corrLL.fill (0.0);
-    corrRR.fill (0.0);
+    lrBal.reset (settings.lrBalanceDb);
+    lrA = 0.5 * (dbToGain (-settings.lrBalanceDb * 0.5) + dbToGain (settings.lrBalanceDb * 0.5));
+    lrB = 0.5 * (dbToGain (-settings.lrBalanceDb * 0.5) - dbToGain (settings.lrBalanceDb * 0.5));
+    lrAStep = lrBStep = 0.0;
+    tapActive = false;
+    eM.fill (0.0);
+    eS.fill (0.0);
+    eMS.fill (0.0);
+    eUpM = eUpS = 0.0;
     guard = { 1.0, 1.0, 1.0 };
+    guardTarget = guard;
+    gainM = dbToGain (-settings.balanceDb * 0.5);
+    gainS = dbToGain (settings.balanceDb * 0.5);
+    gainMStep = gainSStep = 0.0;
     for (auto& m : guardMeters)
         m.set (1.0f);
+    for (auto& m : corrMeters)
+        m.set (1.0f);
+}
+
+double StereoStage::scaledCorrelation (double a, double b, double c, double k) noexcept
+{
+    // L = M + kS, R = M - kS: <LR> = a - k^2 b, <LL><RR> = (a + k^2 b)^2 - 4 k^2 c^2
+    const double x = k * k;
+    const double den = (a + x * b) * (a + x * b) - 4.0 * x * c * c;
+    return den > 1.0e-30 ? std::clamp ((a - x * b) / std::sqrt (den), -1.0, 1.0) : 1.0;
+}
+
+double StereoStage::guardLimit (double a, double b, double c, double kMax, double threshold) noexcept
+{
+    if (kMax <= 0.0 || b <= 1.0e-12 * (a + 1.0e-20) || scaledCorrelation (a, b, c, kMax) >= threshold)
+        return kMax;
+    // the correlation falls as the side grows, so a bisection finds the largest side scale
+    double lo = 0.0, hi = kMax;
+    for (int i = 0; i < 24; ++i)
+    {
+        const double k = 0.5 * (lo + hi);
+        (scaledCorrelation (a, b, c, k) >= threshold ? lo : hi) = k;
+    }
+    return lo;
+}
+
+void StereoStage::controlUpdate (int samples) noexcept
+{
+    const double widths[3] = { 1.0, midW.value(), highW.value() };
+    const double balanceDb = bal.value();
+    const double gm = dbToGain (-balanceDb * 0.5), gs = dbToGain (balanceDb * 0.5);
+    for (int b = 1; b < 3; ++b)
+    {
+        double target = 1.0;
+        if (settings.guardOn && widths[b] > 0.0)
+        {
+            // the guard limits the whole side scale of the band (width and balance)
+            const double k = widths[b] * gs / gm;
+            target = guardLimit (eM[(size_t) b], eS[(size_t) b], eMS[(size_t) b], k, settings.guardThreshold) / k;
+        }
+        guardTarget[(size_t) b] = target;
+    }
+
+    // balance at a constant loudness of the upper bands: tilt mid against side, then scale both
+    double comp = 1.0;
+    if (balanceDb != 0.0 && eUpM + eUpS > 1.0e-12)
+        comp = std::clamp (std::sqrt ((eUpM + eUpS) / (gm * gm * eUpM + gs * gs * eUpS)), 0.5, 2.0);
+    const double inv = 1.0 / std::max (1, samples);
+    gainMStep = (gm * comp - gainM) * inv;
+    gainSStep = (gs * comp - gainS) * inv;
+
+    // L/R balance (D-060): gL on the left, gR on the right, written in mid/side form
+    const double lr = lrBal.value();
+    const double gl = lr == 0.0 ? 1.0 : dbToGain (-lr * 0.5), gr = lr == 0.0 ? 1.0 : dbToGain (lr * 0.5);
+    lrAStep = (0.5 * (gl + gr) - lrA) * inv;
+    lrBStep = (0.5 * (gl - gr) - lrB) * inv;
 }
 
 void StereoStage::process (float* left, float* right, int numSamples) noexcept
@@ -296,70 +426,79 @@ void StereoStage::process (float* left, float* right, int numSamples) noexcept
     midW.setTarget (settings.midWidth, ramp);
     highW.setTarget (settings.highWidth, ramp);
     bal.setTarget (settings.balanceDb, ramp);
+    lrBal.setTarget (settings.lrBalanceDb, ramp);
+    const bool solo = (settings.soloMid || settings.soloHigh) && numSamples <= (int) tap.size();
+    // D-060: with neutral settings the module runs only for the solo; the output stays the input, bit
+    // for bit, exactly as when the module is idle (the analysis never hears the solo)
+    const bool passThrough = solo && settings.midWidth == 1.0f && settings.highWidth == 1.0f && settings.balanceDb == 0.0f && ! settings.guardOn
+                             && settings.lrBalanceDb == 0.0f && ! midW.isRamping() && ! highW.isRamping() && ! bal.isRamping() && ! lrBal.isRamping();
+    const double soloM = settings.soloMid ? 1.0 : 0.0, soloH = settings.soloHigh ? 1.0 : 0.0;
 
+    const double ec = energyCoeff, sc = slowCoeff;
     for (int start = 0; start < numSamples; start += controlBlock)
     {
         const int end = std::min (numSamples, start + controlBlock);
         if (lowFreq.isRamping() || highFreq.isRamping())
             updateSplits (lowFreq.next(), highFreq.next());
+        controlUpdate (end - start);
 
         for (int i = start; i < end; ++i)
         {
-            const double m = 0.5 * (left[i] + right[i]);
-            const double s = 0.5 * (left[i] - right[i]);
-            double mb[3], sb[3];
-            for (int k = 0; k < 2; ++k)
+            const double m = 0.5 * ((double) left[i] + (double) right[i]);
+            const double s = 0.5 * ((double) left[i] - (double) right[i]);
+            double loM, loS, restM, restS, midM, midS, hiM, hiS;
+            loSplit.process (m, s, loM, loS, restM, restS);
+            hiSplit.process (restM, restS, midM, midS, hiM, hiS);
+            lowAp.process (loM, loS);
+
+            const double w1 = midW.next(), w2 = highW.next();
+            bal.next();
+            lrBal.next();
+            for (int b = 1; b < 3; ++b)
             {
-                auto& sp = split[(size_t) k];
-                double lo, rest, mid, hi;
-                sp.lo.process (k == 0 ? m : s, lo, rest);
-                sp.hi.process (rest, mid, hi);
-                lo = sp.ap.process (lo);
-                double* out = k == 0 ? mb : sb;
-                out[0] = lo;
-                out[1] = mid;
-                out[2] = hi;
+                auto& g = guard[(size_t) b];
+                const double t = guardTarget[(size_t) b];
+                g = t + (t < g ? guardAtt : guardRel) * (g - t);
+                if (g > 1.0 - 1.0e-9 && t >= 1.0)
+                    g = 1.0;
+            }
+            gainM += gainMStep;
+            gainS += gainSStep;
+            lrA += lrAStep;
+            lrB += lrBStep;
+
+            const double sideMid = w1 * guard[1] * midS, sideHigh = w2 * guard[2] * hiS;
+            const double upM = gainM * (midM + hiM), upS = gainS * (sideMid + sideHigh);
+            const double mo = loM + lrA * upM + lrB * upS;
+            const double so = loS + lrB * upM + lrA * upS;
+            if (solo)
+                tap[(size_t) i] = (float) (gainS * (soloM * sideMid + soloH * sideHigh));
+            if (! passThrough)
+            {
+                left[i] = (float) (mo + so);
+                right[i] = (float) (mo - so);
             }
 
-            const double widths[3] = { 1.0, midW.next(), highW.next() };
-            const double balance = bal.next();
-            const double gm = dbToGain (-balance * 0.5), gs = dbToGain (balance * 0.5);
-            double mo = 0.0, so = 0.0;
-            for (int b = 0; b < 3; ++b)
-            {
-                if (settings.guardOn && b > 0)
-                {
-                    const double l = mb[b] + sb[b], r = mb[b] - sb[b];
-                    corrLR[(size_t) b] = l * r + corrCoeff * (corrLR[(size_t) b] - l * r);
-                    corrLL[(size_t) b] = l * l + corrCoeff * (corrLL[(size_t) b] - l * l);
-                    corrRR[(size_t) b] = r * r + corrCoeff * (corrRR[(size_t) b] - r * r);
-                    const double denom = std::sqrt (corrLL[(size_t) b] * corrRR[(size_t) b]);
-                    const double corr = denom > 1.0e-12 ? corrLR[(size_t) b] / denom : 1.0;
-                    const double target = std::clamp (1.0 - (settings.guardThreshold - corr) / 0.5, 0.0, 1.0);
-                    guard[(size_t) b] = target + guardCoeff * (guard[(size_t) b] - target);
-                }
-                else
-                {
-                    guard[(size_t) b] = 1.0;
-                }
-                mo += mb[b];
-                so += sb[b] * widths[b] * guard[(size_t) b];
-            }
-            mo *= gm;
-            so *= gs;
-            left[i] = (float) (mo + so);
-            right[i] = (float) (mo - so);
+            // energies of the input bands for the guard, of the processed upper bands for the balance
+            eM[1] = midM * midM + ec * (eM[1] - midM * midM);
+            eS[1] = midS * midS + ec * (eS[1] - midS * midS);
+            eMS[1] = midM * midS + ec * (eMS[1] - midM * midS);
+            eM[2] = hiM * hiM + ec * (eM[2] - hiM * hiM);
+            eS[2] = hiS * hiS + ec * (eS[2] - hiS * hiS);
+            eMS[2] = hiM * hiS + ec * (eMS[2] - hiM * hiS);
+            const double um = midM + hiM, us = sideMid + sideHigh;
+            eUpM = um * um + sc * (eUpM - um * um);
+            eUpS = us * us + sc * (eUpS - us * us);
         }
     }
-    for (int b = 0; b < 3; ++b)
+
+    tapActive = solo;
+    const double gm = std::max (1.0e-9, gainM), gsc = gainS;
+    for (int b = 1; b < 3; ++b)
+    {
         guardMeters[(size_t) b].set ((float) guard[(size_t) b]);
-    double corrMin = 2.0;
-    if (settings.guardOn)
-        for (int b = 1; b < 3; ++b)
-        {
-            const double denom = std::sqrt (corrLL[(size_t) b] * corrRR[(size_t) b]);
-            corrMin = std::min (corrMin, denom > 1.0e-12 ? corrLR[(size_t) b] / denom : 1.0);
-        }
-    corrMeter.set ((float) corrMin);
+        const double k = (b == 1 ? midW.value() : highW.value()) * guard[(size_t) b] * gsc / gm;
+        corrMeters[(size_t) b].set ((float) scaledCorrelation (eM[(size_t) b], eS[(size_t) b], eMS[(size_t) b], k));
+    }
 }
 } // namespace mm::dsp

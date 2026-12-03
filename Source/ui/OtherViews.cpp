@@ -184,23 +184,38 @@ void SpectrogramView::update()
     const auto maxCols = (size_t) (secs[juce::jlimit (0, 4, seconds.getSelectedId() - 1)] * ctx.engine.spectrogramColumnRate());
     if (columns.size() > maxCols)
         columns.erase (columns.begin(), columns.begin() + (long) (columns.size() - maxCols));
-    rebuildImage();
+    // D-061: nothing new, nothing to draw; new columns shift the image instead of a full rebuild
+    if (fresh.empty() && image.isValid() && image.getWidth() == (int) std::max<size_t> (1, maxCols))
+        return;
+    rebuildImage ((int) fresh.size());
     repaint();
 }
 
-void SpectrogramView::rebuildImage()
+void SpectrogramView::rebuildImage (int added)
 {
     static const double secs[] = { 5, 10, 20, 30, 60 };
     const int cols = std::max (1, (int) (secs[juce::jlimit (0, 4, seconds.getSelectedId() - 1)] * ctx.engine.spectrogramColumnRate()));
-    if (image.getWidth() != cols)
-        image = juce::Image (juce::Image::RGB, cols, analysis::TapAnalyzer::spectrogramBins, true);
-    image.clear (image.getBounds(), col::sunk);
+    constexpr int bins = analysis::TapAnalyzer::spectrogramBins;
+    size_t first = 0;
+    if (image.getWidth() != cols || added < 0 || added >= cols)
+    {
+        image = image.getWidth() == cols ? image : juce::Image (juce::Image::RGB, cols, bins, true);
+        image.clear (image.getBounds(), col::sunk);
+    }
+    else
+    {
+        // the old columns move left by the new ones (the same pixels as a full rebuild)
+        image.moveImageSection (0, 0, added, 0, cols - added, bins);
+        image.clear ({ cols - added, 0, added, bins }, col::sunk);
+        first = columns.size() - std::min (columns.size(), (size_t) added);
+    }
     const int start = cols - (int) columns.size();
-    for (size_t x = 0; x < columns.size(); ++x)
-        for (int b = 0; b < analysis::TapAnalyzer::spectrogramBins; ++b)
+    juce::Image::BitmapData data (image, juce::Image::BitmapData::writeOnly);
+    for (size_t x = first; x < columns.size(); ++x)
+        for (int b = 0; b < bins; ++b)
         {
             const float db = columns[x][(size_t) b];
-            image.setPixelAt (start + (int) x, analysis::TapAnalyzer::spectrogramBins - 1 - b, heat ((db + 100.0f) / 90.0f));
+            data.setPixelColour (start + (int) x, bins - 1 - b, heat ((db + 100.0f) / 90.0f));
         }
 }
 

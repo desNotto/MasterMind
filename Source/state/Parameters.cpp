@@ -316,6 +316,13 @@ std::vector<Spec> build()
     v.push_back (b ("lem_lift_on", "Bass Lift On", true));
     v.push_back (b ("lem_tight_on", "Tighten On", true));
     v.push_back (c ("lem_sub_decay_sync", "Sub Synth Decay Sync", choice::decaySync, 0));
+
+    // D-060: Stereo L/R balance and Side solo per band (mockup v27), appended
+    v.push_back (f ("st_lr_balance", "Stereo L/R Balance", -3.0f, 3.0f, 0.0f, Unit::dB, 0.0f, 0.1f));
+    v.push_back (b ("st_solo_mid", "Stereo Mid Side Solo", false));
+    v.back().automatable = false;
+    v.push_back (b ("st_solo_high", "Stereo High Side Solo", false));
+    v.back().automatable = false;
     return v;
 }
 } // namespace
