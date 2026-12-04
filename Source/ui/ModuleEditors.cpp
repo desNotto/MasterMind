@@ -640,7 +640,7 @@ public:
             whole (*k);
     }
 
-    int naturalHeight (int) const override { return compact ? headH + 8 + 2 * 112 + 16 : headH + 8 + 300 + 26; }
+    int naturalHeight (int) const override { return compact ? headH + 8 + 2 * 112 + 16 : headH + 8 + 278 + 26; }
 
     void update() override
     {
@@ -802,6 +802,13 @@ public:
             g.setFont (font (12.0f));
             g.drawText ((gr > 0.05f ? minusSign() : juce::String()) + juce::String (gr, 1) + " dB", t, juce::Justification::centredLeft, true);
         }
+        // D-064: the default crossovers as grey guides
+        for (int i = 1; i < params::mbBands; ++i)
+        {
+            const float x = xOf (ctx.apvts.getParameter (params::mbXo (i))->convertFrom0to1 (ctx.apvts.getParameter (params::mbXo (i))->getDefaultValue()));
+            g.setColour (col::text3.withAlpha (0.35f));
+            g.fillRect (x - 0.5f, 0.0f, 1.0f, r.getHeight());
+        }
         for (int i = 1; i < params::mbBands; ++i)
         {
             const float x = xOf (edges[i]);
@@ -856,6 +863,18 @@ public:
             ctx.apvts.getParameter (params::mbXo (drag))->endChangeGesture();
         drag = 0;
     }
+    void mouseDoubleClick (const juce::MouseEvent& e) override
+    {
+        // D-064: a double-click puts the crossover back to its default (120 Hz, 650 Hz, 5.5 kHz)
+        if (const int i = handleAt (e.position.x); i > 0)
+        {
+            auto* p = ctx.apvts.getParameter (params::mbXo (i));
+            p->beginChangeGesture();
+            p->setValueNotifyingHost (p->getDefaultValue());
+            p->endChangeGesture();
+            repaint();
+        }
+    }
     Context& ctx;
     int drag = 0;
     float grab = 0.0f;
@@ -877,6 +896,10 @@ public:
             b->getProperties().set ("band", band - 1); // D-055: the tooltip names the band and its range
             addAndMakeVisible (*b);
         }
+        // D-064: Solo green, Mute (the former B, no compression in the band) red, Auto gain orange
+        solo.onColour = col::ok;
+        bypass.onColour = col::bad;
+        autoGain.onColour = col::orange;
         static const std::tuple<const char*, const char*, bool> fields[] = { { "thr", "Thresh", false }, { "ratio", "Ratio", false }, { "makeup", "Makeup", true },
                                                                               { "att", "Attack", false }, { "rel", "Release", false }, { "knee", "Knee", false },
                                                                               { "mix", "Mix", false }, { "trim", "Trim", true } }; // D-056: no Link
@@ -995,8 +1018,11 @@ public:
         grArea = r.removeFromTop (12);
         r.removeFromTop (3);
         const int cw = r.getWidth() / 3;
+        // D-064: a taller column spreads the three knob rows evenly
+        const int rowH = juce::jlimit (knobH, knobH + 18, r.getHeight() / 3);
+        r.removeFromTop ((rowH - knobH) / 2);
         for (int i = 0; i < numKnobs; ++i)
-            ks[(size_t) i]->setBounds (r.getX() + (i % 3) * cw, r.getY() + (i / 3) * knobH, cw, knobH);
+            ks[(size_t) i]->setBounds (r.getX() + (i % 3) * cw, r.getY() + (i / 3) * rowH, cw, knobH);
     }
 
     void refresh()
@@ -1028,7 +1054,7 @@ public:
     int band;
     bool oneRow = false;
     static constexpr int numKnobs = 8;
-    Btn solo { "S", true }, bypass { "B", true }, relAuto { "Auto R", true }, autoGain { "A", true };
+    Btn solo { "S", true }, bypass { "M", true }, relAuto { "Auto R", true }, autoGain { "A", true };
     std::vector<Knob*> ks;
     juce::Rectangle<int> headArea, grArea;
 };
@@ -1110,7 +1136,7 @@ public:
         constexpr int n = params::mbBands;
         const int w = (r.getWidth() - (n - 1) * gap) / n;
         for (int b = 0; b < n; ++b)
-            cols[(size_t) b]->setBounds (r.getX() + b * (w + gap), r.getY(), b == n - 1 ? r.getRight() - (r.getX() + (n - 1) * (w + gap)) : w, std::min (r.getHeight(), 234));
+            cols[(size_t) b]->setBounds (r.getX() + b * (w + gap), r.getY(), b == n - 1 ? r.getRight() - (r.getX() + (n - 1) * (w + gap)) : w, juce::jlimit (std::min (r.getHeight(), 234), 234 + 54, r.getHeight()));
     }
 
     XoBar xo;
@@ -1122,155 +1148,6 @@ public:
 };
 
 // ---- Saturation ------------------------------------------------------------------------------------------
-class SatGraph final : public juce::Component
-{
-public:
-    explicit SatGraph (Context& c) : ctx (c) { setTip (*this, "c:sat.graph"); }
-    float xOf (double f) const { return (float) (std::log (f / 20.0) / std::log (1000.0)) * getWidth(); }
-    double fOf (float x) const { return 20.0 * std::pow (1000.0, juce::jlimit (0.0, 1.0, (double) x / getWidth())); }
-    float plotBottom() const { return getHeight() - 14.0f; }
-    float yDrive (float d) const { return plotBottom() - 4.0f - d / 24.0f * (plotBottom() - 26.0f); }
-
-    void paint (juce::Graphics& g) override
-    {
-        const auto r = getLocalBounds().toFloat();
-        g.setColour (col::sunk);
-        g.fillRoundedRectangle (r, 6.0f);
-        const float pb = plotBottom();
-        g.setFont (font (11.0f));
-        for (double f : { 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0 })
-        {
-            const float x = xOf (f);
-            g.setColour (juce::Colour (0xff1b1f26));
-            g.drawVerticalLine ((int) x, 0.0f, pb);
-            g.setColour (col::text3);
-            g.drawText (f >= 1000.0 ? juce::String ((int) (f / 1000.0)) + "k" : juce::String ((int) f), juce::Rectangle<float> (x + 3, pb, 30, 14), juce::Justification::centredLeft);
-        }
-        const auto& snap = ctx.snap;
-        const auto& spec = snap.out.specRt;
-        for (int b = 0; b < params::satBands; ++b)
-        {
-            const float x0 = xOf (edges[b]), x1 = xOf (edges[b + 1]);
-            const auto c = satColours[b];
-            g.setColour (c.withAlpha (0.05f));
-            g.fillRect (juce::Rectangle<float> (x0, 0.0f, x1 - x0, pb));
-            bool anySolo = false;
-            for (int i = 1; i <= params::satBands; ++i)
-                anySolo = anySolo || ctx.param (params::sat (i, "solo")) >= 0.5f;
-            const bool muted = ctx.param (params::sat (b + 1, "mute")) >= 0.5f, silent = muted || (anySolo && ctx.param (params::sat (b + 1, "solo")) < 0.5f);
-            if (silent)
-            {
-                g.saveState();
-                g.reduceClipRegion (juce::Rectangle<float> (x0, 0.0f, x1 - x0, pb).toNearestInt());
-                g.setColour (juce::Colour (0xff2b313b));
-                for (float k = x0 - pb; k < x1; k += 8.0f)
-                    g.drawLine (k, pb, k + pb, 0.0f, 3.0f);
-                g.restoreState();
-                g.setColour (col::text2);
-                g.setFont (font (11.0f, true));
-                g.drawText (muted ? "M" : "S", juce::Rectangle<float> (x1 - 20.0f, 2.0f, 16.0f, 14.0f), juce::Justification::centredRight);
-            }
-            if (! spec.empty() && spec.size() == snap.freqs.size())
-            {
-                juce::Path p;
-                bool started = false;
-                for (size_t i = 0; i < spec.size(); ++i)
-                {
-                    const double f = snap.freqs[i];
-                    if (f < edges[b] || f > edges[b + 1])
-                        continue;
-                    const float y = juce::jlimit (2.0f, pb, 6.0f + (-6.0f - spec[i]) / 72.0f * (pb - 8.0f));
-                    if (! started)
-                    {
-                        p.startNewSubPath (xOf (f), y);
-                        started = true;
-                    }
-                    else
-                        p.lineTo (xOf (f), y);
-                }
-                if (started)
-                {
-                    auto fill = p;
-                    fill.lineTo (x1, pb);
-                    fill.lineTo (x0, pb);
-                    fill.closeSubPath();
-                    g.setColour (c.withAlpha (0.16f));
-                    g.fillPath (fill);
-                    g.setColour (c.withAlpha (0.85f));
-                    g.strokePath (p, juce::PathStrokeType (1.4f));
-                }
-            }
-            const float d = ctx.param (params::sat (b + 1, "drive"));
-            const float y = yDrive (d);
-            g.setColour (c.withAlpha (0.10f));
-            g.fillRect (juce::Rectangle<float> (x0 + 4, y, x1 - x0 - 8, pb - y));
-            g.setColour (c);
-            g.drawLine (x0 + 4, y, x1 - 4, y, 2.0f);
-            const float cx = (x0 + x1) / 2;
-            g.fillEllipse (cx - 6, y - 6, 12, 12);
-            g.setColour (col::sunk);
-            g.drawEllipse (cx - 6, y - 6, 12, 12, 2.0f);
-            const auto label = juce::String (d, 1) + " dB"; // six bands: the drive only (mockup v21)
-            const float lw = juce::GlyphArrangement::getStringWidth (font (11.5f, true), label) + 14.0f;
-            auto pill = juce::Rectangle<float> (cx - lw / 2, y - 25, lw, 17).constrainedWithin (juce::Rectangle<float> (x0 + 2, 0, x1 - x0 - 4, pb));
-            g.setColour (col::sunk);
-            g.fillRoundedRectangle (pill, 4.0f);
-            g.setColour (c);
-            g.drawRoundedRectangle (pill, 4.0f, 1.0f);
-            g.setFont (font (11.5f, true));
-            g.drawText (label, pill, juce::Justification::centred, true);
-        }
-        // fixed crossovers at the tonal balance limits (D-047): thin dashed lines
-        const float dash[] = { 3.0f, 3.0f };
-        g.setColour (juce::Colour (0xff3a414d));
-        for (int i = 1; i < params::satBands; ++i)
-            g.drawDashedLine (juce::Line<float> (xOf (edges[i]), 0.0f, xOf (edges[i]), pb), dash, 2, 1.0f);
-        g.setColour (col::line);
-        g.drawRoundedRectangle (r.reduced (0.5f), 6.0f, 1.0f);
-    }
-
-    static constexpr float edges[params::satBands + 1] = { 20.0f, 60.0f, 150.0f, 500.0f, 2000.0f, 6000.0f, 20000.0f };
-    int hit (juce::Point<float> p, bool& isXo) const
-    {
-        isXo = false; // the crossovers are fixed (D-047)
-        for (int b = 0; b < params::satBands; ++b)
-            if (p.x > xOf (edges[b]) && p.x < xOf (edges[b + 1]) && std::abs (p.y - yDrive (ctx.param (params::sat (b + 1, "drive")))) < 9.0f)
-                return b + 1;
-        return 0;
-    }
-    void mouseMove (const juce::MouseEvent& e) override
-    {
-        bool xoHit = false;
-        const int h = hit (e.position, xoHit);
-        setMouseCursor (h == 0 ? juce::MouseCursor::NormalCursor : (xoHit ? juce::MouseCursor::LeftRightResizeCursor : juce::MouseCursor::UpDownResizeCursor));
-    }
-    void mouseDown (const juce::MouseEvent& e) override
-    {
-        dragIndex = hit (e.position, dragXo);
-        if (dragIndex > 0)
-            ctx.apvts.getParameter (id())->beginChangeGesture();
-    }
-    juce::String id() const { return params::sat (dragIndex, "drive"); }
-    void mouseDrag (const juce::MouseEvent& e) override
-    {
-        if (dragIndex <= 0)
-            return;
-        auto* p = ctx.apvts.getParameter (id());
-        const float v = juce::jlimit (0.0f, 24.0f, std::round ((plotBottom() - 4.0f - e.position.y) / (plotBottom() - 26.0f) * 48.0f) / 2.0f);
-        p->setValueNotifyingHost (p->convertTo0to1 (v));
-        repaint();
-    }
-    void mouseUp (const juce::MouseEvent&) override
-    {
-        if (dragIndex > 0)
-            ctx.apvts.getParameter (id())->endChangeGesture();
-        dragIndex = 0;
-    }
-    Context& ctx;
-    int dragIndex = 0;
-    bool dragXo = false;
-};
-
 class TransferCurve final : public juce::Component
 {
 public:
@@ -1345,27 +1222,25 @@ public:
     float level = 0.0f;
 };
 
-/** One Saturation band as a compact column (mockup v21, D-047): name and range with S and M, the
-    transfer curve and Drive, the type list, then Asymmetry, Mix and Output. In the compact window
-    the selected band is one horizontal row. */
+/** One Saturation band (D-064): name, range and model with S and M; the transfer curve beside a 2 x 2
+    block of knobs (Drive, Out over Asym, Mix); the four models as icons under them. In the compact
+    window the selected band is one horizontal row. */
 class SatCard final : public juce::Component
 {
 public:
     SatCard (Context& c, int b, std::function<Knob& (juce::Component&, const juce::String&, const juce::String&, const juce::String&, juce::Colour, bool)> mk)
-        : ctx (c), band (b), curve (c, b)
+        : ctx (c), band (b), curve (c, b), type (c.apvts, params::sat (b, "type"), satColours[b - 1])
     {
         addAndMakeVisible (curve);
-        type.attach (ctx.apvts, params::sat (b, "type"));
         setTip (type, "c:sat.type");
         addAndMakeVisible (type);
         const auto colour = satColours[b - 1];
         drive = &mk (*this, params::sat (b, "drive"), "Drive", "sat.drive", colour, false);
-        drive->setDialSize (26.0f);
+        out = &mk (*this, params::sat (b, "out"), "Out", "sat.out", colour, true);
         asym = &mk (*this, params::sat (b, "bias"), "Asym", "sat.asym", colour, false);
         mix = &mk (*this, params::sat (b, "mix"), "Mix", "sat.mix", colour, false);
-        out = &mk (*this, params::sat (b, "out"), "Out", "sat.out", colour, true);
-        for (auto* k : { asym, mix, out })
-            k->setDialSize (22.0f);
+        for (auto* k : { drive, out, asym, mix })
+            k->setDialSize (28.0f);
         for (auto* comp : { (juce::Component*) drive, (juce::Component*) asym, (juce::Component*) mix, (juce::Component*) out, (juce::Component*) &type,
                             (juce::Component*) &solo, (juce::Component*) &mute })
             comp->getProperties().set ("satBand", b - 1); // D-055
@@ -1375,6 +1250,8 @@ public:
             setTip (*btn, tip);
             addAndMakeVisible (*btn);
         }
+        solo.onColour = col::ok;
+        mute.onColour = col::bad;
     }
     void paint (juce::Graphics& g) override
     {
@@ -1394,8 +1271,11 @@ public:
         g.setFont (semibold (13.0f));
         g.drawText (params::satBandNames[band - 1], h.removeFromTop (16), juce::Justification::centredLeft, true);
         g.setColour (col::text3);
-        g.setFont (font (11.5f));
+        g.setFont (font (11.0f));
         g.drawText (juce::String (juce::CharPointer_UTF8 (ranges[band - 1])), h, juce::Justification::centredLeft, true);
+        // the model in use, under the icons
+        g.setColour (col::text2);
+        g.drawText (params::choice::satType[type.getSelected()], modelArea, juce::Justification::centred, true);
     }
     /** The band is silent: muted, or another band is soloed (D-032). */
     bool silent() const
@@ -1405,9 +1285,12 @@ public:
             anySolo = anySolo || ctx.param (params::sat (i, "solo")) >= 0.5f;
         return ctx.param (params::sat (band, "mute")) >= 0.5f || (anySolo && ctx.param (params::sat (band, "solo")) < 0.5f);
     }
+    static constexpr int knobH = 60, pickerH = 32;
+    static int naturalHeight() { return 5 + 30 + 4 + 2 * knobH + 6 + pickerH + 15 + 4; }
     void resized() override
     {
-        auto r = getLocalBounds().reduced (6, 0).withTrimmedTop (5).withTrimmedBottom (3);
+        auto r = getLocalBounds().reduced (6, 0).withTrimmedTop (5).withTrimmedBottom (4);
+        modelArea = {};
         if (horizontal)
         {
             auto sm = r.removeFromRight (24);
@@ -1417,11 +1300,11 @@ public:
             r = r.withSizeKeepingCentre (r.getWidth(), std::min (r.getHeight(), 80));
             curve.setBounds (r.removeFromLeft (64).withSizeKeepingCentre (64, 64));
             r.removeFromLeft (8);
-            type.setBounds (r.removeFromLeft (112).withSizeKeepingCentre (112, 24));
+            type.setBounds (r.removeFromLeft (132).withSizeKeepingCentre (132, 30));
             r.removeFromLeft (8);
-            for (auto* k : { drive, asym, mix, out })
+            for (auto* k : { drive, out, asym, mix })
                 k->getProperties().set ("w", 56);
-            layoutKnobRow (r.withSizeKeepingCentre (r.getWidth(), 76), { drive, asym, mix, out }, 4);
+            layoutKnobRow (r.withSizeKeepingCentre (r.getWidth(), 76), { drive, out, asym, mix }, 4);
             return;
         }
         headArea = r.removeFromTop (30);
@@ -1432,33 +1315,40 @@ public:
             solo.setBounds (hb.removeFromRight (22).withSizeKeepingCentre (22, 20));
             headArea.removeFromRight (50);
         }
-        r.removeFromTop (3);
-        auto body = r.removeFromTop (54);
-        curve.setBounds (body.removeFromLeft (46).withSizeKeepingCentre (46, 46));
-        body.removeFromLeft (4);
-        drive->setBounds (body.withSizeKeepingCentre (std::min (body.getWidth(), 64), 54));
-        r.removeFromTop (3);
-        type.setBounds (r.removeFromTop (22));
-        r.removeFromTop (4);
-        const int w = r.getWidth() / 3;
-        int i = 0;
-        for (auto* k : { asym, mix, out })
-            k->setBounds (r.getX() + (i++) * w, r.getY(), w, std::min (r.getHeight(), (int) k->preferredHeight()));
+        // the curve beside the 2 x 2 knob block, both as high as two knob rows; a taller card gives the
+        // rows, the picker and the gaps more room, so the cards fill the editor
+        const int extra = std::max (0, getHeight() - naturalHeight());
+        const int rowH = knobH + std::min (22, extra * 3 / 10);
+        const int pickH = pickerH + std::min (8, extra / 10);
+        const int gap = std::min (10, (extra - 2 * (rowH - knobH) - (pickH - pickerH)) / 3);
+        r.removeFromTop (4 + std::max (0, gap));
+        auto body = r.removeFromTop (2 * rowH);
+        const int cw = juce::jlimit (40, 96, juce::roundToInt (body.getWidth() * 0.46f));
+        curve.setBounds (body.removeFromLeft (cw).reduced (0, 4));
+        body.removeFromLeft (2);
+        const int kw = body.getWidth() / 2;
+        Knob* order[] = { drive, out, asym, mix };
+        for (int i = 0; i < 4; ++i)
+            order[i]->setBounds (body.getX() + (i % 2) * kw, body.getY() + (i / 2) * rowH + (rowH - knobH) / 2, i % 2 == 0 ? kw : body.getWidth() - kw, knobH);
+        r.removeFromTop (6 + std::max (0, gap));
+        type.setBounds (r.removeFromTop (pickH));
+        modelArea = r.removeFromTop (15);
     }
     Context& ctx;
     int band;
     bool horizontal = false;
     TransferCurve curve;
-    Dropdown type;
+    ModelPicker type;
     Btn solo { "S", true }, mute { "M", true };
     Knob *drive = nullptr, *asym = nullptr, *mix = nullptr, *out = nullptr;
-    juce::Rectangle<int> headArea;
+    juce::Rectangle<int> headArea, modelArea;
+    int shownType = -1;
 };
 
 class SaturationEditor final : public ModuleEditor
 {
 public:
-    explicit SaturationEditor (Context& c) : ModuleEditor (c, cardSaturation, "six bands like the tonal balance, oversampled, drag a band up or down to set its drive"), graph (c)
+    explicit SaturationEditor (Context& c) : ModuleEditor (c, cardSaturation, "six bands like the tonal balance, oversampled, drag a dot on the spectrum to set the drive")
     {
         note.setInterceptsMouseClicks (false, false);
         note.draw = [] (juce::Graphics& g, juce::Rectangle<int> r)
@@ -1475,7 +1365,6 @@ public:
             compactChanged();
             resized();
         };
-        addAndMakeVisible (graph);
         const auto mk = [this] (juce::Component& parent, const juce::String& id, const juce::String& label, const juce::String& tip, juce::Colour colour, bool bi) -> Knob&
         { return makeKnob (parent, id, label, tip, colour, bi); };
         for (int b = 1; b <= params::satBands; ++b)
@@ -1498,15 +1387,19 @@ public:
         }
     }
 
-    int naturalHeight (int) const override { return compact ? headH + 8 + 64 + 6 + 90 + 8 : headH + 8 + 78 + 8 + 192 + 8; }
+    int naturalHeight (int) const override { return compact ? headH + 8 + 90 + 8 : headH + 8 + SatCard::naturalHeight() + 8; }
 
     void update() override
     {
         ModuleEditor::update();
-        graph.repaint();
         for (auto& c : cards)
         {
             c->curve.refresh();
+            if (c->type.getSelected() != c->shownType)
+            {
+                c->shownType = c->type.getSelected();
+                c->repaint();
+            }
             c->setAlpha (c->silent() ? 0.55f : 1.0f); // D-061: the card itself shows nothing live
         }
     }
@@ -1515,19 +1408,15 @@ public:
     {
         if (compact)
         {
-            graph.setBounds (r.removeFromTop (64));
-            r.removeFromTop (6);
             cards[(size_t) compactBand]->setBounds (r.removeFromTop (std::min (r.getHeight(), 90)));
             return;
         }
-        graph.setBounds (r.removeFromTop (78));
-        r.removeFromTop (8);
         const int n = params::satBands, gap = 6, w = (r.getWidth() - (n - 1) * gap) / n;
         for (int b = 0; b < n; ++b)
-            cards[(size_t) b]->setBounds (r.getX() + b * (w + gap), r.getY(), b == n - 1 ? r.getRight() - (r.getX() + (n - 1) * (w + gap)) : w, std::min (r.getHeight(), 192));
+            cards[(size_t) b]->setBounds (r.getX() + b * (w + gap), r.getY(), b == n - 1 ? r.getRight() - (r.getX() + (n - 1) * (w + gap)) : w,
+                                          juce::jlimit (SatCard::naturalHeight(), SatCard::naturalHeight() + 90, r.getHeight()));
     }
 
-    SatGraph graph;
     Painter note;
     Segmented bandSel { { "Sub", "Bass", "L-mid", "Mid", "Pres", "Air" } };
     std::vector<std::unique_ptr<SatCard>> cards;
@@ -1644,6 +1533,7 @@ public:
         setTip (*this, "c:le.graph");
         // D-054: Solo next to the blue Mono line
         soloBtn.attach (ctx.apvts, "lem_mono_solo");
+        soloBtn.onColour = col::ok;
         setTip (soloBtn, "c:le.solo");
         addAndMakeVisible (soloBtn);
     }
@@ -1983,6 +1873,70 @@ public:
 /** The low-band waveform before and after the phase rotator, with Auto (mockup v18): two 2-second looks
     at the input low band, then the angle with the most symmetric peaks. A second click restores the
     previous rotator settings. */
+/** D-064: the Auto of the phase rotator, a round icon button (a wand) beside the Rotate knob with its
+    state under it, the same footprint as a knob. */
+class AutoIconButton final : public juce::Component
+{
+public:
+    AutoIconButton() { setMouseCursor (juce::MouseCursor::PointingHandCursor); }
+    std::function<void()> onClick;
+    enum State { idle, listening, applied } state = idle;
+    juce::Colour colour { 0xffb78cff };
+    float dial = 32.0f;
+    void paint (juce::Graphics& g) override
+    {
+        const auto b = getLocalBounds().toFloat();
+        if (isMouseOverOrDragging())
+        {
+            g.setColour (juce::Colour (0xff262b34));
+            g.fillRoundedRectangle (b.reduced (1.0f), 6.0f);
+        }
+        const auto c = juce::Rectangle<float> (dial - 4.0f, dial - 4.0f).withCentre ({ b.getCentreX(), 2.0f + dial / 2.0f });
+        if (state == applied)
+        {
+            g.setColour (colour);
+            g.fillEllipse (c);
+        }
+        else
+        {
+            g.setColour (juce::Colour (0xff2a2f39));
+            g.fillEllipse (c);
+            g.setColour (state == listening ? colour : colour.withAlpha (0.6f));
+            g.drawEllipse (c.reduced (1.0f), state == listening ? 2.0f : 1.4f);
+        }
+        // the wand: a stick and a four-point star at its tip
+        const auto ic = c.reduced (c.getWidth() * 0.24f);
+        const auto ink = state == applied ? juce::Colour (0xff15121c) : colour;
+        g.setColour (ink);
+        g.drawLine (ic.getX() + ic.getWidth() * 0.08f, ic.getBottom() - ic.getHeight() * 0.08f, ic.getX() + ic.getWidth() * 0.6f, ic.getY() + ic.getHeight() * 0.4f, 2.0f);
+        juce::Path star;
+        const float sx = ic.getX() + ic.getWidth() * 0.74f, sy = ic.getY() + ic.getHeight() * 0.26f, sr = ic.getWidth() * 0.28f;
+        for (int k = 0; k < 8; ++k)
+        {
+            const float a = (float) k * juce::MathConstants<float>::pi / 4.0f;
+            const float rr = k % 2 == 0 ? sr : sr * 0.32f;
+            const float px = sx + rr * std::sin (a), py = sy - rr * std::cos (a);
+            k == 0 ? star.startNewSubPath (px, py) : star.lineTo (px, py);
+        }
+        star.closeSubPath();
+        g.fillPath (star);
+        g.setFont (semibold (12.5f));
+        g.setColour (state == idle ? col::text : colour);
+        const auto text = state == applied ? juce::String (juce::CharPointer_UTF8 ("\xe2\x9c\x93 Auto")) : (state == listening ? juce::String (juce::CharPointer_UTF8 ("\xe2\x80\xa6")) : juce::String ("Auto"));
+        g.drawText (text, juce::Rectangle<float> (0.0f, dial + 3.0f, b.getWidth(), 15.0f), juce::Justification::centred, false);
+        g.setFont (font (12.0f));
+        g.setColour (col::text3);
+        g.drawText (tr ("angle"), juce::Rectangle<float> (0.0f, dial + 17.0f, b.getWidth(), 14.0f), juce::Justification::centred, false);
+    }
+    void mouseEnter (const juce::MouseEvent&) override { repaint(); }
+    void mouseExit (const juce::MouseEvent&) override { repaint(); }
+    void mouseUp (const juce::MouseEvent& e) override
+    {
+        if (e.mouseWasClicked() && onClick)
+            onClick();
+    }
+};
+
 class LePhase final : public juce::Component
 {
 public:
@@ -2064,9 +2018,8 @@ public:
     }
     void refreshButton()
     {
-        autoBtn.setButtonText (state == AutoState::applied ? juce::String (juce::CharPointer_UTF8 ("\xe2\x9c\x93 Auto"))
-                                                           : (state == AutoState::listening ? juce::String (juce::CharPointer_UTF8 ("\xe2\x80\xa6")) : juce::String ("Auto")));
-        autoBtn.setToggleState (state == AutoState::applied, juce::dontSendNotification);
+        autoBtn.state = state == AutoState::applied ? AutoIconButton::applied : (state == AutoState::listening ? AutoIconButton::listening : AutoIconButton::idle);
+        autoBtn.repaint();
         repaint();
     }
     void paint (juce::Graphics& g) override
@@ -2106,7 +2059,7 @@ public:
         g.drawRoundedRectangle (r.reduced (0.5f), 6.0f, 1.0f);
     }
     Context& ctx;
-    Btn autoBtn { "Auto" };
+    AutoIconButton autoBtn;
     enum class AutoState { idle, listening, applied } state = AutoState::idle;
     std::vector<std::vector<float>> segments;
     double listenSince = 0.0;
@@ -2214,10 +2167,28 @@ public:
         subMode.attach (ctx.apvts, "lem_sub_mode");
         setTip (subMode, "c:le.submode");
         addAndMakeVisible (subMode);
-        harmChar.attach (ctx.apvts, "lem_harm_char");
+        harmChar.showNames = false;
         setTip (harmChar, "c:le.harmchar");
         addAndMakeVisible (harmChar);
-        addAndMakeVisible (phaseView.autoBtn); // Auto of the rotator, in the Phase header
+        addAndMakeVisible (phaseView.autoBtn); // D-064: Auto of the rotator, beside the Rotate knob
+        // D-064: the Solo of each section, green, one at a time
+        static const char* soloIds[] = { "lem_sub_solo", "lem_lift_solo", "lem_harm_solo", "lem_mono_solo", "lem_tight_solo", "lem_rot_solo" };
+        static const char* soloTips[] = { "c:le.solosub", "c:le.sololift", "c:le.soloharm", "c:le.solo", "c:le.solotight", "c:le.solorot" };
+        for (int s = 0; s < numSecs; ++s)
+        {
+            auto& b = own (std::make_unique<Btn> ("S", true));
+            b.attach (ctx.apvts, soloIds[s]);
+            b.onColour = col::ok;
+            setTip (b, soloTips[s]);
+            b.onClick = [this, s, &b]
+            {
+                if (b.getToggleState())
+                    for (int o = 0; o < numSecs; ++o)
+                        if (o != s)
+                            ctx.setParam (soloIds[o], 0.0f);
+            };
+            solos[(size_t) s] = &b;
+        }
 
         // Sub Synth display: the note, Auto tune (Kick) or Octave (Follow), the decay in note values
         subOct.attach (ctx.apvts, "lem_sub_octave");
@@ -2277,7 +2248,8 @@ public:
         meterOf[harm] = display ("c:le.harmmeter", [this] (juce::Graphics& g, juce::Rectangle<int> r)
         {
             const float tl = moduleOn() ? ctx.proc.getChain().getLowEnd().translatorLevelDb() : -100.0f;
-            drawStat (g, r, tl > -90.0f ? fmtMinus (tl, 0) + " dB" : juce::String (juce::CharPointer_UTF8 ("\xe2\x80\x93")), "harmonics", tl > -90.0f ? (tl + 40.0f) / 40.0f : 0.0f, leCyan);
+            const auto ch = params::choice::harmChar[juce::jlimit (0, 3, juce::roundToInt (ctx.param ("lem_harm_char")))];
+            drawStat (g, r, tl > -90.0f ? fmtMinus (tl, 0) + " dB" : juce::String (juce::CharPointer_UTF8 ("\xe2\x80\x93")), ch, tl > -90.0f ? (tl + 40.0f) / 40.0f : 0.0f, leCyan);
         });
         meterOf[mono] = display ("c:le.monometer", [this] (juce::Graphics& g, juce::Rectangle<int> r)
         {
@@ -2346,7 +2318,7 @@ public:
             return { { sub, lift, harm }, { mono, tight, phase } };
         return { { sub, lift }, { harm, tight }, { mono, phase } };
     }
-    int graphH() const { return compact ? 110 : 132; }
+    int graphH() const { return compact ? 110 : 88; } // D-064: lower, the spectrum above is taller
     int naturalHeight (int width) const override
     {
         const int rows = (int) rowsFor (width - 20).size();
@@ -2378,11 +2350,12 @@ public:
         secBox[(size_t) s] = b;
         auto head = b.withHeight (28).reduced (10, 4);
         heads[(size_t) s]->setBounds (head.removeFromLeft (heads[(size_t) s]->preferredWidth()));
+        solos[(size_t) s]->setBounds (head.removeFromRight (22));
+        head.removeFromRight (6);
         switch (s)
         {
             case sub: subMode.setBounds (head.removeFromRight (subMode.preferredWidth (12.0f))); break;
-            case harm: harmChar.setBounds (head.removeFromRight (92)); break;
-            case phase: phaseView.autoBtn.setBounds (head.removeFromRight (56)); break;
+            case harm: harmChar.setBounds (head.removeFromRight (std::min (head.getWidth() - 4, 112))); break;
             default: break;
         }
         auto body = b.withTrimmedTop (30).reduced (10, 0).withTrimmedBottom (2);
@@ -2396,7 +2369,14 @@ public:
             const int kw = (int) ks[i]->getProperties().getWithDefault ("w", 56);
             ks[i]->setBounds (body.getX() + (int) i * cell + (cell - kw) / 2, body.getY(), kw, (int) ks[i]->preferredHeight());
         }
-        if (ks.size() < 3)
+        if (s == phase)
+        {
+            // D-064: Auto beside Rotate, in the third knob cell
+            const int kw = 56;
+            phaseView.autoBtn.dial = ks[0]->preferredHeight() - 32.0f;
+            phaseView.autoBtn.setBounds (body.getX() + 2 * cell + (cell - kw) / 2, body.getY(), kw, (int) ks[0]->preferredHeight());
+        }
+        else if (ks.size() < 3)
         {
             // two knobs: centred in the knob area
             const int used = 2 * cell, shift = (body.getWidth() - used) / 2;
@@ -2560,8 +2540,10 @@ public:
     Btn subOct { juce::CharPointer_UTF8 ("Octave \xe2\x88\x92" "1"), true };
     Btn subAuto { "Auto tune" }, matchBtn { "Match low end" }, deltaBtn { "Delta", true };
     Segmented subMode { params::choice::subMode };
-    Dropdown harmChar, decaySync;
+    ModelPicker harmChar { ctx.apvts, "lem_harm_char", leCyan };
+    Dropdown decaySync;
     std::array<LeSecHead*, numSecs> heads {};
+    std::array<Btn*, numSecs> solos {};
     Painter *readoutPtr = nullptr, *subInfo = nullptr;
     std::array<Painter*, numSecs> meterOf {};
     std::array<std::vector<Knob*>, numSecs> knobsOf;
@@ -2880,6 +2862,12 @@ public:
             row.removeFromLeft (8.0f);
             g.setColour (i == sel ? juce::Colours::white : col::text2);
             g.setFont (semibold (12.5f));
+            if (row.getHeight() < 30.0f)
+            {
+                // D-064: a low row shows the name only
+                g.drawText (names[i], row, juce::Justification::centredLeft, true);
+                continue;
+            }
             g.drawText (names[i], row.removeFromTop (row.getHeight() / 2.0f), juce::Justification::bottomLeft, true);
             g.setColour (col::text3);
             g.setFont (font (11.0f));
@@ -2906,6 +2894,128 @@ public:
     std::function<void (juce::Graphics&, juce::Rectangle<float>, int)> drawThumb;
 };
 
+/** D-064: a vertical fader attached to a parameter (the Inflator controls): the value on top, the
+    track with the handle, an optional level meter beside the track, the name under it. Drag moves it
+    (Shift: fine), double-click resets, the wheel steps. */
+class Fader final : public juce::Component
+{
+public:
+    Fader (juce::AudioProcessorValueTreeState& state, const juce::String& paramId, juce::String l, juce::Colour c, bool bi)
+        : label (std::move (l)), colour (c), bipolar (bi)
+    {
+        param = state.getParameter (paramId);
+        attachment = std::make_unique<juce::ParameterAttachment> (*param, [this] (float) { repaint(); });
+        attachment->sendInitialUpdate();
+        setMouseCursor (juce::MouseCursor::UpDownResizeCursor);
+    }
+    std::function<juce::String (float)> formatter;
+    std::function<float()> meterDb; // live level in dBFS, or NaN
+    float step = 0.0f;
+
+    juce::Rectangle<float> track() const
+    {
+        const auto b = getLocalBounds().toFloat();
+        return { b.getCentreX() - 3.0f, 26.0f, 6.0f, std::max (20.0f, b.getHeight() - 26.0f - 24.0f) };
+    }
+    void paint (juce::Graphics& g) override
+    {
+        const auto b = getLocalBounds().toFloat();
+        if (isMouseOverOrDragging())
+        {
+            g.setColour (juce::Colour (0xff262b34));
+            g.fillRoundedRectangle (b.reduced (1.0f), 6.0f);
+        }
+        const float plain = param->convertFrom0to1 (param->getValue());
+        g.setColour (col::text);
+        g.setFont (semibold (12.5f));
+        g.drawText (formatter ? formatter (plain) : juce::String (plain, 1), juce::Rectangle<float> (0.0f, 4.0f, b.getWidth(), 16.0f), juce::Justification::centred, false);
+        const auto t = track();
+        // scale ticks on the left
+        g.setColour (col::line2);
+        for (int k = 0; k <= 10; ++k)
+        {
+            const float y = t.getBottom() - t.getHeight() * (float) k / 10.0f;
+            const float len = k % 5 == 0 ? 7.0f : 4.0f;
+            g.fillRect (t.getX() - 6.0f - len, y - 0.5f, len, 1.0f);
+        }
+        g.setColour (col::sunk);
+        g.fillRoundedRectangle (t, 3.0f);
+        g.setColour (col::line);
+        g.drawRoundedRectangle (t, 3.0f, 1.0f);
+        const float v = param->getValue();
+        const float yv = t.getBottom() - t.getHeight() * v;
+        const float y0 = bipolar ? t.getCentreY() : t.getBottom();
+        g.setColour (colour.withAlpha (0.9f));
+        g.fillRoundedRectangle (juce::Rectangle<float> (t.getX() + 1.0f, std::min (yv, y0), t.getWidth() - 2.0f, std::abs (y0 - yv)), 2.0f);
+        // meter right of the track
+        if (meterDb)
+        {
+            const auto m = juce::Rectangle<float> (t.getRight() + 6.0f, t.getY(), 4.0f, t.getHeight());
+            g.setColour (col::sunk);
+            g.fillRoundedRectangle (m, 2.0f);
+            const float db = meterDb();
+            if (! std::isnan (db) && db > -60.0f)
+            {
+                const float frac = juce::jlimit (0.0f, 1.0f, (db + 60.0f) / 66.0f);
+                const auto lvl = m.withTop (m.getBottom() - m.getHeight() * frac);
+                g.setGradientFill (juce::ColourGradient (col::ok, 0.0f, m.getBottom(), col::bad, 0.0f, m.getY(), false));
+                g.fillRoundedRectangle (lvl, 2.0f);
+            }
+            // 0 dBFS mark
+            g.setColour (col::text3);
+            g.fillRect (m.getX() - 1.0f, m.getBottom() - m.getHeight() * 60.0f / 66.0f, m.getWidth() + 2.0f, 1.0f);
+        }
+        // the handle
+        const auto h = juce::Rectangle<float> (30.0f, 14.0f).withCentre ({ t.getCentreX(), yv });
+        g.setColour (juce::Colour (0xff3a414d));
+        g.fillRoundedRectangle (h.translated (0.0f, 1.5f), 4.0f);
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xffd9dde5), 0.0f, h.getY(), juce::Colour (0xff8d95a3), 0.0f, h.getBottom(), false));
+        g.fillRoundedRectangle (h, 4.0f);
+        g.setColour (colour);
+        g.fillRect (h.getX() + 4.0f, h.getCentreY() - 1.0f, h.getWidth() - 8.0f, 2.0f);
+        g.setColour (col::text3);
+        g.setFont (font (12.0f));
+        g.drawText (label, juce::Rectangle<float> (0.0f, b.getBottom() - 18.0f, b.getWidth(), 16.0f), juce::Justification::centred, false);
+    }
+    void mouseEnter (const juce::MouseEvent&) override { repaint(); }
+    void mouseExit (const juce::MouseEvent&) override { repaint(); }
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        lastY = e.position.y;
+        norm = param->getValue();
+        attachment->beginGesture();
+    }
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        const float dy = lastY - e.position.y;
+        lastY = e.position.y;
+        norm = juce::jlimit (0.0f, 1.0f, norm + dy / track().getHeight() * (e.mods.isShiftDown() ? 0.15f : 1.0f));
+        attachment->setValueAsPartOfGesture (snap (param->convertFrom0to1 (norm)));
+    }
+    void mouseUp (const juce::MouseEvent&) override { attachment->endGesture(); }
+    void mouseDoubleClick (const juce::MouseEvent&) override { attachment->setValueAsCompleteGesture (param->convertFrom0to1 (param->getDefaultValue())); }
+    void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override
+    {
+        const float range = param->getNormalisableRange().end - param->getNormalisableRange().start;
+        const float st = step > 0.0f ? step : range / 100.0f;
+        const float now = param->convertFrom0to1 (param->getValue());
+        const float d = (w.deltaY > 0 ? 1.0f : -1.0f) * (w.isReversed ? -1.0f : 1.0f) * (e.mods.isShiftDown() ? st * 0.2f : st);
+        attachment->setValueAsCompleteGesture (snap (juce::jlimit (param->getNormalisableRange().start, param->getNormalisableRange().end, now + d)));
+    }
+
+private:
+    float snap (float plain) const { return step > 0.0f ? std::round (plain / step) * step : plain; }
+    juce::RangedAudioParameter* param = nullptr;
+    std::unique_ptr<juce::ParameterAttachment> attachment;
+    juce::String label;
+    juce::Colour colour;
+    bool bipolar;
+    float lastY = 0.0f, norm = 0.0f;
+};
+
+/** D-064 Inflator editor: four faders in a row like the classic layout (Input, Effect, Curve,
+    Output) with the input and output meters, Clip 0 dB and Band split under them; the wave, the
+    curve and the added harmonics on the right. */
 class InflatorEditor final : public ModuleEditor
 {
 public:
@@ -2930,19 +3040,45 @@ public:
         addRight (meter, 110);
         split.attach (ctx.apvts, "infl_split");
         setTip (split, "c:if.split");
-        addRight (split, 92);
         clip.attach (ctx.apvts, "infl_clip");
         setTip (clip, "c:if.clip");
-        addRight (clip, 84);
-        for (auto* comp : { (juce::Component*) &wave, (juce::Component*) &curve, (juce::Component*) &harm })
+        for (auto* comp : { (juce::Component*) &wave, (juce::Component*) &curve, (juce::Component*) &harm, (juce::Component*) &clip, (juce::Component*) &split })
             addAndMakeVisible (*comp);
-        auto& curveKnob = makeKnob (*this, "infl_curve", "Curve", "if.curve", clMag, true);
-        curveKnob.formatter = [] (float v) { const int c = juce::roundToInt (v); return (c > 0 ? "+" : "") + juce::String (c); };
-        curveKnob.valueStep = 1.0f;
-        row = { &makeKnob (*this, "infl_input", "Input", "if.input", clMag), &makeKnob (*this, "infl_effect", "Effect", "if.effect", clMag),
-                &curveKnob, &makeKnob (*this, "infl_output", "Output", "if.output", clMag) };
+        const auto dbText = [] (float v) { return fmtSigned (v, 1) + " dB"; };
+        const auto make = [this] (const char* id, const char* label, const char* tip, bool bi) -> Fader&
+        {
+            auto& f = own (std::make_unique<Fader> (ctx.apvts, id, label, clMag, bi));
+            setTip (f, juce::String ("k:") + tip);
+            faders.push_back (&f);
+            return f;
+        };
+        auto& in = make ("infl_input", "Input", "if.input", false);
+        in.formatter = dbText;
+        in.step = 0.1f;
+        in.meterDb = [this] { return ctx.param ("clip_on") > 0.5f ? ctx.proc.getChain().getInflator().inputPeakDb() : std::numeric_limits<float>::quiet_NaN(); };
+        auto& eff = make ("infl_effect", "Effect", "if.effect", false);
+        eff.formatter = [] (float v) { return juce::String (juce::roundToInt (v)) + "%"; };
+        eff.step = 1.0f;
+        auto& cv = make ("infl_curve", "Curve", "if.curve", true);
+        cv.formatter = [] (float v) { const int c = juce::roundToInt (v); return (c > 0 ? "+" : "") + juce::String (c); };
+        cv.step = 1.0f;
+        auto& out = make ("infl_output", "Output", "if.output", false);
+        out.formatter = dbText;
+        out.step = 0.1f;
+        out.meterDb = [this]
+        {
+            // the output peak from the input peak through the curve, plus Output (display only)
+            if (ctx.param ("clip_on") < 0.5f)
+                return std::numeric_limits<float>::quiet_NaN();
+            const float pk = ctx.proc.getChain().getInflator().inputPeakDb();
+            if (pk <= -60.0f)
+                return -100.0f;
+            const double lv = std::min (1.5, std::pow (10.0, pk / 20.0));
+            const double y = std::abs (dsp::Inflator::transfer (lv, ctx.param ("infl_curve"), ctx.param ("infl_effect") / 100.0, ctx.param ("infl_clip") > 0.5f));
+            return (float) (20.0 * std::log10 (std::max (1.0e-6, y))) + ctx.param ("infl_output");
+        };
     }
-    int naturalHeight (int) const override { return compact ? headH + 8 + 120 + 8 + knobH + 8 : headH + 8 + 176 + 8 + knobH + 8; }
+    int naturalHeight (int) const override { return compact ? headH + 8 + 210 + 8 : headH + 8 + 290 + 8; }
     void update() override
     {
         ModuleEditor::update();
@@ -2953,43 +3089,54 @@ public:
         else
             harm.repaint();
         readout->repaint();
-        repaint (hint);
+        faders.front()->repaint();
+        faders.back()->repaint();
     }
     void layoutBody (juce::Rectangle<int> r) override
     {
-        auto top = r.removeFromTop (compact ? 120 : 176);
         curve.setVisible (! compact);
         harm.setVisible (! compact);
-        if (! compact)
+        // the fader panel: four faders, the buttons under them
+        const int fw = compact ? 56 : 66;
+        faderBox = r.removeFromLeft (4 * fw + 3 * 6 + 24);
+        r.removeFromLeft (10);
+        auto fb = faderBox.reduced (12, 10);
+        auto buttons = fb.removeFromBottom (24);
+        fb.removeFromBottom (8);
+        for (size_t i = 0; i < faders.size(); ++i)
         {
-            harm.setBounds (top.removeFromRight (230));
-            top.removeFromRight (10);
-            curve.setBounds (top.removeFromRight (176));
-            top.removeFromRight (10);
+            faders[i]->setBounds (fb.removeFromLeft (fw));
+            fb.removeFromLeft (6);
         }
+        const int bw = (buttons.getWidth() - 8) / 2;
+        clip.setBounds (buttons.removeFromLeft (bw));
+        buttons.removeFromLeft (8);
+        split.setBounds (buttons);
+        if (compact)
+        {
+            wave.setBounds (r);
+            return;
+        }
+        auto top = r.removeFromTop ((r.getHeight() - 8) / 2);
         wave.setBounds (top);
         r.removeFromTop (8);
-        auto kr = r.removeFromTop (knobH);
-        hint = kr.withTrimmedLeft (layoutKnobRow (kr, row) + 14).withWidth (440);
+        curve.setBounds (r.removeFromLeft (r.getHeight() + 40));
+        r.removeFromLeft (10);
+        harm.setBounds (r);
     }
     void paint (juce::Graphics& g) override
     {
         ModuleEditor::paint (g);
-        if (compact || hint.isEmpty() || ctx.param ("infl_split") < 0.5f)
-            return;
-        g.setColour (col::text3);
-        g.setFont (font (12.0f));
-        g.drawFittedText (juce::String ("Band split: below 240 Hz") + juce::String (juce::CharPointer_UTF8 (" \xc2\xb7 ")) + "240 Hz to 2.4 kHz"
-                              + juce::String (juce::CharPointer_UTF8 (" \xc2\xb7 ")) + "above 2.4 kHz, each band through the curve",
-                          hint, juce::Justification::centredLeft, 2);
+        if (! faderBox.isEmpty())
+            drawBox (g, faderBox.toFloat());
     }
     IfWave wave;
     IfCurve curve;
     IfHarm harm;
     Btn clip { "Clip 0 dB", true }, split { "Band split", true };
     Painter* readout = nullptr;
-    std::vector<Knob*> row;
-    juce::Rectangle<int> hint;
+    std::vector<Fader*> faders;
+    juce::Rectangle<int> faderBox;
     int frames = 0;
 };
 
@@ -3020,16 +3167,22 @@ public:
     {
         const auto r = getLocalBounds().toFloat();
         drawBox (g, r);
-        const float x0 = 30.0f, x1 = r.getWidth() - 40.0f, grTop = 8.0f, grH = 40.0f, top = 56.0f, bottom = r.getHeight() - 16.0f;
+        // D-064: the strip and the level area scale with the height (the graph row is lower now)
+        const float x0 = 30.0f, x1 = r.getWidth() - 40.0f, grTop = 8.0f, grH = std::round (juce::jlimit (22.0f, 40.0f, r.getHeight() * 0.3f)), top = grTop + grH + 8.0f,
+                    bottom = r.getHeight() - 16.0f;
         const auto Y = [&] (float db) { return top + (1.0f - juce::jlimit (-15.0f, 1.0f, db)) / 16.0f * (bottom - top); };
         const auto X = [&] (int i) { return x0 + (float) i / (n - 1) * (x1 - x0); };
         g.setColour (juce::Colour (0xff11141a));
         g.fillRect (juce::Rectangle<float> (x0, grTop, x1 - x0, grH));
         g.setFont (font (10.0f));
+        float lastLabel = -100.0f;
         for (int d : { 0, -3, -6, -9, -12, -15 })
         {
             g.setColour (juce::Colour (0xff1b1f26));
             g.drawHorizontalLine ((int) Y ((float) d), x0, x1);
+            if (Y ((float) d) - lastLabel < 12.0f || Y ((float) d) - (grTop + grH) < 8.0f)
+                continue; // no crowded labels
+            lastLabel = Y ((float) d);
             g.setColour (col::text3);
             g.drawText (d == 0 ? juce::String ("0") : minusSign() + juce::String (-d), juce::Rectangle<float> (x1 + 4.0f, Y ((float) d) - 7.0f, 30.0f, 14.0f), juce::Justification::centredLeft);
         }
@@ -3112,7 +3265,7 @@ public:
     {
         const auto r = getLocalBounds().toFloat();
         drawBox (g, r);
-        const float x0 = 26.0f, x1 = r.getWidth() - 30.0f, zero = 46.0f, grBot = r.getHeight() - 30.0f, teTop = 10.0f;
+        const float x0 = 26.0f, x1 = r.getWidth() - 30.0f, zero = std::round (r.getHeight() * 0.38f), grBot = r.getHeight() - 30.0f, teTop = 10.0f;
         const float grMax = 9.0f, teMax = 6.0f;
         g.setFont (font (10.0f));
         for (int d : { 0, -3, -6, -9 })
@@ -3120,6 +3273,8 @@ public:
             const float y = zero + (-d / grMax) * (grBot - zero);
             g.setColour (d == 0 ? juce::Colour (0xff3a414d) : juce::Colour (0xff1b1f26));
             g.drawHorizontalLine (juce::roundToInt (y), x0, x1);
+            if ((grBot - zero) / 3.0f < 11.0f && d != 0 && d != -9)
+                continue; // D-064: only 0 and -9 when the graph is low
             g.setColour (col::text3);
             g.drawText (d == 0 ? juce::String ("0") : minusSign() + juce::String (-d), juce::Rectangle<float> (x1 + 4.0f, y - 6.0f, 24.0f, 12.0f), juce::Justification::centredLeft);
         }
@@ -3273,7 +3428,7 @@ public:
         }
     }
 
-    static constexpr int numSteps = 6, cardH = 96, graphH = 120;
+    static constexpr int numSteps = 6, cardH = 96, graphH = 88; // D-064: 88 (was 120)
     struct Step
     {
         std::vector<Knob*> knobs;
@@ -3887,6 +4042,7 @@ public:
         setTip (*this, "c:st.graph");
         soloMid.attach (ctx.apvts, "st_solo_mid");
         soloHigh.attach (ctx.apvts, "st_solo_high");
+        soloMid.onColour = soloHigh.onColour = col::ok; // D-064: every Solo is green
         for (auto* b : { &soloMid, &soloHigh })
         {
             b->accent = true;
@@ -4395,7 +4551,7 @@ public:
         addAndMakeVisible (status);
     }
 
-    int naturalHeight (int) const override { return headH + 8 + (compact ? 190 : 236) + 8 + groupH + 8; }
+    int naturalHeight (int) const override { return headH + 8 + (compact ? 190 : 196) + 8 + groupH + 8; }
 
     void update() override
     {
@@ -4457,7 +4613,7 @@ public:
 
     void layoutBody (juce::Rectangle<int> r) override
     {
-        auto top = r.removeFromTop (compact ? 190 : 236);
+        auto top = r.removeFromTop (compact ? 190 : 196);
         if (! compact)
         {
             side.setBounds (top.removeFromRight (250).withTrimmedTop (4));

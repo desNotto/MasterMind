@@ -201,7 +201,8 @@ void LowEnd::process (float* left, float* right, int numSamples) noexcept
 
     const bool tapFits = numSamples <= tap.getNumSamples();
     const bool delta = settings.delta && tapFits;
-    const bool wantTap = (settings.monoSolo || delta) && tapFits;
+    const int part = tapFits ? std::clamp (settings.soloPart, 0, 5) : 0;
+    const bool wantTap = (part > 0 || settings.monoSolo || delta) && tapFits;
     if (wantTap && ! tapActive)
         for (auto& sp : soloSplit)
             sp.reset();
@@ -262,6 +263,7 @@ void LowEnd::process (float* left, float* right, int numSamples) noexcept
             double m = 0.5 * (left[i] + right[i]);
             double s = 0.5 * (left[i] - right[i]);
             const double midIn = m;
+            double partM = 0.0, partS = 0.0; // D-064: the soloed section
 
             // Mono maker
             const double amount = monoAmount.next();
@@ -299,6 +301,11 @@ void LowEnd::process (float* left, float* right, int numSamples) noexcept
                 tightMin = std::min (tightMin, grDb);
                 m += lm * (tightGain - 1.0);
                 s += ls * (tightGain - 1.0);
+                if (part == 4)
+                {
+                    partM = lm * (1.0 - tightGain);
+                    partS = ls * (1.0 - tightGain);
+                }
             }
 
             // Bass Lift
@@ -306,7 +313,10 @@ void LowEnd::process (float* left, float* right, int numSamples) noexcept
             {
                 const double b = std::abs (liftBand.process (m));
                 liftEnv = b > liftEnv ? b + lEnvAtt * (liftEnv - b) : b + lEnvRel * (liftEnv - b);
+                const double before = m;
                 m = liftShelf.process (m);
+                if (part == 2)
+                    partM = m - before;
             }
 
             // Harmonics (the Low-End Translator with the D-053 characters): harmonics of the 30-90 Hz band
@@ -354,6 +364,8 @@ void LowEnd::process (float* left, float* right, int numSamples) noexcept
                 const double levelScale = 1.0 / (1.0 + env * 4.0);
                 const double out = trHighpass.process (harm) * tra * 0.8 * levelScale;
                 m += out;
+                if (part == 3)
+                    partM = out;
                 harmPeak = std::max (harmPeak, std::abs (out));
                 lowPeak = std::max (lowPeak, std::abs (x));
             }
@@ -459,6 +471,8 @@ void LowEnd::process (float* left, float* right, int numSamples) noexcept
                 const double sub = std::sin (subPhase) * subEnv * subAmt;
                 const double limited = 0.6 * std::tanh (sub / 0.6); // never above -4.4 dBFS
                 m += limited;
+                if (part == 1)
+                    partM = limited;
                 subPeak = std::max (subPeak, std::abs (limited));
             }
 
@@ -484,7 +498,21 @@ void LowEnd::process (float* left, float* right, int numSamples) noexcept
 
             if (wantTap)
             {
-                if (delta)
+                if (part == 5)
+                {
+                    // the low band (below the Mono frequency) after the mono maker and the rotator
+                    double lo2, hi2;
+                    soloSplit[0].process (refM + refS, lo2, hi2);
+                    tap.setSample (0, i, (float) lo2);
+                    soloSplit[1].process (refM - refS, lo2, hi2);
+                    tap.setSample (1, i, (float) lo2);
+                }
+                else if (part > 0)
+                {
+                    tap.setSample (0, i, (float) (partM + partS));
+                    tap.setSample (1, i, (float) (partM - partS));
+                }
+                else if (delta && ! settings.monoSolo)
                 {
                     // what Tighten, Lift, Harmonics and Sub add or take away
                     const double dm = m - refM, ds = s - refS;

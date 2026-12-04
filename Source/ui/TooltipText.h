@@ -5,7 +5,8 @@
 #include <array>
 #include <vector>
 
-/** Approved Russian tooltip texts (mockup v4, D-011). Plain UTF-8 literals. */
+/** Approved Russian tooltip texts (mockup v4, D-011), plain UTF-8 literals, and their English texts
+    (D-064, docs/tooltips_en.txt). */
 namespace mm::ui::tips
 {
 struct ModuleText
@@ -69,5 +70,10 @@ struct DirText
 };
 const std::vector<DirText>& directions();
 
-inline juce::String u (const char* s) { return juce::String (juce::CharPointer_UTF8 (s)); }
+/** Russian text -> English text, generated (D-064). */
+const std::vector<std::pair<const char*, const char*>>& englishTexts();
+
+/** A tip text in the language of the top bar flag (D-064): Russian as written, or its English text
+    with the US flag. A text without an English entry stays as it is. */
+juce::String u (const char* s);
 } // namespace mm::ui::tips

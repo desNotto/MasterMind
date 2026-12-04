@@ -108,8 +108,9 @@ void MasterLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b
     const bool on = b.getToggleState();
     const auto* mb = dynamic_cast<Btn*> (&b);
     juce::Colour fill = col::panel2;
+    const bool tinted = mb != nullptr && ! mb->onColour.isTransparent();
     if (on)
-        fill = (mb != nullptr && mb->accent) ? col::selBlue : col::selBlue;
+        fill = tinted ? mb->onColour : col::selBlue;
     if (b.getProperties().contains ("monitor") && on)
         fill = col::mon;
     if (over && ! on)
@@ -118,12 +119,21 @@ void MasterLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b
         fill = fill.brighter (0.15f);
     g.setColour (fill);
     g.fillRoundedRectangle (r, 5.0f);
-    g.setColour (on ? fill.brighter (0.25f) : col::line2);
+    g.setColour (on ? fill.brighter (0.25f) : (tinted ? mb->onColour.withAlpha (0.45f) : col::line2));
     g.drawRoundedRectangle (r, 5.0f, 1.0f);
 }
 
 void MasterLookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& b, bool, bool)
 {
+    const auto* mb = dynamic_cast<Btn*> (&b);
+    if (mb != nullptr && ! mb->onColour.isTransparent())
+    {
+        // D-064: dark text on the coloured fill, the colour itself when off
+        g.setColour (b.getToggleState() ? juce::Colour (0xff0d0f13) : mb->onColour.withAlpha (b.isEnabled() ? 0.95f : 0.45f));
+        g.setFont (font (13.0f, true));
+        g.drawFittedText (b.getButtonText(), b.getLocalBounds().reduced (2, 0), juce::Justification::centred, 1);
+        return;
+    }
     g.setColour (b.getToggleState() ? juce::Colours::white : (b.isEnabled() ? col::text : col::text3));
     g.setFont (font (13.0f, b.getToggleState()));
     g.drawFittedText (b.getButtonText(), b.getLocalBounds().reduced (4, 0), juce::Justification::centred, 1);
@@ -482,6 +492,185 @@ void Dropdown::attach (juce::AudioProcessorValueTreeState& state, const juce::St
     attachment = std::make_unique<juce::ComboBoxParameterAttachment> (*p, *this);
 }
 
+// ---- Model picker (D-064) ----------------------------------------------------------------------------
+ModelPicker::ModelPicker (juce::AudioProcessorValueTreeState& state, const juce::String& paramId, juce::Colour c) : colour (c)
+{
+    auto* p = state.getParameter (paramId);
+    names = p->getAllValueStrings();
+    attachment = std::make_unique<juce::ParameterAttachment> (*p, [this] (float v) { selected = juce::roundToInt (v); repaint(); });
+    attachment->sendInitialUpdate();
+    setMouseCursor (juce::MouseCursor::PointingHandCursor);
+}
+
+int ModelPicker::cellAt (float x) const
+{
+    const int n = std::max (1, names.size());
+    return juce::jlimit (0, n - 1, (int) (x / std::max (1.0f, (float) getWidth()) * (float) n));
+}
+
+void ModelPicker::paint (juce::Graphics& g)
+{
+    const auto r = getLocalBounds().toFloat().reduced (0.5f);
+    g.setColour (col::sunk);
+    g.fillRoundedRectangle (r, 6.0f);
+    g.setColour (col::line);
+    g.drawRoundedRectangle (r, 6.0f, 1.0f);
+    const int n = std::max (1, names.size());
+    const float cw = r.getWidth() / (float) n;
+    const auto f = font (11.0f);
+    bool fits = showNames && r.getHeight() >= 34.0f;
+    for (const auto& name : names)
+        fits = fits && juce::GlyphArrangement::getStringWidth (f, name) + 6.0f <= cw;
+    for (int i = 0; i < n; ++i)
+    {
+        auto cell = juce::Rectangle<float> (r.getX() + (float) i * cw, r.getY(), cw, r.getHeight()).reduced (2.0f);
+        const bool sel = i == selected;
+        if (sel)
+        {
+            g.setColour (colour.withAlpha (0.18f));
+            g.fillRoundedRectangle (cell, 4.5f);
+            g.setColour (colour.withAlpha (0.85f));
+            g.drawRoundedRectangle (cell.reduced (0.5f), 4.5f, 1.2f);
+        }
+        else if (i == hover)
+        {
+            g.setColour (col::panel2.brighter (0.05f));
+            g.fillRoundedRectangle (cell, 4.5f);
+        }
+        const auto ic = sel ? colour : (i == hover ? col::text2 : col::text3);
+        if (fits)
+        {
+            auto iconArea = cell.withTrimmedBottom (13.0f);
+            const float s = std::min (iconArea.getHeight() - 2.0f, std::min (cell.getWidth() - 6.0f, 20.0f));
+            drawModelIcon (g, names[i], iconArea.withSizeKeepingCentre (s, s).translated (0.0f, 1.0f), ic);
+            g.setColour (sel ? col::text : col::text3);
+            g.setFont (f);
+            g.drawText (names[i], cell.removeFromBottom (14.0f), juce::Justification::centred, false);
+        }
+        else
+        {
+            const float s = std::min (cell.getHeight() - 4.0f, std::min (cell.getWidth() - 4.0f, 18.0f));
+            drawModelIcon (g, names[i], cell.withSizeKeepingCentre (s, s), ic);
+        }
+        if (i > 0 && ! sel && i - 1 != selected)
+        {
+            g.setColour (col::line);
+            g.fillRect (r.getX() + (float) i * cw - 0.5f, r.getY() + 7.0f, 1.0f, r.getHeight() - 14.0f);
+        }
+    }
+}
+
+void ModelPicker::mouseDown (const juce::MouseEvent& e)
+{
+    const int i = cellAt (e.position.x);
+    if (i != selected)
+        attachment->setValueAsCompleteGesture ((float) i);
+}
+
+void ModelPicker::mouseMove (const juce::MouseEvent& e)
+{
+    const int i = cellAt (e.position.x);
+    if (i != hover)
+    {
+        hover = i;
+        getProperties().set ("model", names[i]); // the tooltip names the cell under the mouse
+        repaint();
+    }
+}
+
+void ModelPicker::mouseExit (const juce::MouseEvent&)
+{
+    hover = -1;
+    repaint();
+}
+
+void drawModelIcon (juce::Graphics& g, const juce::String& name, juce::Rectangle<float> r, juce::Colour c)
+{
+    const float w = r.getWidth(), h = r.getHeight(), x = r.getX(), y = r.getY();
+    const float lw = std::max (1.2f, w / 13.0f);
+    const juce::PathStrokeType st (lw, juce::PathStrokeType::curved, juce::PathStrokeType::rounded);
+    g.setColour (c);
+    juce::Path p;
+    if (name == "Tube")
+    {
+        // a vacuum tube: the glass with a round top, the base and the pins, a glowing filament
+        p.startNewSubPath (x + 0.25f * w, y + 0.72f * h);
+        p.lineTo (x + 0.25f * w, y + 0.32f * h);
+        p.addCentredArc (x + 0.5f * w, y + 0.32f * h, 0.25f * w, 0.25f * w, 0.0f, -juce::MathConstants<float>::halfPi, juce::MathConstants<float>::halfPi, false);
+        p.lineTo (x + 0.75f * w, y + 0.72f * h);
+        g.strokePath (p, st);
+        g.fillRoundedRectangle (x + 0.2f * w, y + 0.72f * h, 0.6f * w, 0.1f * h, 1.0f);
+        for (float px : { 0.35f, 0.5f, 0.65f })
+            g.drawLine (x + px * w, y + 0.82f * h, x + px * w, y + 0.95f * h, lw * 0.8f);
+        juce::Path fil;
+        fil.startNewSubPath (x + 0.4f * w, y + 0.62f * h);
+        fil.lineTo (x + 0.4f * w, y + 0.42f * h);
+        fil.lineTo (x + 0.5f * w, y + 0.32f * h);
+        fil.lineTo (x + 0.6f * w, y + 0.42f * h);
+        fil.lineTo (x + 0.6f * w, y + 0.62f * h);
+        g.strokePath (fil, juce::PathStrokeType (lw * 0.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
+    else if (name == "Tape")
+    {
+        // two reels and the tape between them
+        const float rr = 0.2f * w;
+        for (float cx : { 0.28f, 0.72f })
+        {
+            g.drawEllipse (x + cx * w - rr, y + 0.42f * h - rr, 2.0f * rr, 2.0f * rr, lw);
+            g.fillEllipse (x + cx * w - 0.05f * w, y + 0.42f * h - 0.05f * w, 0.1f * w, 0.1f * w);
+        }
+        p.startNewSubPath (x + 0.28f * w, y + 0.42f * h + rr);
+        p.lineTo (x + 0.4f * w, y + 0.85f * h);
+        p.lineTo (x + 0.6f * w, y + 0.85f * h);
+        p.lineTo (x + 0.72f * w, y + 0.42f * h + rr);
+        g.strokePath (p, st);
+    }
+    else if (name == "Transformer")
+    {
+        // two windings on an iron core
+        g.drawLine (x + 0.46f * w, y + 0.1f * h, x + 0.46f * w, y + 0.9f * h, lw);
+        g.drawLine (x + 0.54f * w, y + 0.1f * h, x + 0.54f * w, y + 0.9f * h, lw);
+        for (int side = 0; side < 2; ++side)
+        {
+            juce::Path coil;
+            const float cx = side == 0 ? x + 0.36f * w : x + 0.64f * w;
+            const float dir = side == 0 ? -1.0f : 1.0f;
+            coil.startNewSubPath (cx, y + 0.12f * h);
+            for (int k = 0; k < 3; ++k)
+            {
+                const float y0 = y + (0.12f + 0.25f * (float) k) * h;
+                coil.cubicTo (cx + dir * 0.26f * w, y0, cx + dir * 0.26f * w, y0 + 0.25f * h, cx, y0 + 0.25f * h);
+            }
+            g.strokePath (coil, st);
+        }
+    }
+    else if (name == "Diode")
+    {
+        // the diode symbol: a triangle against a bar, the wire through it
+        g.drawLine (x + 0.06f * w, y + 0.5f * h, x + 0.94f * w, y + 0.5f * h, lw);
+        p.addTriangle (x + 0.3f * w, y + 0.24f * h, x + 0.3f * w, y + 0.76f * h, x + 0.64f * w, y + 0.5f * h);
+        g.fillPath (p);
+        g.drawLine (x + 0.68f * w, y + 0.22f * h, x + 0.68f * w, y + 0.78f * h, lw * 1.3f);
+    }
+    else
+    {
+        // a wave: Clean a sine, Warm rounded, Growl clipped with an edge
+        const bool warm = name == "Warm", growl = name == "Growl";
+        for (int k = 0; k <= 40; ++k)
+        {
+            const float t = (float) k / 40.0f;
+            float v = std::sin (t * juce::MathConstants<float>::twoPi);
+            if (warm)
+                v = std::tanh (2.2f * v) / std::tanh (2.2f) * (v > 0.0f ? 1.0f : 0.75f);
+            if (growl)
+                v = juce::jlimit (-0.7f, 0.7f, 1.6f * v + 0.25f * std::sin (t * 5.0f * juce::MathConstants<float>::twoPi)) / 0.7f;
+            const float px = x + (0.08f + 0.84f * t) * w, py = y + (0.5f - 0.36f * v) * h;
+            k == 0 ? p.startNewSubPath (px, py) : p.lineTo (px, py);
+        }
+        g.strokePath (p, st);
+    }
+}
+
 Segmented::Segmented (juce::StringArray opts) : options (std::move (opts)) { setMouseCursor (juce::MouseCursor::PointingHandCursor); }
 
 void Segmented::attach (juce::AudioProcessorValueTreeState& state, const juce::String& paramId)
@@ -517,55 +706,95 @@ void Segmented::paint (juce::Graphics& g)
     g.setColour (col::line2);
     g.drawRoundedRectangle (r, 5.0f, 1.0f);
     const auto f = font (13.0f);
+    const auto all = cells();
     float total = 0.0f;
     std::vector<float> widths;
-    for (const auto& o : options)
+    for (const auto& o : all)
     {
         widths.push_back (juce::GlyphArrangement::getStringWidth (f, o) + 18.0f);
         total += widths.back();
     }
     const float scale = r.getWidth() / std::max (1.0f, total);
     float x = r.getX();
-    for (int i = 0; i < options.size(); ++i)
+    for (int i = 0; i < all.size(); ++i)
     {
         const float w = widths[(size_t) i] * scale;
         const juce::Rectangle<float> cell (x, r.getY(), w, r.getHeight());
-        if (i == selected)
+        const bool action = i >= options.size();
+        if (action)
+        {
+            // the joined action cell: a little lighter, pressed while the mouse is down
+            g.setColour (actionDown ? col::selBlue : col::panel2);
+            g.fillRoundedRectangle (cell.reduced (1.0f), 4.0f);
+            g.setColour (col::line2);
+            g.fillRect (x - 0.5f, r.getY(), 1.0f, r.getHeight());
+        }
+        else if (i == selected)
         {
             g.setColour (col::selBlue);
             g.fillRoundedRectangle (cell.reduced (1.0f), 4.0f);
         }
-        if (i > 0)
+        if (i > 0 && ! action)
         {
             g.setColour (col::line2);
             g.drawVerticalLine ((int) x, r.getY() + 3, r.getBottom() - 3);
         }
-        g.setColour (i == selected ? juce::Colours::white : (isEnabled() ? col::text2 : col::text3));
+        g.setColour (action ? (isEnabled() ? col::text : col::text3) : (i == selected ? juce::Colours::white : (isEnabled() ? col::text2 : col::text3)));
         g.setFont (f);
-        g.drawText (options[i], cell, juce::Justification::centred, false);
+        g.drawText (all[i], cell, juce::Justification::centred, false);
         x += w;
     }
+}
+
+int Segmented::cellAt (float px) const
+{
+    const auto f = font (13.0f);
+    const auto all = cells();
+    float total = 0.0f;
+    for (const auto& o : all)
+        total += juce::GlyphArrangement::getStringWidth (f, o) + 18.0f;
+    const float scale = (float) getWidth() / std::max (1.0f, total);
+    float x = 0.0f;
+    for (int i = 0; i < all.size(); ++i)
+    {
+        x += (juce::GlyphArrangement::getStringWidth (f, all[i]) + 18.0f) * scale;
+        if (px < x)
+            return i;
+    }
+    return all.size() - 1;
 }
 
 void Segmented::mouseDown (const juce::MouseEvent& e)
 {
     if (! isEnabled())
         return;
-    const auto f = font (13.0f);
-    float total = 0.0f;
-    for (const auto& o : options)
-        total += juce::GlyphArrangement::getStringWidth (f, o) + 18.0f;
-    const float scale = (float) getWidth() / std::max (1.0f, total);
-    float x = 0.0f;
-    for (int i = 0; i < options.size(); ++i)
+    const int i = cellAt (e.position.x);
+    if (i >= options.size())
     {
-        x += (juce::GlyphArrangement::getStringWidth (f, options[i]) + 18.0f) * scale;
-        if (e.position.x < x)
+        actionDown = true;
+        repaint();
+        if (onAction)
+            onAction();
+        juce::Timer::callAfterDelay (150, [safe = juce::Component::SafePointer<Segmented> (this)]
         {
-            setSelected (i);
-            return;
-        }
+            if (safe != nullptr)
+            {
+                safe->actionDown = false;
+                safe->repaint();
+            }
+        });
+        return;
     }
+    setSelected (i);
+}
+
+void Segmented::mouseMove (const juce::MouseEvent& e)
+{
+    if (actionText.isEmpty())
+        return;
+    if (mainTip.isEmpty())
+        mainTip = getProperties()[tipProperty].toString();
+    setTip (*this, cellAt (e.position.x) >= options.size() ? actionTip : mainTip);
 }
 
 Led::Led (juce::AudioProcessorValueTreeState& state, const juce::String& paramId)

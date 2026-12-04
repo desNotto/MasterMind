@@ -1,5 +1,6 @@
 #include "ui/TopBar.h"
 
+#include "ui/Locale.h"
 #include "ui/TooltipText.h"
 
 namespace mm::ui
@@ -9,16 +10,111 @@ namespace
 juce::String ru (const char* s) { return juce::String (juce::CharPointer_UTF8 (s)); }
 } // namespace
 
-/** Reference slot button 1..6. */
+/** D-064: a language flag (Russia or USA) drawn as a small picture; the selected one is lit. */
+class TopBar::FlagButton final : public juce::Component
+{
+public:
+    FlagButton (TopBar& o, Language l) : owner (o), lang (l) { setMouseCursor (juce::MouseCursor::PointingHandCursor); }
+    void paint (juce::Graphics& g) override
+    {
+        const bool on = language() == lang;
+        auto b = getLocalBounds().toFloat().reduced (1.0f);
+        if (on)
+        {
+            g.setColour (col::selBlue);
+            g.fillRoundedRectangle (b, 5.0f);
+        }
+        if (isMouseOver() && ! on)
+        {
+            g.setColour (col::panel2.brighter (0.08f));
+            g.fillRoundedRectangle (b, 5.0f);
+        }
+        const auto f = b.withSizeKeepingCentre (std::min (b.getWidth() - 8.0f, 24.0f), std::min (b.getHeight() - 10.0f, 16.0f));
+        juce::Path clip;
+        clip.addRoundedRectangle (f, 2.5f);
+        g.saveState();
+        g.reduceClipRegion (clip);
+        if (lang == Language::russian)
+        {
+            const float h3 = f.getHeight() / 3.0f;
+            g.setColour (juce::Colours::white);
+            g.fillRect (f.withHeight (h3));
+            g.setColour (juce::Colour (0xff0039a6));
+            g.fillRect (f.withTrimmedTop (h3).withHeight (h3));
+            g.setColour (juce::Colour (0xffd52b1e));
+            g.fillRect (f.withTrimmedTop (2.0f * h3));
+        }
+        else
+        {
+            const float sh = f.getHeight() / 13.0f;
+            for (int k = 0; k < 13; ++k)
+            {
+                g.setColour (k % 2 == 0 ? juce::Colour (0xffb22234) : juce::Colours::white);
+                g.fillRect (f.getX(), f.getY() + (float) k * sh, f.getWidth(), sh + 0.3f);
+            }
+            const auto canton = juce::Rectangle<float> (f.getX(), f.getY(), f.getWidth() * 0.42f, sh * 7.0f);
+            g.setColour (juce::Colour (0xff3c3b6e));
+            g.fillRect (canton);
+            g.setColour (juce::Colours::white);
+            for (int ry = 0; ry < 3; ++ry)
+                for (int rx = 0; rx < 3; ++rx)
+                    g.fillEllipse (canton.getX() + canton.getWidth() * (0.2f + 0.3f * (float) rx) - 0.7f, canton.getY() + canton.getHeight() * (0.2f + 0.3f * (float) ry) - 0.7f, 1.4f, 1.4f);
+        }
+        g.restoreState();
+        g.setColour (on ? juce::Colours::white.withAlpha (0.7f) : juce::Colours::black.withAlpha (0.5f));
+        g.drawRoundedRectangle (f, 2.5f, 1.0f);
+        if (! on)
+        {
+            g.setColour (col::bg.withAlpha (0.45f));
+            g.fillRoundedRectangle (f, 2.5f);
+        }
+    }
+    void mouseEnter (const juce::MouseEvent&) override { repaint(); }
+    void mouseExit (const juce::MouseEvent&) override { repaint(); }
+    void mouseUp (const juce::MouseEvent& e) override
+    {
+        if (! e.mouseWasClicked() || language() == lang)
+            return;
+        setLanguage (lang);
+        owner.ctx.settings.set ("tipLanguage", lang == Language::russian ? "ru" : "en");
+        if (owner.onLanguage)
+            owner.onLanguage();
+    }
+    TopBar& owner;
+    Language lang;
+};
+
+/** Reference slot button 1..6, and X (D-064): the average of the loaded references. */
 class TopBar::RefButton final : public juce::Component
 {
 public:
     RefButton (TopBar& o, int i) : owner (o), index (i) { setMouseCursor (juce::MouseCursor::PointingHandCursor); }
+    bool isAverageButton() const { return index >= reference::ReferenceLibrary::numSlots; }
+    bool anyReady() const
+    {
+        for (int i = 0; i < reference::ReferenceLibrary::numSlots; ++i)
+            if (owner.ctx.refs.slot (i).state == reference::ReferenceLibrary::State::ready)
+                return true;
+        return false;
+    }
 
     void paint (juce::Graphics& g) override
     {
+        if (isAverageButton())
+        {
+            const bool on = owner.ctx.refs.isAverage() && anyReady();
+            auto r = getLocalBounds().toFloat().reduced (0.5f);
+            g.setColour (on ? col::magenta : col::panel2);
+            g.fillRoundedRectangle (r, 5.0f);
+            g.setColour (on ? col::magenta.brighter (0.3f) : col::line2);
+            g.drawRoundedRectangle (r, 5.0f, 1.0f);
+            g.setColour (on ? juce::Colours::white : (anyReady() ? col::text : col::text3));
+            g.setFont (font (13.0f, on));
+            g.drawText ("X", getLocalBounds(), juce::Justification::centred);
+            return;
+        }
         const auto& slot = owner.ctx.refs.slot (index);
-        const bool selected = owner.ctx.refs.selected() == index;
+        const bool selected = owner.ctx.refs.selected() == index && ! owner.ctx.refs.isAverage();
         auto r = getLocalBounds().toFloat().reduced (0.5f);
         if (selected && slot.state == reference::ReferenceLibrary::State::ready)
         {
@@ -58,6 +154,16 @@ public:
 
     void mouseUp (const juce::MouseEvent& e) override
     {
+        if (isAverageButton())
+        {
+            // D-064: X makes the target the average of every loaded reference; a second click goes back
+            if (e.mods.isPopupMenu() || ! anyReady())
+                return;
+            owner.ctx.refs.setAverage (! owner.ctx.refs.isAverage());
+            owner.ctx.proc.syncExtraState();
+            owner.update();
+            return;
+        }
         // 1-6 only switch between loaded references; empty buttons and the right click do nothing (D-041)
         if (e.mods.isPopupMenu() || owner.ctx.refs.slot (index).state != reference::ReferenceLibrary::State::ready)
             return;
@@ -66,6 +172,12 @@ public:
 
     void refreshCursor()
     {
+        if (isAverageButton())
+        {
+            setMouseCursor (anyReady() ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
+            setAlpha (anyReady() ? 1.0f : 0.45f);
+            return;
+        }
         const bool ready = owner.ctx.refs.slot (index).state == reference::ReferenceLibrary::State::ready;
         setMouseCursor (ready ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
         setAlpha (ready || owner.ctx.refs.slot (index).state == reference::ReferenceLibrary::State::analysing ? 1.0f : 0.45f);
@@ -80,11 +192,21 @@ TopBar::TopBar (Context& c) : ctx (c)
     for (auto* b : { &prev, &next, &presetBox, &save, &saveAsBtn, &bypass, &match })
         addAndMakeVisible (*b);
     addAndMakeVisible (sizeSeg);
-    for (int i = 0; i < reference::ReferenceLibrary::numSlots; ++i)
+    for (int i = 0; i <= reference::ReferenceLibrary::numSlots; ++i)
     {
         refButtons.push_back (std::make_unique<RefButton> (*this, i));
         addAndMakeVisible (*refButtons.back());
-        setTip (*refButtons.back(), "c:ref:" + juce::String (i + 1));
+        setTip (*refButtons.back(), i < reference::ReferenceLibrary::numSlots ? "c:ref:" + juce::String (i + 1) : juce::String ("c:ref.avg"));
+    }
+    // D-064: the processing mode beside the references, the language flags beside the size switch
+    mode.attach (ctx.apvts, "proc_mode");
+    setTip (mode, "c:opt.mode");
+    addAndMakeVisible (mode);
+    for (auto l : { Language::russian, Language::english })
+    {
+        flags.push_back (std::make_unique<FlagButton> (*this, l));
+        setTip (*flags.back(), l == Language::russian ? "c:lang.ru" : "c:lang.en");
+        addAndMakeVisible (*flags.back());
     }
     setTip (prev, "c:pre.prev");
     setTip (next, "c:pre.next");
@@ -137,6 +259,7 @@ void TopBar::setCompact (bool c)
     saveAsBtn.setVisible (! compact && ! medium);
     for (auto& r : refButtons)
         r->setVisible (! compact);
+    mode.setVisible (! compact);
     resized();
 }
 
@@ -166,24 +289,26 @@ void TopBar::paint (juce::Graphics& g)
     g.setColour (col::line);
     g.drawHorizontalLine (getHeight() - 1, 0.0f, (float) getWidth());
 
-    // logo
-    g.setFont (font (compact ? 15.0f : 17.0f, true));
+    // logo (D-064: larger)
+    const float logoPx = compact ? 18.0f : 23.0f;
+    g.setFont (font (logoPx, true));
     if (compact)
     {
+        const int mw = juce::roundToInt (juce::GlyphArrangement::getStringWidth (font (logoPx, true), "M"));
         g.setColour (col::text);
-        g.drawText ("M", logoArea.withWidth (14), juce::Justification::centredLeft);
+        g.drawText ("M", logoArea.withWidth (mw), juce::Justification::centredLeft);
         g.setColour (col::orange);
-        g.drawText ("M", logoArea.withTrimmedLeft (14), juce::Justification::centredLeft);
+        g.drawText ("M", logoArea.withTrimmedLeft (mw - 1), juce::Justification::centredLeft);
     }
     else
     {
         g.setColour (col::text);
         g.drawText ("Master", logoArea, juce::Justification::centredLeft);
         g.setColour (col::orange);
-        g.drawText ("Mind", logoArea.withTrimmedLeft (juce::roundToInt (juce::GlyphArrangement::getStringWidth (font (17.0f, true), "Master"))), juce::Justification::centredLeft);
+        g.drawText ("Mind", logoArea.withTrimmedLeft (juce::roundToInt (juce::GlyphArrangement::getStringWidth (font (logoPx, true), "Master"))), juce::Justification::centredLeft);
     }
 
-    for (auto r : { presetGroup, abGroup, refGroup, meterArea })
+    for (auto r : { presetGroup, abGroup, refGroup, meterArea, flagGroup })
         if (! r.isEmpty())
         {
             g.setColour (col::panel);
@@ -227,7 +352,7 @@ void TopBar::paint (juce::Graphics& g)
         {
             drawMeter ("M", fmtLufs (o.momentary), col::text, 72);
             drawMeter ("TP", fmtLufs (o.truePeak), tpCol, 64);
-            if (meterArea.getWidth() >= 230)
+            if (showPlr)
                 drawMeter ("PLR", o.hasSignal ? juce::String (o.plr, 1) : juce::String (juce::CharPointer_UTF8 ("\xe2\x80\x93")), o.hasSignal ? plrCol : col::text2, 64);
         }
     }
@@ -239,9 +364,23 @@ void TopBar::resized()
     const int h = r.getHeight();
     const int bh = compact ? 22 : 28;
     const auto centreY = [&] (juce::Rectangle<int> b) { return b.withSizeKeepingCentre (b.getWidth(), bh); };
+    flagGroup = {};
 
-    logoArea = r.removeFromLeft (compact ? 30 : 96);
+    logoArea = r.removeFromLeft (compact ? 34 : juce::roundToInt (juce::GlyphArrangement::getStringWidth (font (23.0f, true), "MasterMind")) + 6);
     r.removeFromLeft (6);
+
+    // the flags right of the size switch (D-064)
+    const auto placeFlags = [&]
+    {
+        flagGroup = r.removeFromRight (4 + 2 * 30 + 2 + 4);
+        auto fg = flagGroup.reduced (4, 0);
+        for (auto& f : flags)
+        {
+            f->setBounds (centreY (fg.removeFromLeft (30)));
+            fg.removeFromLeft (2);
+        }
+        r.removeFromRight (8);
+    };
 
     if (compact)
     {
@@ -249,6 +388,8 @@ void TopBar::resized()
         r.removeFromLeft (6);
         bypass.setBounds (centreY (r.removeFromLeft (64)));
         r.removeFromLeft (6);
+        placeFlags();
+        flagGroup = {};
         sizeSeg.setBounds (centreY (r.removeFromRight (150)));
         r.removeFromRight (6);
         meterArea = r.getWidth() >= 150 ? r.removeFromRight (std::min (r.getWidth(), 158)).withSizeKeepingCentre (std::min (r.getWidth(), 158), h) : juce::Rectangle<int>();
@@ -256,7 +397,17 @@ void TopBar::resized()
         return;
     }
 
-    presetGroup = r.removeFromLeft (medium ? 4 + 24 + 2 + 24 + 4 + 116 + 4 : 4 + 24 + 2 + 24 + 4 + 116 + 4 + 46 + 4 + 64 + 4);
+    // what fits: the Save buttons and PLR go first when the bar is short (Save is also in the preset menu)
+    const int presetFull = 4 + 24 + 2 + 24 + 4 + 116 + 4 + 46 + 4 + 64 + 4, presetShort = 4 + 24 + 2 + 24 + 4 + 116 + 4;
+    const int abW = 4 + 60 + 4 + 100 + 4, refW = 4 + 7 * 24 + 4, modeW = 4 + mode.preferredWidth (13.0f) + 4, sizeW = 150, flagW = 4 + 2 * 30 + 2 + 4;
+    const int fixed = abW + 8 + refW + 8 + modeW + 8 + sizeW + 8 + flagW + 8;
+    const int room = r.getWidth() - fixed;
+    showSave = ! medium && room >= presetFull + 8 + 232;
+    showPlr = room >= (showSave ? presetFull : presetShort) + 8 + 232;
+    for (auto* b : { &save, &saveAsBtn })
+        b->setVisible (showSave);
+
+    presetGroup = r.removeFromLeft (showSave ? presetFull : presetShort);
     {
         auto g = presetGroup.reduced (4, 0);
         prev.setBounds (centreY (g.removeFromLeft (24)));
@@ -265,7 +416,7 @@ void TopBar::resized()
         g.removeFromLeft (4);
         presetBox.setBounds (centreY (g.removeFromLeft (116)));
         g.removeFromLeft (4);
-        if (! medium)
+        if (showSave)
         {
             save.setBounds (centreY (g.removeFromLeft (46)));
             g.removeFromLeft (4);
@@ -273,7 +424,7 @@ void TopBar::resized()
         }
     }
     r.removeFromLeft (8);
-    abGroup = r.removeFromLeft (4 + 60 + 4 + 100 + 4);
+    abGroup = r.removeFromLeft (abW);
     {
         auto g = abGroup.reduced (4, 0);
         bypass.setBounds (centreY (g.removeFromLeft (60)));
@@ -281,7 +432,8 @@ void TopBar::resized()
         match.setBounds (centreY (g.removeFromLeft (100)));
     }
     r.removeFromLeft (8);
-    refGroup = r.removeFromLeft (4 + 6 * 24 + 4);
+    // the references 1-6, X, and the processing mode in the same group
+    refGroup = r.removeFromLeft (refW + modeW);
     {
         auto g = refGroup.reduced (4, 0);
         for (auto& b : refButtons)
@@ -289,12 +441,16 @@ void TopBar::resized()
             b->setBounds (centreY (g.removeFromLeft (22)));
             g.removeFromLeft (2);
         }
+        g.removeFromLeft (6);
+        mode.setBounds (centreY (g.withTrimmedRight (0)));
     }
     r.removeFromLeft (8);
-    sizeSeg.setBounds (centreY (r.removeFromRight (156)));
+    placeFlags();
+    sizeSeg.setBounds (centreY (r.removeFromRight (sizeW)));
     r.removeFromRight (8);
-    // meters: all three, or S-T and TP when space is short
-    meterArea = r.getWidth() >= 236 ? r.removeFromRight (232) : (r.getWidth() >= 160 ? r.removeFromRight (156) : juce::Rectangle<int>());
+    // meters: all three, or M and TP when space is short
+    const int mw = showPlr ? 232 : 156;
+    meterArea = r.getWidth() >= mw ? r.removeFromRight (mw) : juce::Rectangle<int>();
 }
 
 void TopBar::showPresetMenu()
@@ -433,6 +589,8 @@ void TopBar::selectRef (int slot)
     // 1-6 switch between the loaded references (D-041): the analysis, the checks and Auto match use
     // the new one. They never start playback; when a reference is in the player, the player moves to
     // the new song and keeps playing or pausing.
+    if (ctx.refs.isAverage())
+        ctx.refs.setAverage (false); // D-064: a number leaves X (the average)
     if (ctx.monitoring.referenceActive.load())
         ctx.refs.select (slot);
     else

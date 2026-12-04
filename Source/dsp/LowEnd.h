@@ -50,6 +50,10 @@ public:
         float harmTone = 0.0f; // -1 darker .. +1 brighter
         float tightAmount = 0.0f, tightSpeed = 0.5f;
         bool delta = false; // listen to what the module adds or takes away (ears only)
+        /** D-064: Solo of one section (ears only): 0 none, 1 Sub Synth (the sine), 2 Bass Lift (what it
+            adds), 3 Harmonics (the harmonics), 4 Tighten (what it takes away), 5 Phase (the low band
+            after the rotator). Mono Solo is monoSolo. */
+        int soloPart = 0;
         // D-054
         bool liftOn = true, tightOn = true;
         int subDecaySync = 0; // 0 free (Decay ms), 1..5: 1/1, 1/2, 1/4, 1/8, 1/16 of the tempo

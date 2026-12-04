@@ -1,5 +1,6 @@
 #include "ui/EyesView.h"
 #include "ui/Locale.h"
+#include "ui/TooltipText.h"
 
 #include "state/Parameters.h"
 
@@ -45,15 +46,7 @@ void drawStatBox (juce::Graphics& g, juce::Rectangle<float> r, const juce::Strin
 }
 } // namespace
 
-juce::String trDetail (const juce::String& d)
-{
-    if (language() == Language::english)
-        return d;
-    auto s = tr (d);
-    for (const char* key : { "Below ceiling", "Above ceiling", "Louder than", "Quieter than", "(info only)" })
-        s = s.replace (key, tr (key));
-    return s;
-}
+juce::String trDetail (const juce::String& d) { return d; } // D-064: the interface is English
 
 const analysis::TapView& viewTap (const Context& c) { return c.tap == 0 ? c.snap.in : c.snap.out; }
 
@@ -108,18 +101,18 @@ juce::String tonalEqStep (const Context& c, int band, double dev)
     // D-051: the Pultec knob that pushes this band the wrong way (Sub and Bass: Low, Presence and Air: High)
     if (c.param ("eq_on") < 0.5f)
         return {};
-    const auto ru = [] (const char* t) { return juce::String (juce::CharPointer_UTF8 (t)); };
+    const auto ru = [] (const char* t) { return tips::u (t); }; // D-064: follows the tip flag
     const bool low = band <= 1, high = band >= 4;
     const int lb = juce::roundToInt (c.param ("pq_lo_boost")), la = juce::roundToInt (c.param ("pq_lo_atten"));
     const int hb = juce::roundToInt (c.param ("pq_hi_boost")), ha = juce::roundToInt (c.param ("pq_hi_atten"));
     if (low && dev < 0.0 && la > 0)
-        return ru ("\x50\x75\x6c\x74\x65\x63\x3a\x20\x4c\x6f\x77\x20\x41\x74\x74\x65\x6e\x20") + juce::String (la) + ru ("\x20\xd1\x83\xd0\xb1\xd0\xb0\xd0\xb2\xd0\xbb\xd1\x8f\xd0\xb5\xd1\x82\x20\xd0\xbd\xd0\xb8\xd0\xb7\x2e\x20\xd0\xa3\xd0\xbc\xd0\xb5\xd0\xbd\xd1\x8c\xd1\x88\xd0\xb8\xd1\x82\xd0\xb5\x20\x41\x74\x74\x65\x6e\x2e");
+        return ru ("\x50\x75\x6c\x74\x65\x63\x3a\x20\x4c\x6f\x77\x20\x41\x74\x74\x65\x6e\x20") + juce::String (la) + ru (" убавляет низ. Уменьшите Atten.");
     if (low && dev > 0.0 && lb > 0)
-        return ru ("\x50\x75\x6c\x74\x65\x63\x3a\x20\x4c\x6f\x77\x20\x42\x6f\x6f\x73\x74\x20") + juce::String (lb) + ru ("\x20\xd0\xbf\xd0\xbe\xd0\xb4\xd0\xbd\xd0\xb8\xd0\xbc\xd0\xb0\xd0\xb5\xd1\x82\x20\xd0\xbd\xd0\xb8\xd0\xb7\x2e\x20\xd0\xa3\xd0\xbc\xd0\xb5\xd0\xbd\xd1\x8c\xd1\x88\xd0\xb8\xd1\x82\xd0\xb5\x20\x42\x6f\x6f\x73\x74\x2e");
+        return ru ("\x50\x75\x6c\x74\x65\x63\x3a\x20\x4c\x6f\x77\x20\x42\x6f\x6f\x73\x74\x20") + juce::String (lb) + ru (" поднимает низ. Уменьшите Boost.");
     if (high && dev < 0.0 && ha > 0)
-        return ru ("\x50\x75\x6c\x74\x65\x63\x3a\x20\x48\x69\x67\x68\x20\x41\x74\x74\x65\x6e\x20") + juce::String (ha) + ru ("\x20\xd1\x83\xd0\xb1\xd0\xb0\xd0\xb2\xd0\xbb\xd1\x8f\xd0\xb5\xd1\x82\x20\xd0\xb2\xd0\xb5\xd1\x80\xd1\x85\x2e\x20\xd0\xa3\xd0\xbc\xd0\xb5\xd0\xbd\xd1\x8c\xd1\x88\xd0\xb8\xd1\x82\xd0\xb5\x20\x41\x74\x74\x65\x6e\x2e");
+        return ru ("\x50\x75\x6c\x74\x65\x63\x3a\x20\x48\x69\x67\x68\x20\x41\x74\x74\x65\x6e\x20") + juce::String (ha) + ru (" убавляет верх. Уменьшите Atten.");
     if (high && dev > 0.0 && hb > 0)
-        return ru ("\x50\x75\x6c\x74\x65\x63\x3a\x20\x48\x69\x67\x68\x20\x42\x6f\x6f\x73\x74\x20") + juce::String (hb) + ru ("\x20\xd0\xbf\xd0\xbe\xd0\xb4\xd0\xbd\xd0\xb8\xd0\xbc\xd0\xb0\xd0\xb5\xd1\x82\x20\xd0\xb2\xd0\xb5\xd1\x80\xd1\x85\x2e\x20\xd0\xa3\xd0\xbc\xd0\xb5\xd0\xbd\xd1\x8c\xd1\x88\xd0\xb8\xd1\x82\xd0\xb5\x20\x42\x6f\x6f\x73\x74\x2e");
+        return ru ("\x50\x75\x6c\x74\x65\x63\x3a\x20\x48\x69\x67\x68\x20\x42\x6f\x6f\x73\x74\x20") + juce::String (hb) + ru (" поднимает верх. Уменьшите Boost.");
     return {};
 }
 
@@ -136,12 +129,18 @@ TonalPanel::TonalPanel (Context& c, bool comp) : ctx (c), compact (comp)
     setTip (basis, "c:tb.mode");
     basis.setSelected (ctx.engine.tonalLast10s.load() ? 1 : 0, false);
     basis.onChange = [this] (int i) { ctx.engine.tonalLast10s = i == 1; };
+    // D-064: Reset of the analysis, joined to the Integrated / 10 s switch
+    basis.setAction ("Reset", [this]
+    {
+        ctx.engine.requestReset();
+        ctx.proc.getChain().resetOvers();
+    }, "c:an.reset");
 }
 
 void TonalPanel::resized()
 {
     auto head = getLocalBounds().removeFromTop (32).reduced (8, 4);
-    basis.setBounds (head.removeFromRight (compact ? 122 : 156));
+    basis.setBounds (head.removeFromRight (compact ? 168 : 206));
     rowsArea = getLocalBounds().withTrimmedTop (32).reduced (compact ? 10 : 12, compact ? 4 : 6);
 }
 
@@ -152,7 +151,7 @@ void TonalPanel::paint (juce::Graphics& g)
     const bool hasRef = tg.referenceCount > 0;
     // D-056: the target is the selected reference or the average; its name stands in the header
     paintPanelHeader (g, getLocalBounds(), tr ("Tonal balance"), hasRef ? (compact ? juce::String ("vs ") + tg.name.upToFirstOccurrenceOf (":", false, false) : "vs " + tg.name) : juce::String(),
-                      compact ? 136 : 172);
+                      compact ? 182 : 222);
     basis.setOptions ({ tr ("Integrated##tonal"), compact ? tr ("10 s") : tr ("Last 10 s") });
     const auto& tap = viewTap (ctx);
     // without a reference nothing is measured against anything: no numbers, no lights

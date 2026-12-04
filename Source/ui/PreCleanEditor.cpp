@@ -1,5 +1,6 @@
 // D-062 Pre-Clean EQ editor (mockup v28): four cards in signal order (Sub Clean, Mud Control,
-// Fizz Tamer, Options), the Trim with Auto and the polarity in the header, the signal path below.
+// Fizz Tamer, Options), the signal path below. D-064: the Trim with Auto is in the Options card, no
+// polarity buttons.
 #include "ui/Locale.h"
 #include "ui/ModuleEditors.h"
 #include "ui/PreCleanUi.h"
@@ -249,6 +250,7 @@ public:
             const char* other = kind == mud ? "pc_solo_fizz" : "pc_solo_mud";
             solo.attach (ctx.apvts, id);
             setTip (solo, kind == mud ? "c:pc.solomud" : "c:pc.solofizz");
+            solo.onColour = col::ok;
             solo.onClick = [this, other]
             {
                 if (solo.getToggleState())
@@ -263,6 +265,7 @@ public:
 
     std::vector<Knob*> knobs;
     std::vector<juce::Component*> switches;
+    juce::Component *trimDial = nullptr, *autoPill = nullptr; // D-064: Options card
     bool compact = false;
 
     static constexpr int graphH = 72;
@@ -282,7 +285,15 @@ public:
             graphArea = {};
         if (kind == options)
         {
-            r.removeFromTop (compact ? 2 : 6);
+            r.removeFromTop (compact ? 0 : 4);
+            if (trimDial != nullptr && autoPill != nullptr)
+            {
+                // D-064: Trim and its Auto above the Side Low-Cut
+                trimDial->setBounds (r.removeFromTop (28));
+                r.removeFromTop (4);
+                autoPill->setBounds (r.removeFromTop (24).withWidth (76));
+                r.removeFromTop (compact ? 6 : 12);
+            }
             for (auto* s : switches)
             {
                 s->setBounds (r.removeFromTop (compact ? 34 : 48));
@@ -344,7 +355,7 @@ public:
             g.setFont (font (11.5f, true));
             g.drawText (t, pill.withTrimmedLeft (24.0f), juce::Justification::centredLeft);
         }
-        static const char* subs[] = { "high-pass, 12 dB/oct", "bell, cut only, 8-string boom", "bell, cut only, harsh distortion", "" };
+        static const char* subs[] = { "high-pass, 12 dB/oct", "bell, cut only, low-mid boom", "bell, cut only, harsh distortion", "" };
         static const char* subsCompact[] = { "high-pass", "bell, cut only", "bell, cut only", "" };
         g.setColour (col::text3);
         g.setFont (font (11.0f));
@@ -500,14 +511,10 @@ public:
           subCard (c, PcCard::sub), mudCard (c, PcCard::mud), fizzCard (c, PcCard::fizz), optCard (c, PcCard::options),
           sideSwitch (c, "pc_side_lc", "Side Low-Cut", u8 ("85 Hz \xc2\xb7 sides only"), "85 Hz", false)
     {
-        polL.attach (ctx.apvts, "in_pol_l");
-        polR.attach (ctx.apvts, "in_pol_r");
-        setTip (polL, "c:pc.polL");
-        setTip (polR, "c:pc.polR");
-        addRight (polR, 44);
-        addRight (polL, 44);
-        addRight (autoPill, 76);
-        addRight (trim, 132);
+        optCard.addAndMakeVisible (trim);
+        optCard.addAndMakeVisible (autoPill);
+        optCard.trimDial = &trim;
+        optCard.autoPill = &autoPill;
 
         for (auto* card : { &subCard, &mudCard, &fizzCard, &optCard })
             addAndMakeVisible (*card);
@@ -538,7 +545,7 @@ public:
         ModuleEditor::update();
         // D-061: repaint only when something shown changed
         juce::String sig;
-        for (auto* id : { "pc_sub_freq", "pc_mud_freq", "pc_mud_cut", "pc_fizz_freq", "pc_fizz_cut", "pc_side_lc", "pc_solo_mud", "pc_solo_fizz", "pc_trim_auto", "in_trim", "in_on", "in_pol_l", "in_pol_r" })
+        for (auto* id : { "pc_sub_freq", "pc_mud_freq", "pc_mud_cut", "pc_fizz_freq", "pc_fizz_cut", "pc_side_lc", "pc_solo_mud", "pc_solo_fizz", "pc_trim_auto", "in_trim", "in_on" })
             sig << ctx.param (id) << ',';
         const auto& pc = ctx.proc.getChain().getPreClean();
         sig << ctx.preCleanListening() << ',' << juce::roundToInt (pc.autoTrimDb() * 10.0f) << ',' << juce::roundToInt (pc.inputLufs() * 10.0f);
@@ -588,7 +595,6 @@ private:
         const auto s = settings (ctx);
         const bool aut = ctx.param ("pc_trim_auto") >= 0.5f;
         const float trimDb = aut ? ctx.proc.getChain().getPreClean().autoTrimDb() : ctx.param ("in_trim");
-        const bool pl = ctx.param ("in_pol_l") >= 0.5f, pr = ctx.param ("in_pol_r") >= 0.5f;
         struct Step
         {
             juce::String name, value;
@@ -596,7 +602,6 @@ private:
         };
         const auto off = tr ("off");
         const Step steps[] = { { tr ("Trim"), (aut ? tr ("Auto") + " " : juce::String()) + fmtSigned (trimDb, 1) + " dB", col::text },
-                               { u8 ("\xc3\x98"), pl || pr ? juce::String (pl ? "L" : "") + (pl && pr ? " + " : "") + (pr ? "R" : "") : tr ("normal"), col::text },
                                { "Sub", juce::String (juce::roundToInt (s.subFreq)) + " Hz", subColour },
                                { "Mud", s.mudCut < -0.05f ? fmtMinus (s.mudCut, 1) + " dB" : off, mudColour },
                                { "Fizz", s.fizzCut < -0.05f ? fmtMinus (s.fizzCut, 1) + " dB" : off, fizzColour },
@@ -642,7 +647,6 @@ private:
     static constexpr int cardH = 262, cardHCompact = 176;
     TrimDial trim;
     AutoPill autoPill;
-    Btn polL { u8 ("\xc3\x98 L"), true }, polR { u8 ("\xc3\x98 R"), true };
     PcCard subCard, mudCard, fizzCard, optCard;
     PcSwitch sideSwitch;
     struct PathPainter final : public juce::Component

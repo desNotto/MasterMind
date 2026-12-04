@@ -5,6 +5,7 @@
 #include <juce_core/juce_core.h>
 
 #include <array>
+#include <atomic>
 #include <vector>
 
 namespace mm::analysis
@@ -56,6 +57,15 @@ struct CheckInput
 };
 
 std::vector<Check> computeChecks (const CheckInput& in, const Targets& t, const Thresholds& th);
+
+/** D-064: the language of the advice texts. The editor sets the tip translator (Russian or English, as
+    the top bar flag says); without it the texts stay Russian. */
+using TextFn = juce::String (*) (const char* utf8);
+inline std::atomic<TextFn>& checkText()
+{
+    static std::atomic<TextFn> fn { nullptr };
+    return fn;
+}
 
 /** Plain-language tonal deviation label, e.g. "Sub +2.4 dB vs target". */
 juce::String tonalLabel (int band, double deviation);

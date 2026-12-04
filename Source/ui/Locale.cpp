@@ -1,240 +1,25 @@
 #include "ui/Locale.h"
+#include "ui/TooltipText.h"
 
-namespace mm::ui
+#include <string_view>
+#include <unordered_map>
+
+namespace mm::ui::tips
 {
-const std::map<juce::String, juce::String>& russianTable()
+juce::String u (const char* s)
 {
-    static const std::map<juce::String, juce::String> t = []
+    if (language() == Language::english)
     {
-        std::map<juce::String, juce::String> m;
-        const auto add = [&m] (const char* en, const char* ru) { m[juce::String (juce::CharPointer_UTF8 (en))] = juce::String (juce::CharPointer_UTF8 (ru)); };
-        // headings
-        add ("Spectrum", "Спектр");
-        // Master workspace (mockups v5-v9)
-        add ("guide", "руководство");
-        add ("No reference. Load songs on the References tab.", "Нет референса. Загрузите песни на вкладке References.");
-        add ("Reference:", "Референс:");
-        add ("Waiting for audio. Start playback.", "Жду звук. Включите воспроизведение.");
-        add ("files", "файлов");
-        add ("click a number to put a song into a slot", "нажмите номер, чтобы поставить песню в слот");
-        add ("Folder", "Папка");
-        add ("The library is empty. Drop files below or press Add files.", "Библиотека пуста. Перетащите файлы вниз или нажмите Add files.");
-        add ("Songs with In set make the target and the corridor for the spectrum and the tonal balance. Now:", "Песни с In set задают цель и коридор для спектра и тонального баланса. Сейчас:");
-        add ("Reference library", "Библиотека референсов");
-        add ("Slots 1-6", "Слоты 1–6");
-        add ("buttons 1-6 in the top bar", "кнопки 1–6 в верхней панели");
-        add ("Drop WAV, FLAC, MP3, OGG or AIFF files here", "Перетащите сюда файлы WAV, FLAC, MP3, OGG или AIFF");
-        add ("The plugin copies them into the library folder and analyzes the whole file.", "Плагин копирует их в папку библиотеки и анализирует весь файл.");
-        add ("Release to add the files to the library", "Отпустите, чтобы добавить файлы в библиотеку");
-        add ("empty: click a number in the list", "пусто: нажмите номер в списке");
-        add ("Play the song, then press:", "Включите песню и нажмите:");
-        add ("Gain reduction, last 10 s", "Ослабление (GR), последние 10 с");
-        add ("All parameters of the module are here. Hover any control for advice.", "Здесь все параметры модуля. Наведите курсор на элемент, чтобы увидеть совет.");
-        add ("trim, polarity and the subsonic filter", "уровень, полярность и фильтр Subsonic");
-        add ("10 bands, dynamic per band", "10 полос, каждая может быть динамической");
-        add ("5-band dynamics, drag the yellow handles to move the crossovers", "компрессия в 5 полосах, жёлтые ручки двигают частоты раздела");
-        add ("mono maker, phase rotator, translator", "моно низа, поворот фазы, транслятор");
-        add ("sub, bass and harmonics; drag the handles on the graph", "саб, бас и гармоники; ручки на графике можно тянуть");
-        add ("glue compressor for the whole mix", "компрессор «склейки» для всего микса");
-        add ("three bands, oversampled, drag a band up or down to set its drive", "три полосы, тяните полосу вверх или вниз, чтобы изменить Drive");
-        add ("width per band and the correlation guard", "ширина по полосам и защита корреляции");
-        add ("shaves drum peaks before the limiter", "срезает пики барабанов перед лимитером");
-        add ("true-peak-safe look-ahead limiter", "лимитер с упреждением и контролем true peak");
-        add ("final gain and dither", "итоговый уровень и дизеринг");
-        add ("select it on the spectrum or with the numbers", "выберите полосу на спектре или номером");
-        add ("cuts narrow ringing peaks", "убирает узкие звенящие пики");
-        add ("Click a number to select", "Клик по номеру выбирает полосу");
-        add ("edit points on the spectrum", "точки меняются на спектре");
-        add ("Oversampling follows Quality", "Передискретизация по настройке Quality");
-        add ("Double-click: add a band", "Двойной клик — новая полоса");
-        add ("at the edges: low cut / high cut", "у краёв — Low cut / High cut");
-        add ("open Eyes for history", "история — на вкладке Eyes");
-        add ("hover for advice", "наведите курсор для совета");
-        add ("10 s", "10 с");
-        add ("Ref set", "Референсы");
-        add ("Default", "По умолчанию");
-        add ("Signal chain", "Цепочка обработки");
-        add ("10 modules, fixed order: left to right, top to bottom", "10 модулей, порядок фиксирован: слева направо, сверху вниз");
-        add ("Chain latency", "Задержка цепочки");
-        add ("Tonal balance", "Тональный баланс");
-        add ("vs target", "относительно цели");
-        add ("Integrated##tonal", "Весь трек");
-        add ("Last 10 s", "Последние 10 с");
-        add ("Target: ", "Цель: ");
-        add ("Loudness", "Громкость");
-        add ("Integrated##loudness", "Интегральная");
-        add ("Short-term", "Кратковременная");
-        add ("Momentary", "Моментальная");
-        add ("Short-term history", "История кратковременной громкости");
-        add ("Sample peak", "Пик сэмплов");
-        add ("Crest", "Крест-фактор");
-        add ("Overs", "Перегрузки");
-        add ("TP overs", "Перегрузки TP");
-        add ("Checks", "Проверки");
-        add ("independent checks, hover for advice", "независимые проверки, наведите курсор для совета");
-        add ("Low end", "Низкие частоты");
-        add ("Stereo##panel", "Стерео");
-        add ("Correlation", "Корреляция");
-        add ("Band", "Полоса");
-        add ("Width", "Ширина");
-        add ("Mono loss", "Потеря в моно");
-        add ("Peak asymmetry", "Асимметрия пиков");
-        add ("Low band 20-150 Hz, last 2 s", "Низкая полоса 20–150 Hz, последние 2 с");
-        add ("Open Low-End tab", "Открыть Low-End");
-        add ("Low-band listen", "Прослушивание низа");
-        add ("Crest per band (5.8)", "Крест-фактор по полосам");
-        add ("Width and mono compatibility per band", "Ширина и совместимость с моно по полосам");
-        add ("Spectrogram", "Спектрограмма");
-        add ("mid signal, log frequency", "сигнал Mid, логарифмическая шкала");
-        add ("Harshness", "Жёсткость");
-        add ("Dynamics per band", "Динамика по полосам");
-        add ("crest factor, dB", "крест-фактор, dB");
-        add ("Overs and limiter damage", "Перегрузки и работа лимитера");
-        add ("Spectra of all tracks", "Спектры всех треков");
-        add ("Loudness in track order", "Громкость по порядку треков");
-        add ("Play audio to measure", "Включите воспроизведение для измерения");
-        add ("All six bands are within 1 dB of the target", "Все шесть полос в пределах 1 dB от цели");
-        add ("vs reference set", "относительно референсов");
-        add ("vs default target", "относительно цели по умолчанию");
-        // check titles and details
-        add ("Mono loss##check", "Потеря в моно");
-        add ("Low-band corr.", "Корр. низа");
-        add ("Harshness##check", "Жёсткость");
-        add ("Integrated##check", "Интегральная");
-        add ("Within target", "В норме");
-        add ("Above target", "Выше цели");
-        add ("Below target", "Ниже цели");
-        add ("Safe on mono phones", "Безопасно в моно");
-        add ("Phase problems in mono", "Проблемы фазы в моно");
-        add ("Bass is mono-safe", "Низ безопасен в моно");
-        add ("Bass is not mono-safe", "Низ небезопасен в моно");
-        add ("Healthy dynamics", "Нормальная динамика");
-        add ("Dense, check the drums", "Плотно, проверьте барабаны");
-        add ("Over-compressed", "Пережато");
-        add ("3\xe2\x80\x93" "8 kHz in range", "3–8 kHz в норме");
-        add ("3\xe2\x80\x93" "8 kHz fizz above target", "«Песок» 3–8 kHz выше цели");
-        // tab bar and footer
-        add ("Analyse", "Анализ");
-        add ("Target: Streaming ref", "Цель: стриминг");
-        add ("LUFS reference (info only)", "LUFS — ориентир (справка)");
-        add ("mono below", "моно ниже");
-        add ("Balance L/R", "Баланс L/R");
-        add ("Below ceiling", "Ниже Ceiling");
-        add ("Above ceiling", "Выше Ceiling");
-        add ("Louder than", "Громче");
-        add ("Quieter than", "Тише");
-        add ("(info only)", "(справка)");
-        add ("Corr", "Корр.");
-        add ("Mono loss##table", "Потеря");
-        add ("Reset on play", "Сброс при старте");
-        add ("samples", "сэмплов");
-        add ("Latency", "Задержка");
-        add ("Hover over a knob or a button: its hint and advice appear here.", "Наведите курсор на ручку или кнопку: здесь появится подсказка и совет.");
-        add ("Play the loudest part of the song, then press Auto.", "Включите самое громкое место песни и нажмите Auto.");
-        add ("Play the song: the graph shows the low end before and after the module.", "Включите песню: график показывает низ до и после модуля.");
-        add ("Play the song with the kick for a few seconds, then press Auto.", "Включите песню с бочкой на несколько секунд, затем нажмите Auto.");
-        add ("Play the loudest part of the song for 10 seconds, then press Match low end.", "Включите громкую часть песни на 10 секунд, затем нажмите Match low end.");
-        add ("Low end against the target: sub", "Низ относительно цели: саб");
-        add ("bass", "бас");
-        add ("Tonal balance of the references", "Tonal balance референсов");
-        add ("Put songs into the slots: click a number 1-6 next to a song in the list.", "Поставьте песни в слоты: нажмите номер 1–6 рядом с песней в списке.");
-        add ("empty", "пусто");
-        add ("failed", "ошибка");
-        add ("next: ", "следующий шаг: ");
-        add ("the peak limit", "предел пиков");
-        add ("how loud", "громкость");
-        add ("how it recovers", "восстановление");
-        add ("each band on its own", "каждая полоса отдельно");
-        add ("optional, more density", "по желанию, больше плотности");
-        add ("the final level", "итоговый уровень");
-        add ("idle", "не работает");
-        add ("play your track first", "сначала включите свой трек");
-        add ("idle: raise Drive", "не работает: поднимите Drive");
-        add ("no change to the sound until Drive moves", "звук не меняется, пока Drive на нуле");
-        add ("GR now; aim at 2-4 dB on hits", "GR сейчас; цель — 2–4 dB на ударах");
-        add ("Choose a reference: the buttons 1-6 at the top or the References tab.", "Выберите референс: кнопки 1–6 вверху или вкладка References.");
-        add ("All six bands are within the corridor of the reference", "Все шесть полос в коридоре референса");
-        add ("Set: Sub", "Поставлено: Sub");
-        add ("the plugin finds the cleanest way to reach it", "плагин ищет самый чистый способ до неё дойти");
-        add ("12 s of the song are recorded, then a copy of the chain tries the Inflator, Clip, Leveler, Density and Soften with the Drive that reaches the target, and keeps the mix with the least distortion and pumping. True peak stays at the Ceiling.",
-             "Плагин записывает 12 с песни, затем на копии цепочки пробует Inflator, Clip, Leveler, Density и Soften с Drive до цели и оставляет вариант с наименьшими искажениями и «качанием». True peak остаётся на Ceiling.");
-        add ("Trying the loudness stages:", "Пробую ступени громкости:");
-        add ("The target cannot be reached cleanly: this is the loudest result.", "Цель недостижима без перегруза: это самый громкий результат.");
-        add ("Listen", "Запись");
-        add ("Analyse", "Анализ");
-        add ("Formula", "Формулы");
-        add ("Search", "Поиск");
-        add ("Verify", "Проверка");
-        add ("Apply", "Готово");
-        add ("Listening to the song", "Слушаю песню");
-        add ("Recording the song", "Запись песни");
-        add ("Search:", "Поиск:");
-        add ("of", "из");
-        add ("variants", "вариантов");
-        add ("Final check with your limiter", "Проверка с вашим лимитером");
-        add ("Measuring and setting the knobs", "Измеряю и ставлю ручки");
-        add ("distance", "расстояние");
-        add ("about", "осталось около");
-        add ("left", "");
-        add ("Done in", "Готово за");
-        add ("Off target:", "Не в цели:");
-        add ("Stopped. Undo restores the knobs.", "Остановлено. Undo возвращает ручки.");
-        add ("Load a reference first (References tab).", "Сначала загрузите референс (вкладка References).");
-        add ("Auto match undone: every knob is back.", "Auto match отменён: все ручки вернулись.");
-        // D-060 Stereo (mockup v27)
-        add ("width per band, Low untouched, Guard keeps the mono compatibility", "ширина по полосам · Low не трогается · Guard держит моно-совместимость");
-        add ("width, %", "ширина, %");
-        add ("untouched", "не трогается");
-        add ("module", "модуль");
-        add ("your mix", "ваш микс");
-        add ("reference", "референс");
-        add ("corr.", "корр.");
-        add ("Correlation, whole band", "Корреляция, вся полоса");
-        add ("Guard threshold", "порог Guard");
-        add ("center", "центр");
-        add ("L/R balance", "Баланс L/R");
-        add ("off##pill", "выкл");
-        add ("active##pill", "работает");
-        add ("waiting##pill", "ждёт");
-        add ("off##status", "выключен");
-        add ("active##status", "работает");
-        add ("waiting##status", "не вмешивается");
-        add ("turn it on to keep the width mono-safe", "включите, чтобы ширина не ломала моно");
-        add ("correlation above the threshold", "корреляция выше порога");
-        add ("Width", "Ширина");
-        add ("Balance", "Баланс");
-        add ("correlation threshold", "порог корреляции");
-        add ("transparent", "прозрачен");
-        // D-062 Pre-Clean EQ (mockup v28)
-        add ("cleans the mix before compression, cuts only, zero latency", "чистит микс перед компрессией · только вырезает · без задержки");
-        add ("high-pass, 12 dB/oct", "срез низа, 12 dB/окт");
-        add ("high-pass", "срез низа");
-        add ("bell, cut only, 8-string boom", "колокол · только вырез · гул 8 струн");
-        add ("bell, cut only, harsh distortion", "колокол · только вырез · резкость перегруза");
-        add ("bell, cut only", "колокол · только вырез");
-        add ("auto", "авто");
-        add ("auto: narrower as the cut deepens", "авто: чем глубже вырез, тем уже");
-        add ("rumble below the kick goes; the kick stays", "гул ниже бочки уходит, бочка остаётся");
-        add ("Trim", "Trim");
-        add ("manual", "вручную");
-        add ("input", "вход");
-        add ("output", "выход");
-        add ("measuring the input", "измеряю вход");
-        add ("by hand, -24 to +24 dB", "вручную, от −24 до +24 dB");
-        add ("signal path", "путь сигнала");
-        add ("normal", "норма");
-        add ("off", "выкл");
-        add ("85 Hz · sides only", "85 Hz · только бока");
-        add ("Pre-Clean curve", "кривая Pre-Clean");
-        add ("loudest resonance", "самый громкий резонанс");
-        add ("drag a dot: each band stays in its zone and only cuts", "тащите точку: полоса остаётся в своей зоне и только вырезает");
-        // D-063 manual solo and module overlays on the spectrum
-        add ("solo", "соло");
-        add ("drag a yellow line to move a crossover", "тащите жёлтую линию, чтобы сдвинуть раздел полос");
-        add ("drag a dot up or down to set the drive of the band", "тащите точку вверх или вниз, чтобы задать drive полосы");
-        add ("drag a line or the Lift dot", "тащите линию или точку Lift");
-        return m;
-    }();
-    return t;
+        static const std::unordered_map<std::string_view, const char*> map = []
+        {
+            std::unordered_map<std::string_view, const char*> m;
+            for (const auto& [ru, en] : englishTexts())
+                m.emplace (ru, en);
+            return m;
+        }();
+        if (const auto it = map.find (s); it != map.end())
+            return juce::String (juce::CharPointer_UTF8 (it->second));
+    }
+    return juce::String (juce::CharPointer_UTF8 (s));
 }
-} // namespace mm::ui
+} // namespace mm::ui::tips

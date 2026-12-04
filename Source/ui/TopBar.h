@@ -25,9 +25,12 @@ public:
     std::function<void (int)> onScale;
     /** The sector to light: 0..2, or -1 for a custom window size. */
     void setScaleSector (int i) { sizeSeg.setSelected (i, false); }
+    /** D-064: the language flags were clicked (the editor repaints everything). */
+    std::function<void()> onLanguage;
 
 private:
     class RefButton;
+    class FlagButton;
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
     void showPresetMenu();
     void saveAs();
@@ -40,7 +43,10 @@ private:
     Btn bypass { "Bypass", true }, match { "Match Volume", true };
     std::vector<std::unique_ptr<RefButton>> refButtons;
     Segmented sizeSeg { juce::StringArray { "100%", "125%", "150%" } };
-    juce::Rectangle<int> logoArea, presetGroup, abGroup, refGroup, meterArea;
+    Segmented mode { juce::StringArray { "Normal", "Low buffer" } }; // D-064: moved here from the footer
+    std::vector<std::unique_ptr<FlagButton>> flags;
+    bool showSave = true, showPlr = true;
+    juce::Rectangle<int> logoArea, presetGroup, abGroup, refGroup, meterArea, flagGroup;
     std::unique_ptr<juce::FileChooser> chooser;
 };
 } // namespace mm::ui

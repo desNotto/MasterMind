@@ -1,5 +1,7 @@
 #include "ui/PluginEditor.h"
 #include "ui/Locale.h"
+#include "ui/TooltipText.h"
+#include "analysis/Checks.h"
 
 #include "mm_build_info.h"
 
@@ -63,26 +65,11 @@ class MasterMindEditor::TabBar final : public juce::Component, private juce::Tim
 public:
     TabBar (Context& c, MasterMindEditor& e) : ctx (c), editor (e)
     {
+        // D-064: Reset moved to the Tonal balance switch; the analysis always resets on play
         addAndMakeVisible (analyse);
-        addAndMakeVisible (reset);
-        addAndMakeVisible (resetOnPlay);
         setTip (analyse, "c:an.seg");
-        setTip (reset, "c:an.reset");
-        setTip (resetOnPlay, "c:an.rop");
         analyse.setSelected (ctx.tap, false);
         analyse.onChange = [this] (int i) { ctx.tap = i; };
-        reset.onClick = [this]
-        {
-            ctx.engine.requestReset();
-            ctx.proc.getChain().resetOvers();
-        };
-        resetOnPlay.setButtonText ("Reset on play");
-        resetOnPlay.setToggleState (ctx.proc.resetOnPlay.load(), juce::dontSendNotification);
-        resetOnPlay.onClick = [this]
-        {
-            ctx.proc.resetOnPlay = resetOnPlay.getToggleState();
-            ctx.settings.set ("resetOnPlay", resetOnPlay.getToggleState());
-        };
         startTimerHz (10);
     }
 
@@ -118,17 +105,12 @@ public:
         }
         g.setColour (col::text2);
         g.setFont (font (13.0f));
-        resetOnPlay.setButtonText (tr ("Reset on play"));
         g.drawText (tr ("Analyse"), analyse.getBounds().translated (-62, 0).withWidth (58), juce::Justification::centredRight);
     }
 
     void resized() override
     {
         auto r = getLocalBounds().reduced (8, 3);
-        resetOnPlay.setBounds (r.removeFromRight (118));
-        r.removeFromRight (6);
-        reset.setBounds (r.removeFromRight (56));
-        r.removeFromRight (6);
         analyse.setBounds (r.removeFromRight (130));
     }
 
@@ -177,8 +159,6 @@ public:
     juce::StringArray tabs;
     std::vector<std::pair<juce::String, juce::Rectangle<int>>> tabAreas;
     Segmented analyse { { "In", "Out", "Both" } };
-    Btn reset { "Reset" };
-    juce::ToggleButton resetOnPlay;
 };
 
 // ---- Footer ---------------------------------------------------------------------------------------------
@@ -190,10 +170,6 @@ public:
         addAndMakeVisible (options);
         setTip (options, "c:opt");
         options.onClick = [this] { showOptions(); };
-        // D-063: the processing mode for small host buffers, next to the CPU figure
-        mode.attach (ctx.apvts, "proc_mode");
-        setTip (mode, "c:opt.mode");
-        addAndMakeVisible (mode);
     }
 
     void showOptions()
@@ -215,17 +191,12 @@ public:
         dither.addItem (55, "16 bit", true, bitsNow == 0);
         dither.addItem (56, "24 bit", true, bitsNow == 1);
         m.addSubMenu ("Dither (only for a 16-bit export)", dither);
-        m.addItem (10, "Reset analysis on transport start", true, ctx.proc.resetOnPlay.load());
         // moved here from the right click of the buttons 1-6 (D-041)
         juce::PopupMenu refMatch;
         refMatch.addItem (41, "Auto: whole track, fixed per song (integrated)", true, ctx.monitoring.refMatchMode == 1);
         refMatch.addItem (40, "Auto: follows the sections (short-term, the level moves)", true, ctx.monitoring.refMatchMode == 0);
         refMatch.addItem (42, "Manual (0 dB)", true, ctx.monitoring.refMatchMode == 2);
         m.addSubMenu ("Reference loudness matching", refMatch);
-        juce::PopupMenu lang;
-        lang.addItem (30, "English", true, language() == Language::english);
-        lang.addItem (31, juce::String (juce::CharPointer_UTF8 ("\xd0\xa0\xd1\x83\xd1\x81\xd1\x81\xd0\xba\xd0\xb8\xd0\xb9")), true, language() == Language::russian);
-        m.addSubMenu ("Language", lang);
         m.addSeparator();
         m.addItem (20, "Open settings folder (settings.json, presets, emulations)");
         m.addItem (21, "Open reference cache folder");
@@ -242,20 +213,8 @@ public:
                 ctx.monitoring.refMatchMode = r - 40;
                 ctx.proc.syncExtraState();
             }
-            else if (r == 10)
-            {
-                ctx.proc.resetOnPlay = ! ctx.proc.resetOnPlay.load();
-                ctx.settings.set ("resetOnPlay", ctx.proc.resetOnPlay.load());
-            }
             else if (r == 20)
                 mm::GlobalSettings::userDataDirectory().startAsProcess();
-            else if (r == 30 || r == 31)
-            {
-                setLanguage (r == 31 ? Language::russian : Language::english);
-                ctx.settings.set ("language", r == 31 ? "ru" : "en");
-                if (auto* top = getTopLevelComponent())
-                    top->repaint();
-            }
             else if (r == 21)
                 mm::GlobalSettings::userDataDirectory().getChildFile ("refcache").startAsProcess();
         });
@@ -284,8 +243,6 @@ public:
         const int rw = juce::roundToInt (std::max (juce::GlyphArrangement::getStringWidth (f, r1), juce::GlyphArrangement::getStringWidth (f, r2))) + 4;
         auto right = r.removeFromRight (rw);
         r.removeFromRight (16);
-        if (mode.isVisible())
-            r.setRight (mode.getX() - 12); // the mode switch sits left of the CPU block
         const int lineH = small ? 13 : 15;
         auto lines = right.withSizeKeepingCentre (right.getWidth(), 2 * lineH + 2);
         g.setColour (col::text3);
@@ -307,19 +264,10 @@ public:
     void resized() override
     {
         options.setBounds (getWidth() - 26 - 18, 2, 24, getHeight() - 4);
-        // D-063: room for the widest CPU and latency lines, then the mode switch
-        const bool small = getHeight() < 34;
-        const auto f = font (small ? 10.5f : 12.0f);
-        const int rw = juce::roundToInt (juce::GlyphArrangement::getStringWidth (f, tr ("Latency") + " 99999 " + tr ("samples") + " (999 ms)")) + 4;
-        const int mw = mode.preferredWidth (small ? 10.5f : 11.5f);
-        const int right = getWidth() - (small ? 8 : 12) - 26 - 18 - rw - 16;
-        mode.setVisible (right - mw > getWidth() / 2);
-        mode.setBounds (juce::Rectangle<int> (right - mw, 0, mw, getHeight()).withSizeKeepingCentre (mw, small ? 20 : 22));
     }
 
     Context& ctx;
     Btn options { juce::String (juce::CharPointer_UTF8 ("\xe2\x9a\x99")) };
-    Segmented mode { { "Normal", "Low buffer" } };
 };
 
 // ---- Editor ---------------------------------------------------------------------------------------------
@@ -337,8 +285,10 @@ MasterMindEditor::MasterMindEditor (MasterMindProcessor& p) : AudioProcessorEdit
         ctx.engine.tilt = (float) (double) a.getProperty ("tilt", 4.5);
         ctx.engine.channel = juce::jlimit (0, 4, (int) a.getProperty ("channel", 4));
     }
-    processorRef.resetOnPlay = (bool) ctx.settings.get ("resetOnPlay", true);
-    setLanguage (ctx.settings.get ("language", "en").toString() == "ru" ? Language::russian : Language::english);
+    processorRef.resetOnPlay = true; // D-064: always, no switch
+    // D-064: the flags choose the tip language; Russian tips by default (as before the flags)
+    setLanguage (ctx.settings.get ("tipLanguage", "ru").toString() == "en" ? Language::english : Language::russian);
+    mm::analysis::checkText() = &mm::ui::tips::u; // the Checks advice follows the flag too
     auto targets = ctx.engine.getTargets();
     targets.integratedLufs = (double) ctx.settings.get ("loudnessTarget", -14.0);
     ctx.engine.setTargets (targets);
@@ -375,6 +325,14 @@ MasterMindEditor::MasterMindEditor (MasterMindProcessor& p) : AudioProcessorEdit
         setSize (next.width, next.height);
     };
     processorRef.onStateRestored = [this] { topBar->update(); repaint(); };
+    topBar->onLanguage = [this]
+    {
+        // D-064: the flags switch the tips (RU: Russian tips, US: English); the interface stays English
+        resized();
+        repaint();
+        if (auto* top = getTopLevelComponent())
+            top->repaint();
+    };
 
     setResizable (true, true);
     setResizeLimits (mm::window::minimumSize.width, mm::window::minimumSize.height, mm::window::maximumSize.width, mm::window::maximumSize.height);

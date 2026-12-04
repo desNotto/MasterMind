@@ -159,7 +159,7 @@ void MasterView::resized()
     int need = 0;
     for (auto& e : editors)
         need = std::max (need, e->naturalHeight (r.getWidth()));
-    const int specH = juce::jlimit (150, 280, r.getHeight() - gap - barH - caretH - need);
+    const int specH = juce::jlimit (150, 360, r.getHeight() - gap - barH - caretH - need); // D-064: up to 360
     spectrum.setBounds (r.removeFromTop (specH));
     r.removeFromTop (gap);
     bar.setBounds (r.removeFromTop (barH));

@@ -852,7 +852,7 @@ int main (int argc, char** argv)
         juce::String id (d.id);
         if (id.getLastCharacter() >= '1' && id.getLastCharacter() <= '6' && id.dropLastCharacters (1).endsWithChar ('.'))
             id = id.dropLastCharacters (2);
-        bool found = id == "pc.pol";
+        bool found = false;
         for (const auto& k : mm::ui::tips::knobs())
             found = found || id == k.id;
         for (const auto& c : mm::ui::tips::controls())
@@ -871,11 +871,15 @@ int main (int argc, char** argv)
         dumpFile.deleteFile();
         juce::FileOutputStream os (dumpFile);
         juce::Component fake;
+        for (auto lang : { mm::ui::Language::russian, mm::ui::Language::english }) // D-064: both flags
+        {
+        mm::ui::setLanguage (lang);
+        os << (lang == mm::ui::Language::russian ? "######## RU\n" : "######## EN\n");
         for (auto [tip, prop, val] : { std::tuple { "k:mb.thresh", "band", 1 }, { "k:sat.drive", "satBand", 1 }, { "k:sat.drive", "satBand", 5 },
                                         { "k:pq.loboost", "", 0 }, { "k:pq.lowcut", "", 0 }, { "k:le.sub.amount", "", 0 }, { "k:le.lift", "", 0 },
                                         { "k:le.trans", "", 0 }, { "k:st.mid", "", 0 }, { "k:li.again", "", 0 }, { "k:bc.thr", "", 0 }, { "c:le.solo", "", 0 },
                                         { "c:pc.auto", "", 0 }, { "c:mb.bypass", "band", 3 }, { "k:if.effect", "", 0 }, { "c:sat.mute", "satBand", 2 },
-                                        { "c:sat.type", "satBand", 0 }, { "c:pc.polL", "", 0 }, { "m:in", "", 0 }, { "k:pc.mudf", "", 0 }, { "k:pc.fizzc", "", 0 }, { "c:pc.solomud", "", 0 }, { "c:opt.mode", "", 0 }, { "m:li", "", 0 }, { "k:st.lr", "", 0 }, { "c:st.solo", "", 0 },
+                                        { "c:sat.type", "satBand", 0 }, { "c:ref.avg", "", 0 }, { "c:le.solosub", "", 0 }, { "c:mb.xo", "", 0 }, { "m:in", "", 0 }, { "k:pc.mudf", "", 0 }, { "k:pc.fizzc", "", 0 }, { "c:pc.solomud", "", 0 }, { "c:opt.mode", "", 0 }, { "m:li", "", 0 }, { "k:st.lr", "", 0 }, { "c:st.solo", "", 0 },
                                         { "c:st.corrband", "", 0 }, { "c:st.lrmeter", "", 0 }, { "k:st.bal", "", 0 } })
         {
             fake.getProperties().clear();
@@ -888,6 +892,67 @@ int main (int argc, char** argv)
             os << "  [Description] " << t.description << "\n  [Advice] " << t.start << "\n";
             for (const auto& [l, x] : t.rows)
                 os << "    " << l << ": " << x << "\n";
+        }
+        }
+        mm::ui::setLanguage (mm::ui::Language::english);
+    }
+
+    // D-064: with the US flag no tip of the code shows Russian text; with the RU flag the tips are Russian
+    {
+        const auto cyrillic = [] (const juce::String& s)
+        {
+            for (auto p = s.getCharPointer(); ! p.isEmpty(); ++p)
+                if (*p >= 0x400 && *p <= 0x4ff)
+                    return true;
+            return false;
+        };
+        juce::Component fake;
+        juce::StringArray keys;
+        for (const auto& k : mm::ui::tips::knobs())
+            keys.add (juce::String ("k:") + k.id);
+        for (const auto& c : mm::ui::tips::controls())
+            keys.add (juce::String ("c:") + c.id);
+        for (const auto& m : mm::ui::tips::modules())
+            keys.add (juce::String ("m:") + m.key);
+        const juce::String used[] = { "k:pc.trim", "k:sat.drive", "k:if.effect", "c:sat.type", "c:sat.mute", "c:mb.bypass", "c:mb.xo",
+                                      "c:le.harmchar", "c:le.auto", "c:le.solosub", "c:le.sololift", "c:le.soloharm", "c:le.solotight",
+                                      "c:le.solorot", "c:ref.avg", "c:lang.ru", "c:lang.en", "c:an.reset", "c:opt.mode", "m:in", "m:sat" };
+        int checked = 0;
+        for (const auto& key : keys)
+        {
+            mm::ui::setLanguage (mm::ui::Language::english);
+            const auto t = mm::ui::makeTip (key, &fake, proc.getValueTreeState());
+            juce::String all = t.title + t.sub + t.description + t.start;
+            for (const auto& [l, x] : t.rows)
+                all << l << x;
+            const bool isUsed = std::find (std::begin (used), std::end (used), key) != std::end (used);
+            if (isUsed && t.description.isEmpty())
+            {
+                std::printf ("FAIL tip without text: %s\n", key.toRawUTF8());
+                ++failures;
+            }
+            if (isUsed && cyrillic (all))
+            {
+                std::printf ("FAIL Russian text with the US flag: %s\n", key.toRawUTF8());
+                ++failures;
+            }
+            if (isUsed)
+            {
+                mm::ui::setLanguage (mm::ui::Language::russian);
+                const auto r = mm::ui::makeTip (key, &fake, proc.getValueTreeState());
+                if (! cyrillic (r.description))
+                {
+                    std::printf ("FAIL no Russian text with the RU flag: %s\n", key.toRawUTF8());
+                    ++failures;
+                }
+                ++checked;
+            }
+        }
+        mm::ui::setLanguage (mm::ui::Language::english);
+        if (checked != (int) std::size (used))
+        {
+            std::printf ("FAIL tip keys not in the tables: %d of %d\n", (int) std::size (used) - checked, (int) std::size (used));
+            ++failures;
         }
     }
 

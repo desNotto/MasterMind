@@ -30,7 +30,7 @@ struct ParamPtrsImpl
     std::array<A, Multiband::numXo> mbXo {};
     struct MbBand { A thr, ratio, att, rel, relAuto, knee, makeup, mix, link, mode, solo, bypass, trim, autoGain; };
     std::array<MbBand, Multiband::numBands> mbb {};
-    A monoOn, monoFreq, monoSlope, monoAmount, monoSolo, rotOn, rotFreq, rotAngle, trOn, trAmount, trMix;
+    A monoOn, monoFreq, monoSlope, monoAmount, monoSolo, subSolo, liftSolo, harmSolo, tightSolo, rotSolo, rotOn, rotFreq, rotAngle, trOn, trAmount, trMix;
     A subOn, subMode, subAmount, subTune, subDecay, subOctave, liftDb, liftFreq, harmChar, harmTone, tightAmount, tightSpeed, leDelta;
     A liftOn, tightOn, subDecaySync;
     A busModel, busThr, busRatio, busAtt, busRel, busRelAuto, busKnee, busSc, busMix, busDetect, busLink, busMakeup, busMakeupDb;
@@ -97,6 +97,11 @@ ParamPtrsImpl resolve (const params::Raw& r)
     p.monoSlope = r.get ("lem_mono_slope");
     p.monoAmount = r.get ("lem_mono_amount");
     p.monoSolo = r.get ("lem_mono_solo");
+    p.subSolo = r.get ("lem_sub_solo");
+    p.liftSolo = r.get ("lem_lift_solo");
+    p.harmSolo = r.get ("lem_harm_solo");
+    p.tightSolo = r.get ("lem_tight_solo");
+    p.rotSolo = r.get ("lem_rot_solo");
     p.rotOn = r.get ("lem_rot_on");
     p.rotFreq = r.get ("lem_rot_freq");
     p.rotAngle = r.get ("lem_rot_angle");
@@ -284,8 +289,8 @@ void MasterChain::readSettings() noexcept
     auto& in = preModule.settings;
     in.trimDb = v (q.inTrim);
     in.autoTrim = bv (q.pcAuto);
-    in.polarityL = bv (q.polL);
-    in.polarityR = bv (q.polR);
+    in.polarityL = false; // D-064: the polarity buttons are removed (in_pol_l / in_pol_r unused)
+    in.polarityR = false;
     in.subFreq = v (q.pcSub);
     in.mudFreq = v (q.pcMudF);
     in.mudCut = -v (q.pcMudC);
@@ -305,6 +310,10 @@ void MasterChain::readSettings() noexcept
     le.monoSlope = iv (q.monoSlope);
     le.monoAmount = v (q.monoAmount) * 0.01f;
     le.monoSolo = bv (q.monoSolo);
+    // D-064: one section solo at a time (the editor keeps it so; the first one wins)
+    le.soloPart = bv (q.subSolo) ? 1 : bv (q.liftSolo) ? 2 : bv (q.harmSolo) ? 3 : bv (q.tightSolo) ? 4 : bv (q.rotSolo) ? 5 : 0;
+    if (le.soloPart > 0)
+        le.monoSolo = false;
     le.rotOn = bv (q.rotOn);
     le.rotFreq = v (q.rotFreq);
     le.rotAngle = v (q.rotAngle);

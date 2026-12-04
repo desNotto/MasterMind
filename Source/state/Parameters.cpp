@@ -58,8 +58,8 @@ std::vector<Spec> build()
     // polarity stay, the Subsonic IDs (hpf_*) are unused. Off by default like the other modules.
     v.push_back (b ("in_on", "Pre-Clean On", false));
     v.push_back (f ("in_trim", "Pre-Clean Trim", -24.0f, 24.0f, 0.0f, Unit::dB));
-    v.push_back (b ("in_pol_l", "Pre-Clean Polarity L", false));
-    v.push_back (b ("in_pol_r", "Pre-Clean Polarity R", false));
+    v.push_back (b ("in_pol_l", "Pre-Clean Polarity L (unused)", false)); // D-064: no polarity buttons, the DSP ignores them
+    v.push_back (b ("in_pol_r", "Pre-Clean Polarity R (unused)", false));
     v.push_back (b ("hpf_on", "Subsonic On (unused)", false));
     v.push_back (f ("hpf_freq", "Subsonic Freq (unused)", 15.0f, 60.0f, 25.0f, Unit::hz, 30.0f));
     v.push_back (c ("hpf_slope", "Subsonic Slope (unused)", choice::slopeHpf, 1));
@@ -343,6 +343,13 @@ std::vector<Spec> build()
     v.push_back (b ("pc_solo_fizz", "Pre-Clean Fizz Solo", false));
     v.back().automatable = false;
     v.push_back (c ("proc_mode", "Processing Mode", choice::procMode, 0, false));
+    // D-064: Solo of each Low-End section (ears only), appended
+    for (auto [id, name] : { std::pair { "lem_sub_solo", "Sub Synth Solo" }, { "lem_lift_solo", "Bass Lift Solo" }, { "lem_harm_solo", "Harmonics Solo" },
+                             { "lem_tight_solo", "Tighten Solo" }, { "lem_rot_solo", "Phase Solo" } })
+    {
+        v.push_back (b (id, name, false));
+        v.back().automatable = false;
+    }
     return v;
 }
 } // namespace

@@ -2,14 +2,20 @@
 
 Usage: python tools/gen_tooltips.py [path to mockup.html]
 The tables KMOD, KTIPS, UITIPS and TBA of the mockup hold the approved Russian texts (ASD-STE100).
+D-064: docs/tooltips_en.txt holds the English texts (the US flag). The generator maps every Russian
+string to its English text; tips::u() returns the English one when the US flag is on. A tip that the
+code uses must have English, else the generator stops. Write `--template` to print the entries that
+miss English, with their Russian fields.
 """
+import codecs
 import pathlib
 import re
 import sys
 
 root = pathlib.Path(__file__).resolve().parent.parent
 default = root / 'docs/mockups/m1-main-window-v23-2026-11-29/mockup.html'
-mockup = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else default
+args = [a for a in sys.argv[1:] if not a.startswith('--')]
+mockup = pathlib.Path(args[0]) if args else default
 src = mockup.read_text(encoding='utf-8')
 
 
@@ -100,6 +106,107 @@ for k, v in dirs:
     assert len(v) % 2 == 1, (k, len(v))
     rows = ', '.join('{ %s, %s }' % (cstr(v[i]), cstr(v[i + 1])) for i in range(1, len(v), 2))
     lines.append('        { "%s", %s, { %s } },' % (k, cstr(v[0]), rows))
+lines += ['    };', '    return v;', '}', '']
+
+# ---- D-064: English texts ---------------------------------------------------------------------------
+CYR = re.compile('[Ѐ-ӿ]')
+KINDS = {'Совет': 'Tip', 'Внимание': 'Warning'}
+
+
+def cyr_fields(vals):
+    return [v for v in vals if CYR.search(v) and v not in KINDS]
+
+
+entries = []  # (tag, key, russian fields that need English)
+for tag, table in (('KMOD', kmod), ('KTIPS', ktips), ('UITIPS', uitips), ('DIRS', dirs)):
+    for k, v in table:
+        entries.append((tag, k, cyr_fields(v)))
+for i, (uh, us, dh, ds) in enumerate(bands):
+    entries.append(('TBA', '%d up' % i, [uh] + us))
+    entries.append(('TBA', '%d dn' % i, [dh] + ds))
+for k, t in mbrec:
+    entries.append(('MBREC', k, list(t)))
+
+# Russian literals in the code (tips::u, Checks, the Pultec steps): every literal group with Cyrillic
+code = ''
+for f in sorted((root / 'Source').rglob('*.[ch]*')):
+    if f.name.startswith('TooltipText') or f.name.startswith('Locale'):
+        continue
+    t = f.read_text(encoding='utf-8')
+    t = re.sub(r'/\*.*?\*/', '', t, flags=re.S)
+    t = '\n'.join(re.sub(r'^((?:[^"/]|"(?:[^"\\]|\\.)*"|/(?!/))*)//.*$', r'\1', l) for l in t.split('\n'))
+    code += t + '\n'
+inline = []
+for m in re.finditer(r'((?:"(?:[^"\\\n]|\\.)*"\s*)+)', code):
+    parts = re.findall(r'"((?:[^"\\\n]|\\.)*)"', m.group(1))
+    raw = ''.join(parts)
+
+    text = codecs.escape_decode(raw.encode('utf-8'))[0].decode('utf-8', errors='replace')
+    if CYR.search(text) and text not in KINDS and text not in inline:
+        inline.append(text)
+
+# which table entries the code uses (literal keys, plus the keys built at run time)
+lits = set(re.findall(r'"([^"\n]*)"', code))
+dynamic = ('mb.', 'tab.', 'sat.drive.', 'thr.ring')
+
+
+def used(tag, key):
+    if tag in ('KMOD', 'TBA', 'MBREC'):
+        return True
+    if key in lits or 'c:' + key in lits or 'k:' + key in lits:
+        return True
+    return any(key.startswith(d) for d in dynamic)
+
+
+en_path = root / 'docs/tooltips_en.txt'
+en = {}
+en_inline = {}
+for line in en_path.read_text(encoding='utf-8').splitlines() if en_path.exists() else []:
+    if not line.strip() or line.startswith('#'):
+        continue
+    if line.startswith('INLINE | '):
+        # INLINE texts keep their spaces: they are joined with numbers in the code
+        fields = line[len('INLINE | '):].split(' | ')
+        assert len(fields) == 2, line
+        en_inline[fields[0]] = fields[1]
+    else:
+        head, *fields = [x.strip() for x in line.split(' | ')]
+        assert head not in en, ('twice', head)
+        en[head] = fields
+
+pairs = dict((k, v) for k, v in KINDS.items())
+missing, unused_missing = [], 0
+for tag, key, ru in entries:
+    name = '%s %s' % (tag, key)
+    if not ru:
+        continue
+    if name not in en:
+        if used(tag, key):
+            missing.append((name, ru))
+        else:
+            unused_missing += 1
+        continue
+    assert len(en[name]) == len(ru), (name, len(en[name]), len(ru))
+    for r, e in zip(ru, en[name]):
+        assert not CYR.search(e), (name, e)
+        pairs.setdefault(r, e)
+for r in inline:
+    if r in en_inline:
+        pairs.setdefault(r, en_inline[r])
+    else:
+        missing.append(('INLINE', [r]))
+if '--template' in sys.argv:
+    out = open(sys.stdout.fileno(), 'w', encoding='utf-8', closefd=False)
+    for name, ru in missing:
+        out.write('%s | %s\n' % (name, ' | '.join(ru)))
+    sys.exit(0)
+if missing:
+    sys.exit('English texts missing for %d entries (run with --template): %s' % (len(missing), ', '.join(n for n, _ in missing[:20])))
+
+lines += ['const std::vector<std::pair<const char*, const char*>>& englishTexts()', '{',
+          '    static const std::vector<std::pair<const char*, const char*>> v {']
+for r, e in pairs.items():
+    lines.append('        { %s, %s },' % (cstr(r), cstr(e)))
 lines += ['    };', '    return v;', '}', '} // namespace mm::ui::tips', '']
 (root / 'Source/ui/TooltipText.cpp').write_text('\n'.join(lines), encoding='utf-8')
-print(len(kmod), len(ktips), len(uitips), len(bands), len(mbrec), len(dirs))
+print(len(kmod), len(ktips), len(uitips), len(bands), len(mbrec), len(dirs), 'english', len(pairs), 'not used, no English:', unused_missing)

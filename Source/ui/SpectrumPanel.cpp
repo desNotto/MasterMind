@@ -806,12 +806,21 @@ public:
             // name and reduction
             g.setColour (byp ? col::text3 : c);
             g.setFont (semibold (11.5f));
-            const auto name = juce::String (params::mbBandNames[b]) + (byp ? "  bypass" : juce::String());
+            const auto name = juce::String (params::mbBandNames[b]) + (byp ? "  M" : juce::String());
             g.drawText (name, juce::Rectangle<float> (xa, p.getBottom() - 34.0f, xb - xa, 14.0f), juce::Justification::centred, false);
             g.setColour (col::text2);
             g.setFont (font (11.5f));
             g.drawText (gr > 0.05f ? "GR " + fmtMinus (-gr, 1) + " dB" : juce::String ("GR 0.0 dB"), juce::Rectangle<float> (xa, p.getBottom() - 19.0f, xb - xa, 14.0f),
                         juce::Justification::centred, false);
+        }
+        // D-064: the default crossovers (120 Hz, 650 Hz, 5.5 kHz) as grey guides
+        for (int i = 0; i < 3; ++i)
+        {
+            auto* prm = ctx.apvts.getParameter (params::mbXo (i + 1));
+            const float x = xOf (prm->convertFrom0to1 (prm->getDefaultValue()));
+            const float d[] = { 2.0f, 4.0f };
+            g.setColour (col::text2.withAlpha (0.35f));
+            g.drawDashedLine ({ x, p.getY(), x, p.getBottom() }, d, 2, 1.0f);
         }
         // the crossovers: yellow lines with a handle near the top
         hits.clear();

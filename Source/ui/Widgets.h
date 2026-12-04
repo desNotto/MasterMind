@@ -121,6 +121,8 @@ public:
     explicit Btn (const juce::String& text, bool toggle = false);
     void attach (juce::AudioProcessorValueTreeState& state, const juce::String& paramId);
     bool accent = false; // filled blue when on
+    /** D-064: the colour of the button when on (Solo green, Mute red, Auto gain orange); transparent: blue. */
+    juce::Colour onColour { juce::Colours::transparentBlack };
 
 private:
     std::unique_ptr<juce::ButtonParameterAttachment> attachment;
@@ -156,13 +158,60 @@ public:
     std::function<void (int)> onChange;
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
+    void mouseMove (const juce::MouseEvent&) override;
     int preferredWidth (float px) const;
+    /** D-064: an action cell joined at the right end (for example Reset): not a choice, a click calls
+        onAction; the tip changes to actionTip over it. */
+    void setAction (const juce::String& text, std::function<void()> fn, const juce::String& tip)
+    {
+        actionText = text;
+        onAction = std::move (fn);
+        actionTip = tip;
+        repaint();
+    }
 
 private:
+    juce::StringArray cells() const
+    {
+        auto c = options;
+        if (actionText.isNotEmpty())
+            c.add (actionText);
+        return c;
+    }
+    int cellAt (float x) const;
+    juce::String actionText, actionTip, mainTip;
+    std::function<void()> onAction;
+    bool actionDown = false;
     juce::StringArray options;
     int selected = 0;
     std::unique_ptr<juce::ParameterAttachment> attachment;
 };
+
+/** D-064: a row of model cells with an icon and a name (Saturation types, Harmonics characters),
+    attached to a choice parameter. Names are drawn where they fit; else only the icons. */
+class ModelPicker final : public juce::Component
+{
+public:
+    ModelPicker (juce::AudioProcessorValueTreeState& state, const juce::String& paramId, juce::Colour colour);
+    void setColour (juce::Colour c) { colour = c; repaint(); }
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseMove (const juce::MouseEvent&) override;
+    void mouseExit (const juce::MouseEvent&) override;
+    int getSelected() const { return selected; }
+    bool showNames = true;
+
+private:
+    int cellAt (float x) const;
+    juce::StringArray names;
+    juce::Colour colour;
+    int selected = 0, hover = -1;
+    std::unique_ptr<juce::ParameterAttachment> attachment;
+};
+
+/** D-064: the icon of a model name ("Tube", "Tape", "Transformer", "Diode", "Clean", "Warm", "Growl")
+    in a square, stroked in a colour. */
+void drawModelIcon (juce::Graphics& g, const juce::String& name, juce::Rectangle<float> r, juce::Colour c);
 
 /** Module on/off LED (green when on), attached to a boolean parameter. */
 class Led final : public juce::Component
