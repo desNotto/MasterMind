@@ -105,8 +105,6 @@ public:
     // published for monitoring (loudness-matched A/B and reference matching)
     std::atomic<float> inShortTermLufs { -100.0f }, outShortTermLufs { -100.0f }, outIntegratedLufs { -100.0f };
 
-    /** Passport of the OUT tap since the last reset (album, spec 7.4). Any thread except audio. */
-    reference::TrackAnalysis makePassport (const juce::String& trackName);
     /** Normalised average OUT spectrum for reference comparisons and Match EQ. */
     std::vector<float> outSpectrumNormalised();
 

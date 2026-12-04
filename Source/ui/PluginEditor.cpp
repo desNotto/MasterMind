@@ -140,7 +140,7 @@ public:
                 if (name.endsWith (juce::String (juce::CharPointer_UTF8 ("\xe2\x96\xbe"))))
                 {
                     juce::PopupMenu m;
-                    const juce::StringArray more { "Low-End", "Stereo", "Spectrogram", "Album", "References" };
+                    const juce::StringArray more { "Low-End", "Stereo", "Spectrogram", "References" };
                     for (int i = 0; i < more.size(); ++i)
                         m.addItem (i + 1, more[i], true, editor.currentTab == more[i]);
                     m.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (r)), [this, more] (int res)
@@ -341,11 +341,10 @@ MasterMindEditor::MasterMindEditor (MasterMindProcessor& p) : AudioProcessorEdit
     lowEnd = std::make_unique<LowEndView> (ctx);
     stereo = std::make_unique<StereoView> (ctx);
     spectrogram = std::make_unique<SpectrogramView> (ctx);
-    albumView = std::make_unique<AlbumView> (ctx);
     refsView = std::make_unique<ReferencesView> (ctx);
     player = std::make_unique<RefPlayer> (ctx);
     for (juce::Component* c : std::initializer_list<juce::Component*> { topBar.get(), tabBar.get(), footer.get(), spectrumCompact.get(), master.get(),
-                                                                         eyes.get(), checksCompact.get(), lowEnd.get(), stereo.get(), spectrogram.get(), albumView.get(), refsView.get(),
+                                                                         eyes.get(), checksCompact.get(), lowEnd.get(), stereo.get(), spectrogram.get(), refsView.get(),
                                                                          player.get() })
         root->addChildComponent (c);
     tipCard = std::make_unique<TipCard>();
@@ -374,6 +373,7 @@ MasterMindEditor::MasterMindEditor (MasterMindProcessor& p) : AudioProcessorEdit
 MasterMindEditor::~MasterMindEditor()
 {
     stopTimer();
+    processorRef.getChain().setPreCleanListen (0); // D-062: no Auto-Listen without the window
     for (auto* prm : processorRef.getParameters())
         prm->removeListener (this);
     processorRef.onStateRestored = nullptr;
@@ -480,8 +480,8 @@ void MasterMindEditor::resized()
     tabBar->setBounds (r.removeFromTop (compact ? 28 : 34));
     footer->setBounds (r.removeFromBottom (compact ? 30 : 38)); // two-line hint bar (mockup v18)
     tabBar->setTabs (compact ? juce::StringArray { "Overview", "Master", "Eyes", juce::String ("More ") + juce::String (juce::CharPointer_UTF8 ("\xe2\x96\xbe")) }
-                             : juce::StringArray { "Master", "Eyes", "Low-End", "Stereo", "Spectrogram", "Album", "References" });
-    if (! compact && currentTab == "Overview")
+                             : juce::StringArray { "Master", "Eyes", "Low-End", "Stereo", "Spectrogram", "References" });
+    if ((! compact && currentTab == "Overview") || currentTab == "Album") // D-062: no Album tab any more
         currentTab = "Master";
     const auto preset = mm::window::presetFor (currentSize());
     topBar->setScaleSector (preset == mm::window::SizePreset::custom ? -1 : (int) preset);
@@ -493,7 +493,7 @@ void MasterMindEditor::resized()
 void MasterMindEditor::layoutContent()
 {
     for (juce::Component* c : std::initializer_list<juce::Component*> { spectrumCompact.get(), master.get(), eyes.get(), checksCompact.get(),
-                                                                         lowEnd.get(), stereo.get(), spectrogram.get(), albumView.get(), refsView.get() })
+                                                                         lowEnd.get(), stereo.get(), spectrogram.get(), refsView.get() })
         c->setVisible (false);
 
     const bool compact = mode == LayoutMode::compact;
@@ -546,11 +546,6 @@ void MasterMindEditor::layoutContent()
     {
         spectrogram->setBounds (r);
         spectrogram->setVisible (true);
-    }
-    else if (t == "Album")
-    {
-        albumView->setBounds (r);
-        albumView->setVisible (true);
     }
     else if (t == "References")
     {
@@ -679,6 +674,7 @@ void MasterMindEditor::timerCallback()
 {
     // D-059: while the host is stopped no new analysis arrives; the views then repaint only after a
     // parameter change, a mouse move, or at the 4 Hz keep-alive (nothing they show can change)
+    ctx.pushPreListen(); // D-062: a wheel turn plays its band for a moment only
     const bool newSnapshot = ctx.engine.copySnapshot (ctx.snap, lastSerial);
     if (newSnapshot)
         lastSerial = ctx.snap.serial;
@@ -732,8 +728,6 @@ void MasterMindEditor::timerCallback()
             stereo->update();
         if (spectrogram->isVisible())
             spectrogram->update();
-        if (albumView->isVisible() && frame % 15 == 0)
-            albumView->update();
     }
     if (! tipPinned)
         updateTooltip();

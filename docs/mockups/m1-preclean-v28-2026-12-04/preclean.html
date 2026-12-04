@@ -1,0 +1,389 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>MasterMind Pre-Clean EQ v28</title>
+<!-- Mockup v28 (2026-12-04): the Pre-Clean EQ replaces the Input module (first in the chain), the new
+     module order, the spectrum panel in Pre-Clean view, the tab bar without Album. Items tagged NEW are
+     proposals beyond the user's spec that need a separate approval. -->
+<style>
+:root { --bg:#111317; --panel:#171a20; --panel2:#1d2129; --sunk:#0d0f13; --line:#272c35; --line2:#343a46;
+  --text:#e8eaee; --text2:#a4acb9; --text3:#6f7786; --blue:#4ea1ff; --orange:#ff9f43; --yellow:#ffd84d;
+  --ok:#3ccf91; --warn:#f2c23a; --bad:#ff5468; --cyan:#4fd1e8; --violet:#a98bff; --sel:#2b4a73; }
+* { box-sizing:border-box; }
+body { margin:0; background:#0b0c0f; color:var(--text); font-family:"Segoe UI",system-ui,sans-serif; }
+body.bare .page { padding:0; } body.bare .page > h1, body.bare .sub, body.bare .tabs, body.bare .note { display:none; }
+.stage { transform-origin:0 0; position:relative; }
+.win { position:relative; width:1280px; height:800px; background:var(--bg); overflow:hidden; }
+.abs { position:absolute; }
+.panel { position:absolute; background:var(--panel); border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+.btn { height:28px; border:1px solid var(--line2); border-radius:6px; background:var(--panel2); font-size:12.5px; color:var(--text);
+  display:inline-flex; align-items:center; justify-content:center; padding:0 12px; }
+.btn.on { background:var(--sel); border-color:#3c6aa3; }
+.seg { display:inline-flex; border:1px solid var(--line2); border-radius:6px; overflow:hidden; height:24px; }
+.seg span { font-size:12px; color:var(--text2); padding:0 11px; display:flex; align-items:center; background:var(--panel2); border-right:1px solid var(--line2); }
+.seg span:last-child { border-right:0; } .seg span.on { background:var(--sel); color:var(--text); }
+.ttl { font-size:13.5px; font-weight:600; }
+.dim { color:var(--text3); }
+svg text { font-family:"Segoe UI",system-ui,sans-serif; }
+/* editor */
+.ed { position:absolute; background:var(--panel); border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+.hd { height:38px; display:flex; align-items:center; gap:10px; padding:0 10px 0 12px; border-bottom:1px solid var(--line); }
+.dot { width:12px; height:12px; border-radius:50%; background:var(--ok); box-shadow:0 0 0 2px #1f4f3a; flex:none; }
+.dot.off { background:#3a404c; box-shadow:0 0 0 2px #262a33; }
+.hd b { font-size:13.5px; font-weight:600; white-space:nowrap; }
+.hd i { font-style:normal; font-size:12px; color:var(--text3); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.sp { flex:1; }
+.pill { height:24px; border:1px solid var(--line2); border-radius:6px; background:var(--panel2); font-size:12px; color:var(--text2); display:flex; align-items:center; gap:6px; padding:0 9px; white-space:nowrap; }
+.pill.on { background:var(--sel); border-color:#3c6aa3; color:var(--text); }
+.led { width:8px; height:8px; border-radius:50%; background:var(--text3); flex:none; }
+.led.ok { background:var(--ok); } .led.act { background:var(--orange); box-shadow:0 0 6px var(--orange); } .led.cy { background:var(--cyan); box-shadow:0 0 6px var(--cyan); }
+.vsep { width:1px; height:22px; background:var(--line2); }
+.card { position:absolute; background:var(--panel2); border:1px solid var(--line); border-radius:9px; padding:8px 10px; }
+.card .ct { font-size:13px; font-weight:600; display:flex; align-items:center; gap:7px; }
+.card .ct .sw { width:9px; height:9px; border-radius:2px; }
+.card .cs { font-size:11px; color:var(--text3); margin-top:1px; white-space:nowrap; }
+.knob { display:flex; flex-direction:column; align-items:center; font-size:11px; color:var(--text3); position:relative; }
+.knob .v { font-size:13px; color:var(--text); font-weight:600; margin-top:1px; white-space:nowrap; }
+.knob .r { font-size:10px; color:var(--text3); }
+.tog { display:flex; align-items:center; gap:9px; }
+.tg { width:34px; height:18px; border-radius:9px; background:#2d323c; position:relative; flex:none; }
+.tg::after { content:''; position:absolute; top:2px; left:2px; width:14px; height:14px; border-radius:50%; background:#8a93a2; }
+.tg.on { background:#1f6f8a; } .tg.on::after { left:18px; background:#e8eaee; }
+.new { outline:1.5px dashed var(--yellow); outline-offset:2px; }
+.newtag { position:absolute; top:-9px; right:-6px; background:var(--yellow); color:#15171b; font-size:9.5px; font-weight:700; padding:0 4px; border-radius:3px; letter-spacing:.3px; z-index:5; }
+/* page chrome */
+.page { padding:16px 20px 30px; }
+.page h1 { font-size:18px; margin:0 0 4px; font-weight:600; }
+.page .sub { color:var(--text3); font-size:13px; margin-bottom:12px; }
+.tabs { display:flex; gap:6px; margin:0 0 12px; flex-wrap:wrap; }
+.tabs button { font:inherit; font-size:13px; color:var(--text2); background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:6px 12px; cursor:pointer; }
+.tabs button.on { background:var(--sel); color:var(--text); border-color:#3c6aa3; }
+.note { margin-top:14px; max-width:1000px; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px 16px; font-size:13.5px; line-height:1.5; }
+.note h2 { font-size:15px; margin:0 0 6px; }
+.note ul { margin:0; padding-left:18px; } .note li { margin:3px 0; }
+</style>
+</head>
+<body>
+<div class="page" id="page">
+<h1>MasterMind — макет v28: Pre-Clean EQ вместо Input</h1>
+<div class="sub">новый первый модуль, окно спектра под него, новый порядок модулей, без вкладки Album · жёлтая пунктирная рамка «NEW» — предложения сверх ТЗ</div>
+<div class="tabs" id="tabs"></div>
+<div id="frame"></div>
+<div class="note" id="note"></div>
+</div>
+<script>
+const FS=48000;
+const BASE = { on:true, sub:24, mudF:220, mudC:-2.5, fizF:3600, fizC:-1.8, side:true, listen:true, listening:null,
+  trim:-1.6, autoTrim:true, polL:false, polR:false, scale:1, compact:false };
+const STATES = {
+  main: { title:'100 % · модуль работает', ...BASE,
+    note:['Pre-Clean EQ стоит первым. Плитка в ряду модулей показывает, что режет модуль: «Mud −2.5 · Fizz −1.8».',
+      'Окно спектра, пока выбран Pre-Clean, переходит в режим Pre-Clean: цветные зоны показывают, где может работать каждая полоса (Sub 18–35 Hz, Mud 130–450 Hz, Fizz 2.2–6.5 kHz). Точки можно тащить мышью только внутри своей зоны и только вниз до предела (пунктир «max −4.5 dB» / «max −4.0 dB»).',
+      'Серая заливка — спектр на входе модуля, оранжевая линия — на выходе, белая кривая — сам эквалайзер (шкала дБ слева). Голубой пунктир — Side Low-Cut 85 Hz, он режет бас только по бокам.',
+      'Карточки внизу идут слева направо в порядке обработки. Q (ширина колокола) подстраивается сам: чем глубже вырез, тем он уже. Это показано под ручками.',
+      'В шапке: маленькая ручка Trim с кнопкой Auto и кнопки полярности Ø L / Ø R. При Auto ручка заблокирована (замок) и показывает подобранное значение.',
+      'NEW (предложение): жёлтый треугольник — самая громкая резонансная точка в зоне. Клик по нему ставит туда частоту полосы.',
+      'Справа (Tonal balance, Loudness, Checks) ничего не меняется. Вкладки Album больше нет.']},
+  listen: { title:'Auto-Listen: крутим Mud Freq', ...BASE, listening:'mud', mudF:212,
+    note:['Пока зажата или крутится ручка Mud Freq (или точка Mud в спектре), в мониторах звучит только узкая полоса вокруг частоты — так легко найти гудящую ноту.',
+      'В спектре всё вне этой полосы затемнено, сверху надпись «Listening 212 Hz». Отпустили ручку — через 20 мс модуль снова режет, как раньше.',
+      'Анализ (Tonal balance, громкость, проверки) Auto-Listen не слышит — он работает только для ушей, как Solo в Stereo.',
+      'Карточка Mud подсвечена, у ручки Freq значок наушников.']},
+  neutral:{ title:'По умолчанию: модуль прозрачен', ...BASE, sub:18, mudC:0, fizC:0, side:false, trim:0, autoTrim:false,
+    note:['Все Cut на 0, Sub Freq на минимуме 18 Hz, Side Low-Cut выключен: окраски нет, в шапке надпись «transparent».',
+      'Кривая эквалайзера — прямая линия на 0 dB, кроме спада ниже 18 Hz (это ниже слышимого).',
+      'Auto Trim выключен: ручку Trim можно крутить вручную (±24 dB).']},
+  off:  { title:'Модуль выключен (Bypass)', ...BASE, on:false,
+    note:['Кнопка питания в шапке и лампа на плитке выключают модуль. Переход занимает 20 мс, без щелчка.',
+      'Карточки затемнены, кривая в спектре серая пунктирная: видно, что было бы, но звук идёт мимо.']},
+  s125: { title:'125 %', ...BASE, scale:1.25,
+    note:['При масштабе 125 % (и 150 %) раскладка та же, всё просто крупнее. Окно 1600 × 1000.']},
+  cmp:  { title:'Компактный 640 px', ...BASE, compact:true,
+    note:['В узком окне спектр ниже, в карточках нет мини-графиков и строки «путь сигнала». Ручки, переключатели и Q остаются.']},
+};
+
+/* ---------- DSP for the drawings (RBJ biquads, the same formulas as the plugin will use) ---------- */
+function biq(type,f0,q,g){ const w=2*Math.PI*f0/FS, c=Math.cos(w), s=Math.sin(w), al=s/(2*q);
+  if(type==='hp'){ const a0=1+al; return [(1+c)/2/a0, -(1+c)/a0, (1+c)/2/a0, -2*c/a0, (1-al)/a0]; }
+  if(type==='bp'){ const a0=1+al; return [al/a0, 0, -al/a0, -2*c/a0, (1-al)/a0]; }
+  const A=Math.pow(10,g/40), a0=1+al/A; return [(1+al*A)/a0, -2*c/a0, (1-al*A)/a0, -2*c/a0, (1-al/A)/a0]; }
+function magDb(co,f){ const w=2*Math.PI*f/FS, cr=Math.cos(w), ci=-Math.sin(w), c2=Math.cos(2*w), s2=-Math.sin(2*w);
+  const nr=co[0]+co[1]*cr+co[2]*c2, ni=co[1]*ci+co[2]*s2, dr=1+co[3]*cr+co[4]*c2, di=co[3]*ci+co[4]*s2;
+  return 10*Math.log10((nr*nr+ni*ni)/(dr*dr+di*di)); }
+const qMud=(c)=>1.2+(3.5-1.2)*Math.min(1,-c/4.5), qFiz=(c)=>1.5+(4.0-1.5)*Math.min(1,-c/4.0);
+function eqDb(s,f){ let d=magDb(biq('hp',s.sub,Math.SQRT1_2),f);
+  if(s.mudC<0) d+=magDb(biq('pk',s.mudF,qMud(s.mudC),s.mudC),f);
+  if(s.fizC<0) d+=magDb(biq('pk',s.fizF,qFiz(s.fizC),s.fizC),f); return d; }
+const sideDb=(f)=>magDb(biq('hp',85,Math.SQRT1_2),f);
+const bump=(f,fc,w,a)=>a*Math.exp(-Math.pow(Math.log10(f/fc)/w,2));
+function inSpec(f){ const L=Math.log10(f); let d=-27-4.2*Math.max(0,L-2.1);
+  d+=bump(f,85,0.22,5)+bump(f,212,0.07,6.5)+bump(f,3500,0.07,4.5);
+  d-=18*Math.max(0,Math.log2(38/f)); d-=30*Math.max(0,L-4.12)/0.18; d+=0.9*Math.sin(L*47)+0.6*Math.sin(L*113);
+  return d; }
+
+/* ---------- helpers ---------- */
+const fmin=20,fmax=20000;
+const fx=(f,x0,w,lo=fmin,hi=fmax)=>x0+w*Math.log(f/lo)/Math.log(hi/lo);
+const fHz=(f)=>f>=1000?(f/1000).toFixed(f%1000?1:0)+' kHz':Math.round(f)+' Hz';
+const dB=(v,d=1)=>(Math.abs(v)<0.05?'0.0':(v<0?'−':'+')+Math.abs(v).toFixed(d))+' dB';
+function knobSvg(t,col,size=40,bip=false,dimmed=false){
+  const a0=-135,a1=135, a=a0+(a1-a0)*t, sc=size/40, r=15*sc, cx=size/2, cy=size/2;
+  const p=(ang)=>[cx+r*Math.sin(ang*Math.PI/180), cy-r*Math.cos(ang*Math.PI/180)];
+  const arc=(s,e)=>{ const [x1,y1]=p(s),[x2,y2]=p(e); const large=Math.abs(e-s)>180?1:0; return `M${x1},${y1} A${r},${r} 0 ${large} ${e>s?1:0} ${x2},${y2}`; };
+  const from=bip?0:a0, c=dimmed?'#5b6270':col;
+  return `<svg width="${size}" height="${size}"><path d="${arc(a0,a1)}" stroke="#2d323c" stroke-width="${3.5*sc}" fill="none" stroke-linecap="round"/>
+   ${Math.abs(a-from)>0.5?`<path d="${arc(Math.min(from,a),Math.max(from,a))}" stroke="${c}" stroke-width="${3.5*sc}" fill="none" stroke-linecap="round"/>`:''}
+   <circle cx="${cx}" cy="${cy}" r="${10.5*sc}" fill="#262a33" stroke="#3a404c"/><line x1="${cx}" y1="${cy}" x2="${p(a)[0]*0.62+cx*0.38}" y2="${p(a)[1]*0.62+cy*0.38}" stroke="#e8eaee" stroke-width="${2*sc}" stroke-linecap="round"/></svg>`;
+}
+const phones=(x,y,col,sc=1)=>`<g transform="translate(${x},${y}) scale(${sc})"><path d="M1,9 V7 a6,6 0 0 1 12,0 V9" stroke="${col}" stroke-width="1.8" fill="none"/><rect x="0" y="8" width="3.6" height="6" rx="1.2" fill="${col}"/><rect x="10.4" y="8" width="3.6" height="6" rx="1.2" fill="${col}"/></g>`;
+const phonesSvg=(col)=>`<svg width="14" height="15" style="vertical-align:-2px">${phones(0,0,col)}</svg>`;
+const lockSvg=`<svg width="10" height="12" style="vertical-align:-1px"><rect x="0.5" y="5" width="9" height="6.5" rx="1.5" fill="#a4acb9"/><path d="M2.5,5 V3.5 a2.5,2.5 0 0 1 5,0 V5" stroke="#a4acb9" stroke-width="1.4" fill="none"/></svg>`;
+
+/* ---------- spectrum panel in Pre-Clean view ---------- */
+function spectrum(s,W,H){
+  const x0=36,x1=W-40,w=x1-x0, top=42, bot=H-44, gh=bot-top;
+  const yEq=(d)=>top+gh*(3-d)/12;              // +3 .. -9 dB
+  const ySp=(d)=>top+gh*(-12-d)/78;            // -12 .. -90 dB
+  const cMud='#ff9f43', cFiz='#a98bff', cSub='#4ea1ff', cSide='#4fd1e8';
+  let g=`<svg width="${W}" height="${H}" style="position:absolute;left:0;top:0">
+  <defs><clipPath id="gc"><rect x="${x0}" y="${top}" width="${w}" height="${gh}"/></clipPath>
+  <linearGradient id="inf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6f7786" stop-opacity=".32"/><stop offset="1" stop-color="#6f7786" stop-opacity=".04"/></linearGradient></defs>
+  <rect x="${x0}" y="${top}" width="${w}" height="${gh}" fill="#0d0f13" rx="3"/>`;
+  for(const d of [0,-3,-6,-9]){ const y=yEq(d); g+=`<line x1="${x0}" x2="${x1}" y1="${y}" y2="${y}" stroke="${d==0?'#3a404c':'#1b1f26'}" ${d==0?'stroke-dasharray="4 3"':''}/><text x="${x0-5}" y="${y+4}" fill="#8a93a2" font-size="10.5" text-anchor="end">${d==0?'0':'−'+(-d)}</text>`; }
+  for(const d of [-24,-48,-72]){ g+=`<text x="${x1+6}" y="${ySp(d)+4}" fill="#5b6270" font-size="10.5">${d}</text>`; }
+  for(const f of [20,50,100,200,500,1000,2000,5000,10000,20000]){ const x=fx(f,x0,w); g+=`<line x1="${x}" x2="${x}" y1="${top}" y2="${bot}" stroke="#1a1e25"/><text x="${x}" y="${bot+13}" fill="#6f7786" font-size="10.5" text-anchor="middle">${f>=1000?(f/1000)+'k':f}</text>`; }
+  // zones
+  const zone=(lo,hi,col,name,lim)=>{ const xa=Math.max(x0,fx(lo,x0,w)), xb=fx(hi,x0,w);
+    let o=`<rect x="${xa}" y="${top}" width="${xb-xa}" height="${gh}" fill="${col}" fill-opacity="${s.on?.085:.04}"/>
+    <line x1="${xa}" x2="${xa}" y1="${top}" y2="${bot}" stroke="${col}" stroke-opacity=".35" stroke-dasharray="2 3"/><line x1="${xb}" x2="${xb}" y1="${top}" y2="${bot}" stroke="${col}" stroke-opacity=".35" stroke-dasharray="2 3"/>
+    <text x="${(xa+xb)/2}" y="${bot-5}" fill="${col}" fill-opacity=".9" font-size="10.5" font-weight="600" text-anchor="middle">${name}</text>`;
+    if(lim!=null) o+=`<line x1="${xa}" x2="${xb}" y1="${yEq(lim)}" y2="${yEq(lim)}" stroke="${col}" stroke-width="1.2" stroke-dasharray="4 3" stroke-opacity=".8"/><text x="${xb-3}" y="${yEq(lim)+12}" fill="${col}" fill-opacity=".85" font-size="9.5" text-anchor="end">max ${dB(lim)}</text>`;
+    return o; };
+  g+=zone(18,35,cSub,'SUB',null)+zone(130,450,cMud,'MUD',-4.5)+zone(2200,6500,cFiz,'FIZZ',-4.0);
+  // spectra
+  const N=260; let pin=`M${x0},${bot}`, pout='';
+  for(let i=0;i<=N;i++){ const f=fmin*Math.pow(fmax/fmin,i/N), x=x0+w*i/N, di=inSpec(f);
+    pin+=` L${x.toFixed(1)},${ySp(di).toFixed(1)}`;
+    const dout = s.on ? di+eqDb(s,f) : di; pout+=(i?' L':'M')+x.toFixed(1)+','+Math.min(bot,ySp(dout)).toFixed(1); }
+  pin+=` L${x1},${bot} Z`;
+  g+=`<g clip-path="url(#gc)"><path d="${pin}" fill="url(#inf)" stroke="#6f7786" stroke-opacity=".55" stroke-width="1"/>
+     <path d="${pout}" fill="none" stroke="#ff9f43" stroke-width="1.6" stroke-opacity="${s.on?.95:.6}"/>`;
+  // side low-cut
+  if(s.side){ let ps=''; for(let i=0;i<=N;i++){ const f=fmin*Math.pow(fmax/fmin,i/N); if(f>1200) break; ps+=(i?' L':'M')+(x0+w*i/N).toFixed(1)+','+yEq(eqDb(s,f)+sideDb(f)).toFixed(1); }
+    g+=`<path d="${ps}" fill="none" stroke="${cSide}" stroke-width="1.6" stroke-dasharray="5 3" stroke-opacity="${s.on?.95:.45}"/>`;
+    const xs=fx(85,x0,w); g+=`<text x="${xs+6}" y="${yEq(-6.8)}" fill="${cSide}" font-size="10.5" fill-opacity="${s.on?1:.5}">Side 85 Hz</text>`; }
+  // eq curve
+  let pe='', fill=`M${x0},${yEq(0)}`;
+  for(let i=0;i<=N;i++){ const f=fmin*Math.pow(fmax/fmin,i/N), x=(x0+w*i/N).toFixed(1), y=yEq(eqDb(s,f)).toFixed(1); pe+=(i?' L':'M')+x+','+y; fill+=` L${x},${y}`; }
+  fill+=` L${x1},${yEq(0)} Z`;
+  g+= s.on ? `<path d="${fill}" fill="#e8eaee" fill-opacity=".07"/><path d="${pe}" fill="none" stroke="#e8eaee" stroke-width="2.2"/>`
+           : `<path d="${pe}" fill="none" stroke="#8a93a2" stroke-width="1.6" stroke-dasharray="5 4"/>`;
+  g+=`</g>`;
+  // resonance markers (NEW)
+  const res=(f,col)=>{ const x=fx(f,x0,w), y=ySp(inSpec(f))-8; return `<g class="resm"><polygon points="${x-5},${y-7} ${x+5},${y-7} ${x},${y}" fill="#ffd84d"/><text x="${x}" y="${y-10}" fill="#ffd84d" font-size="10" text-anchor="middle">${fHz(f)}</text></g>`; };
+  if(s.on && !s.listening) g+=res(212)+res(3500);
+  // handles
+  const handle=(f,d,col,lab,hx,big)=>{ const x=fx(f,x0,w), y=yEq(d); const tw=lab.length*6.2+14;
+    let bx=Math.min(x1-tw-2,Math.max(x0+2,x-tw/2)), by=y+12;
+    return `<circle cx="${x}" cy="${y}" r="${big?8:6.5}" fill="${s.on?col:'#5b6270'}" stroke="#0d0f13" stroke-width="2"/>${big?`<circle cx="${x}" cy="${y}" r="13" fill="none" stroke="${col}" stroke-opacity=".5" stroke-width="2"/>`:''}
+     <rect x="${bx}" y="${by}" width="${tw}" height="18" rx="4" fill="#0d0f13" stroke="${s.on?col:'#3a404c'}"/><text x="${bx+tw/2}" y="${by+12.8}" fill="#e8eaee" font-size="11" font-weight="600" text-anchor="middle">${lab}</text>`; };
+  // auto-listen overlay
+  if(s.listening){ const f=s.listening==='mud'?s.mudF:s.fizF, col=s.listening==='mud'?cMud:cFiz, xa=fx(f/1.33,x0,w), xb=fx(f*1.33,x0,w);
+    g+=`<rect x="${x0}" y="${top}" width="${xa-x0}" height="${gh}" fill="#0b0c0f" fill-opacity=".72"/><rect x="${xb}" y="${top}" width="${x1-xb}" height="${gh}" fill="#0b0c0f" fill-opacity=".72"/>
+       <rect x="${xa}" y="${top}" width="${xb-xa}" height="${gh}" fill="none" stroke="${col}" stroke-width="1.5"/>`;
+    // band-pass shape
+    let pb=''; for(let i=0;i<=120;i++){ const ff=f/4*Math.pow(16,i/120); const x=fx(ff,x0,w); const y=yEq(magDb(biq('bp',f,4,0),ff)*0.5); pb+=(i?' L':'M')+x.toFixed(1)+','+Math.min(bot,y).toFixed(1); }
+    g+=`<path d="${pb}" fill="none" stroke="${col}" stroke-width="2" clip-path="url(#gc)"/>`;
+    const bw=236, bx=Math.max(x0+4,(xa+xb)/2-bw/2);
+    g+=`<rect x="${bx}" y="${top+20}" width="${bw}" height="24" rx="12" fill="${col}"/>${phones(bx+12,top+25,'#15171b')}<text x="${bx+32}" y="${top+36.5}" fill="#15171b" font-size="12" font-weight="700">Listening ${fHz(f)} · release to cut</text>`;
+  }
+  g+=handle(s.sub,-3,cSub,`Sub ${s.sub} Hz`,0,false);
+  g+=handle(s.mudF,s.mudC,cMud,`Mud ${fHz(s.mudF)} ${dB(s.mudC)}`,0,s.listening==='mud');
+  g+=handle(s.fizF,s.fizC,cFiz,`Fizz ${fHz(s.fizF)} ${dB(s.fizC)}`,0,s.listening==='fizz');
+  // legend
+  const ly=H-10;
+  g+=`<g transform="translate(${x0},${ly})"><rect x="0" y="-6" width="12" height="10" fill="url(#inf)" stroke="#6f7786" stroke-opacity=".55"/><text x="17" y="3" fill="#a4acb9" font-size="10.5">input</text>
+   <line x1="58" x2="72" y1="-1" y2="-1" stroke="#ff9f43" stroke-width="1.8"/><text x="77" y="3" fill="#a4acb9" font-size="10.5">output</text>
+   <line x1="126" x2="140" y1="-1" y2="-1" stroke="#e8eaee" stroke-width="2.2"/><text x="145" y="3" fill="#a4acb9" font-size="10.5">Pre-Clean curve</text>
+   <line x1="236" x2="250" y1="-1" y2="-1" stroke="#4fd1e8" stroke-width="1.6" stroke-dasharray="4 2"/><text x="255" y="3" fill="#a4acb9" font-size="10.5">Side low-cut</text>
+   ${W>700?'<polygon points="333,-6 343,-6 338,1" fill="#ffd84d"/><text x="348" y="3" fill="#a4acb9" font-size="10.5">loudest resonance</text>':''}</g>
+   ${W>700?`<text x="${x1}" y="${ly+3}" fill="#6f7786" font-size="10.5" text-anchor="end">drag a dot: each band stays in its zone and only cuts</text>`:''}`;
+  g+=`</svg>`;
+  // NEW tag over the marker legend
+  if(W<=700) return g;
+  return g + `<div class="new abs" style="left:${x0+330}px;top:${ly-9}px;width:112px;height:16px;"><span class="newtag">NEW</span></div>`;
+}
+function spectrumPanel(s,W,H){
+  return `<div class="abs" style="left:12px;top:8px;display:flex;gap:10px;align-items:center;z-index:2">
+    <span class="ttl">Spectrum</span>
+    <span class="seg"><span class="on">Pre-Clean view</span><span>Normal</span></span>
+    ${W>700?'<span class="seg"><span class="on">Real-time</span><span>Average</span><span>Peak hold</span></span>':''}
+    <span class="seg"><span class="on">In + Out</span><span>In</span><span>Out</span></span></div>`
+   + `<div class="abs" style="left:0;top:0;width:${W}px;height:${H}px">${spectrum(s,W,H)}</div>`;
+}
+
+/* ---------- editor ---------- */
+function miniGraph(s,band,W,H){
+  const lo=band==='sub'?10:band==='mud'?60:1000, hi=band==='sub'?200:band==='mud'?1200:14000;
+  const zl=band==='sub'?18:band==='mud'?130:2200, zh=band==='sub'?35:band==='mud'?450:6500;
+  const col=band==='sub'?'#4ea1ff':band==='mud'?'#ff9f43':'#a98bff';
+  const lim=band==='mud'?-4.5:band==='fizz'?-4.0:null;
+  const x0=2,w=W-4, top=4, gh=H-18, y=(d)=>top+gh*(1.5-d)/9;
+  const resp=(f)=>{ if(band==='sub') return magDb(biq('hp',s.sub,Math.SQRT1_2),f);
+    const c=band==='mud'?s.mudC:s.fizC, F=band==='mud'?s.mudF:s.fizF, q=band==='mud'?qMud(c):qFiz(c); return c<0?magDb(biq('pk',F,q,c),f):0; };
+  const c=s.on?col:'#5b6270';
+  let o=`<svg width="${W}" height="${H}"><rect x="0" y="0" width="${W}" height="${H-12}" rx="4" fill="#0d0f13"/>
+   <rect x="${fx(zl,x0,w,lo,hi)}" y="0" width="${fx(zh,x0,w,lo,hi)-fx(zl,x0,w,lo,hi)}" height="${H-12}" fill="${col}" fill-opacity=".10"/>
+   <line x1="0" x2="${W}" y1="${y(0)}" y2="${y(0)}" stroke="#3a404c" stroke-dasharray="3 3"/>`;
+  if(lim!=null) o+=`<line x1="${fx(zl,x0,w,lo,hi)}" x2="${fx(zh,x0,w,lo,hi)}" y1="${y(lim)}" y2="${y(lim)}" stroke="${col}" stroke-opacity=".7" stroke-dasharray="3 2"/>`;
+  let p='', fl=`M${x0},${y(0)}`; for(let i=0;i<=90;i++){ const f=lo*Math.pow(hi/lo,i/90), xx=(x0+w*i/90).toFixed(1), yy=Math.min(H-12,y(resp(f))).toFixed(1); p+=(i?' L':'M')+xx+','+yy; fl+=` L${xx},${yy}`; }
+  fl+=` L${x0+w},${y(0)} Z`;
+  o+=`<path d="${fl}" fill="${c}" fill-opacity=".18"/><path d="${p}" fill="none" stroke="${c}" stroke-width="1.8"/>`;
+  o+=`<text x="${fx(zl,x0,w,lo,hi)}" y="${H-1}" fill="#6f7786" font-size="9.5" text-anchor="middle">${fHz(zl).replace(' ','')}</text><text x="${fx(zh,x0,w,lo,hi)}" y="${H-1}" fill="#6f7786" font-size="9.5" text-anchor="middle">${fHz(zh).replace(' ','')}</text>`;
+  return o+`</svg>`;
+}
+function depthBar(c,lim,col,W,on){
+  const t=Math.min(1,-c/-lim);
+  return `<svg width="${W}" height="20"><rect x="0" y="3" width="${W}" height="6" rx="3" fill="#0d0f13" stroke="#272c35"/>
+   <rect x="0" y="3" width="${W*t}" height="6" rx="3" fill="${on?col:'#5b6270'}"/><line x1="${W-1}" x2="${W-1}" y1="0" y2="12" stroke="#e8eaee" stroke-opacity=".6"/>
+   <text x="0" y="20" fill="#6f7786" font-size="9.5">0</text><text x="${W}" y="20" fill="#6f7786" font-size="9.5" text-anchor="end">max ${dB(lim)}</text></svg>`;
+}
+function knob(label,t,val,range,col,size,opts={}){
+  return `<div class="knob${opts.isNew?' new':''}">${opts.isNew?'<span class="newtag">NEW</span>':''}${knobSvg(t,col,size,false,opts.dim)}${opts.icon?`<span style="position:absolute;top:-2px;right:-6px">${opts.icon}</span>`:''}<div class="v">${val}</div><div>${label}</div>${range?`<div class="r">${range}</div>`:''}</div>`;
+}
+function editor(s,W,H){
+  const cmp=s.compact, op=s.on?1:.42;
+  const neutral = s.mudC==0&&s.fizC==0&&s.sub==18&&!s.side&&s.trim==0;
+  const trimT=(s.trim+24)/48;
+  let h=`<div class="hd"><span class="dot ${s.on?'':'off'}" title="power"></span><b>Pre-Clean EQ</b>${cmp?'':`<i>cleans the mix before compression · cuts only · zero latency</i>`}
+    ${neutral&&s.on?'<span style="font-size:11px;color:#3ccf91;border:1px solid #2a5a45;border-radius:4px;padding:1px 6px">transparent</span>':''}
+    ${!s.on?'<span style="font-size:11px;color:#a4acb9;border:1px solid #3a404c;border-radius:4px;padding:1px 6px">off</span>':''}<span class="sp"></span>
+    <div style="display:flex;align-items:center;gap:6px;opacity:${op}"><span style="font-size:11.5px;color:var(--text3)">Trim</span>${knobSvg(trimT,'#e8eaee',26,true,s.autoTrim)}
+      <span style="font-size:12.5px;font-weight:600;min-width:52px">${dB(s.trim)}</span>
+      <div class="pill ${s.autoTrim?'on':''}">${s.autoTrim?lockSvg:''}<span class="led ${s.autoTrim?'ok':''}"></span>Auto</div></div>
+    <span class="vsep"></span>
+    <div class="pill ${s.polL?'on':''}" style="opacity:${op}">Ø L</div><div class="pill ${s.polR?'on':''}" style="opacity:${op}">Ø R</div></div>`;
+  const top=48, pad=10, bodyH=H-38-pad-(cmp?8:56);
+  const gap=cmp?8:10;
+  const wSub=cmp?118:166, wOpt=cmp?120:160, wBand=(W-2*pad-wSub-wOpt-3*gap)/2;
+  const kS=cmp?40:52;
+  let x=pad;
+  const L=(lab,y)=>'';
+  // Sub card
+  h+=`<div class="card" style="left:${x}px;top:${top}px;width:${wSub}px;height:${bodyH}px;opacity:${op}">
+    <div class="ct"><span class="sw" style="background:#4ea1ff"></span>Sub Clean</div><div class="cs">${cmp?'high-pass':'high-pass · 12 dB/oct'}</div>
+    ${cmp?'':`<div style="margin-top:6px">${miniGraph(s,'sub',wSub-20,72)}</div>`}
+    <div style="display:flex;justify-content:center;margin-top:${cmp?10:8}px">${knob('Sub Freq',(s.sub-18)/17,s.sub+' Hz','18 … 35 Hz','#4ea1ff',kS)}</div>
+    ${cmp?'':`<div class="cs" style="margin-top:10px;white-space:normal;line-height:1.35">rumble below the kick goes; the kick stays</div>`}</div>`;
+  x+=wSub+gap;
+  const band=(key,name,sub,col,f,fl,fh,c,lim,q)=>{
+    const lis=s.listening===key;
+    const ft=Math.log(f/fl)/Math.log(fh/fl);
+    let o=`<div class="card" style="left:${x}px;top:${top}px;width:${wBand}px;height:${bodyH}px;opacity:${op};${lis?`border-color:${col};box-shadow:0 0 0 1px ${col} inset`:''}">
+    <div class="ct"><span class="sw" style="background:${col}"></span>${name}${lis?`<span style="margin-left:auto;font-size:11px;font-weight:700;color:#15171b;background:${col};border-radius:9px;padding:1px 8px">${phonesSvg('#15171b')} listening</span>`:''}</div>
+    <div class="cs">${sub}</div>
+    ${cmp?'':`<div style="margin-top:6px">${miniGraph(s,key,wBand-20,72)}</div>`}
+    <div style="display:flex;justify-content:space-around;margin-top:${cmp?10:8}px">
+      ${knob('Freq',ft,fHz(f),cmp?'':fHz(fl)+' … '+fHz(fh),col,kS,{icon:s.listen?phonesSvg(lis?col:'#6f7786'):''})}
+      ${knob('Cut',-c/-lim,dB(c),cmp?'':'0 … '+dB(lim),col,kS)}</div>
+    <div style="margin-top:${cmp?6:10}px">${depthBar(c,lim,col,wBand-20,s.on)}</div>
+    <div class="cs" style="margin-top:3px">Q ${c<0?q.toFixed(1):'—'} ${cmp?'auto':'· auto: narrower as the cut deepens'}</div></div>`;
+    x+=wBand+gap; return o; };
+  h+=band('mud','Mud Control',cmp?'bell · cut only':'bell · cut only · 8-string boom','#ff9f43',s.mudF,130,450,s.mudC,-4.5,qMud(s.mudC));
+  h+=band('fizz','Fizz Tamer',cmp?'bell · cut only':'bell · cut only · harsh distortion','#a98bff',s.fizF,2200,6500,s.fizC,-4.0,qFiz(s.fizC));
+  // options card
+  h+=`<div class="card" style="left:${x}px;top:${top}px;width:${wOpt}px;height:${bodyH}px;opacity:${op}">
+    <div class="ct"><span class="sw" style="background:#4fd1e8"></span>Options</div>
+    <div class="tog" style="margin-top:${cmp?10:16}px"><span class="tg ${s.side?'on':''}"></span><div style="font-size:12.5px;line-height:1.25">${cmp?'Side LC':'Side Low-Cut'}<div class="cs">${cmp?'85 Hz':'85 Hz · sides only'}</div></div></div>
+    <div class="tog" style="margin-top:${cmp?12:18}px"><span class="tg ${s.listen?'on':''}"></span><div style="font-size:12.5px;line-height:1.25">${cmp?'Listen':'Auto-Listen'} ${phonesSvg(s.listen?'#4fd1e8':'#6f7786')}<div class="cs" style="white-space:normal">${cmp?'hold Freq':'hold a Freq knob to hear its band'}</div></div></div>
+    ${cmp?'':`<div style="margin-top:22px;border-top:1px solid var(--line);padding-top:9px;font-size:11px;color:var(--text3);line-height:1.4">
+       Trim ${s.autoTrim?'<span style="color:#3ccf91">Auto</span>':'manual'}<br><span style="color:var(--text2)">${s.autoTrim?'input −14.4 LUFS → −16':'±24 dB, by hand'}</span></div>`}</div>`;
+  // signal path strip
+  if(!cmp){
+    const steps=[['Trim',s.autoTrim?'Auto '+dB(s.trim):dB(s.trim),'#e8eaee'],['Ø','L / R','#e8eaee'],['Sub',s.sub+' Hz','#4ea1ff'],['Mud',s.mudC<0?dB(s.mudC):'off','#ff9f43'],['Fizz',s.fizC<0?dB(s.fizC):'off','#a98bff'],['Side LC',s.side?'85 Hz':'off','#4fd1e8']];
+    let sx=`<div class="abs" style="left:${pad}px;top:${H-50}px;width:${W-2*pad}px;height:36px;display:flex;align-items:center;gap:6px;opacity:${op}">
+      <span style="font-size:11px;color:var(--text3);margin-right:4px;white-space:nowrap">signal path</span>`;
+    steps.forEach((st,i)=>{ sx+=`<span style="display:inline-flex;align-items:center;gap:6px;height:24px;border:1px solid var(--line2);border-radius:12px;padding:0 10px;font-size:11.5px;background:var(--sunk);white-space:nowrap"><span style="width:7px;height:7px;border-radius:50%;background:${st[2]}"></span>${st[0]} <b style="font-weight:600;color:var(--text2)">${st[1]}</b></span>${i<steps.length-1?'<span style="color:#4b5260">→</span>':''}`; });
+    sx+=`</div>`;
+    h+=sx;
+  }
+  return `<div class="ed" style="left:0;top:0;width:${W}px;height:${H}px">${h}</div>`;
+}
+
+/* ---------- the rest of the window (unchanged parts, drawn roughly) ---------- */
+function topBar(){
+  return `<div class="abs" style="left:0;top:0;width:1280px;height:52px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px;padding:0 10px">
+   <b style="font-size:15px;width:98px">Master<span style="color:var(--orange)">Mind</span></b>
+   <div style="display:flex;gap:6px;border:1px solid var(--line);border-radius:8px;padding:5px"><span class="btn" style="width:24px;padding:0">‹</span><span class="btn" style="width:24px;padding:0">›</span><span class="btn" style="width:116px">Init *</span><span class="btn">Save</span><span class="btn">Save As</span></div>
+   <div style="display:flex;gap:6px;border:1px solid var(--line);border-radius:8px;padding:5px"><span class="btn">Bypass</span><span class="btn on">Match Volume</span></div>
+   <div style="display:flex;gap:4px;border:1px solid var(--line);border-radius:8px;padding:5px">${[1,2,3,4,5,6].map(i=>`<span class="btn" style="width:22px;padding:0;${i==2?'background:#e64fc8;border-color:#e64fc8':''};${i>3?'opacity:.35':''}">${i}</span>`).join('')}</div>
+   <span class="sp"></span>
+   <div style="display:flex;gap:18px;border:1px solid var(--line);border-radius:8px;padding:0 14px;height:38px;align-items:center;font-size:12px;color:var(--text3)"><span>M <b style="color:var(--text);font-size:15px">−8.9</b></span><span>TP <b style="color:var(--ok);font-size:15px">−1.1</b></span><span>PLR <b style="color:var(--warn);font-size:15px">7.7</b></span></div>
+   <div class="seg" style="height:30px"><span class="on" style="padding:0 18px">100%</span><span style="padding:0 18px">125%</span><span style="padding:0 18px">150%</span></div></div>`;
+}
+function tabBar(){
+  const t=['Master','Eyes','Low-End','Stereo','Spectrogram','References'];
+  return `<div class="abs" style="left:0;top:52px;width:1280px;height:34px;display:flex;align-items:center;gap:26px;padding:0 12px;border-bottom:1px solid var(--line)">
+   ${t.map((x,i)=>`<span style="font-size:12.5px;${i==0?'font-weight:600;border-bottom:2px solid var(--orange);padding-bottom:6px;margin-top:8px':'color:var(--text2)'}">${x}</span>`).join('')}
+   <span class="sp"></span><span style="font-size:12px;color:var(--text2)">Analyse</span><span class="seg" style="height:26px"><span>In</span><span>Out</span><span class="on">Both</span></span><span class="btn" style="height:26px">Reset</span>
+   <span style="font-size:12.5px">☑ Reset on play</span></div>`;
+}
+function moduleBar(s,W){
+  const mods=[['Pre-Clean',s.on?(s.mudC<0||s.fizC<0?`Cut ${dB(s.mudC).replace(' dB','')} / ${dB(s.fizC)}`:'transparent'):'off',true],
+    ['Bus Comp','GR 0.0 dB'],['Pultec','L 4/2  H 3/2'],['Multiband','GR −5.2 dB'],['Saturation','Max 3.0 dB'],['Low-End','Mono 120 Hz'],['Stereo','Width 140 / 160%'],['Inflator','Effect 30%'],['Limiter','GR −1.6 dB']];
+  const tw=(W-8*6)/9;
+  return mods.map((m,i)=>{ const sel=i==0, on=i==0?s.on:true;
+    return `<div class="abs" style="left:${i*(tw+6)}px;top:0;width:${tw}px;height:56px;background:${sel?'#1d2129':'var(--panel)'};border:1px solid ${sel?'#ff9f43':'var(--line)'};border-radius:8px;padding:7px 8px">
+     <div style="display:flex;justify-content:space-between;align-items:center"><span style="font-size:12px;font-weight:600">${m[0]}</span><span class="led ${on?'ok':''}" style="width:10px;height:10px"></span></div>
+     <div style="font-size:10.5px;color:var(--text3);margin-top:3px;white-space:nowrap;overflow:hidden">${m[1]}</div>
+     <div style="position:absolute;left:8px;right:8px;bottom:6px;height:4px;border-radius:2px;background:#0d0f13"><div style="width:${[0,0,0,62,40,0,0,30,20][i]}%;height:4px;border-radius:2px;background:var(--orange)"></div></div>
+     ${sel?`<div style="position:absolute;left:${tw/2-7}px;bottom:-9px;width:0;height:0;border-left:7px solid transparent;border-right:7px solid transparent;border-top:8px solid #ff9f43"></div>`:''}</div>`; }).join('');
+}
+function rightColumn(){
+  const rows=[['Sub','20–60 Hz',0.88,'+9.2 dB','#ff5468'],['Bass','60–150 Hz',0.18,'−4.4 dB','#ff5468'],['Low-mid','150–500 Hz',0.02,'−5.8 dB','#ff5468'],['Mid','0.5–2 kHz',0.02,'−5.8 dB','#ff5468'],['Presence','2–6 kHz',0.13,'−4.6 dB','#ff5468'],['Air','6–16 kHz',0.38,'−1.9 dB','#f2c23a']];
+  let t=`<div class="panel" style="left:882px;top:94px;width:390px;height:222px"><div style="display:flex;align-items:center;padding:8px 10px;gap:8px"><span class="ttl">Tonal balance</span><span class="dim" style="font-size:11px">vs Ref 2</span><span class="sp" style="flex:1"></span><span class="seg"><span class="on">Integrated</span><span>10 s</span></span></div>`;
+  rows.forEach((r,i)=>{ const y=40+i*30; t+=`<div class="abs" style="left:10px;top:${y}px;font-size:11.5px;font-weight:600">${r[0]}<div class="dim" style="font-size:10px;font-weight:400">${r[1]}</div></div>
+    <div class="abs" style="left:78px;top:${y+5}px;width:216px;height:16px;background:#0d0f13;border-radius:3px"><div style="position:absolute;left:92px;width:36px;height:16px;background:#1b2a3d"></div><div style="position:absolute;left:108px;width:2px;height:16px;background:#e8eaee"></div>
+    <div style="position:absolute;top:6px;height:3px;background:${r[4]};left:${Math.min(108,216*r[2])}px;width:${Math.abs(108-216*r[2])}px"></div></div>
+    <div class="abs" style="left:300px;top:${y+5}px;font-size:11.5px;font-weight:600;color:${r[4]}">${r[3]}</div>`; });
+  t+=`</div>`;
+  t+=`<div class="panel" style="left:882px;top:324px;width:390px;height:144px"><div style="padding:8px 10px;display:flex"><span class="ttl">Loudness</span><span class="sp" style="flex:1"></span><span class="dim" style="font-size:11px">open Eyes for history</span></div>
+    <div class="abs" style="left:10px;top:38px;width:140px;height:96px;background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:26px 10px"><div class="dim" style="font-size:11px">Integrated</div><b style="font-size:20px">−8.8</b> <span class="dim" style="font-size:10px">LUFS</span></div>
+    ${[['Momentary','−8.9',''],['True peak · 3 s','−1.1','#3ccf91'],['PLR','7.7','#f2c23a'],['LRA','0.4','']].map((x,i)=>`<div class="abs" style="left:${158+(i%2)*112}px;top:${38+Math.floor(i/2)*50}px;width:106px;height:44px;background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:4px 8px"><div class="dim" style="font-size:10.5px">${x[0]}</div><b style="font-size:13px;color:${x[2]||'var(--text)'}">${x[1]}</b></div>`).join('')}</div>`;
+  const ck=[['Mono loss','0.0 dB','Safe on mono phones','#3ccf91'],['Low-band corr.','1.00','Bass is mono-safe','#3ccf91'],['PLR','7.7 LU','Dense, check the drums','#f2c23a'],['Harshness','+2.2 dB','3–8 kHz fizz above target','#f2c23a'],['True peak','−1.1 dBTP','Below ceiling −1.0','#3ccf91']];
+  t+=`<div class="panel" style="left:882px;top:476px;width:390px;height:291px"><div style="padding:8px 10px"><span class="ttl">Checks</span> <span class="dim" style="font-size:11px">hover for advice</span></div>
+    ${ck.map((c,i)=>`<div class="abs" style="left:10px;top:${38+i*50}px;width:368px;height:46px;border-top:1px solid var(--line);padding-top:6px"><span style="display:inline-block;width:16px;height:16px;border-radius:50%;background:${c[3]};vertical-align:-3px;margin-right:10px"></span><b style="font-size:11.5px">${c[0]}</b><span style="float:right;font-size:11.5px;font-weight:600;color:${c[3]}">${c[1]}</span><div class="dim" style="font-size:10.5px;margin:4px 0 0 26px">${c[2]}</div></div>`).join('')}</div>`;
+  return t;
+}
+function windowHtml(s){
+  return `<div class="win">${topBar()}${tabBar()}
+   <div class="panel" style="left:8px;top:94px;width:864px;height:212px">${spectrumPanel(s,864,212)}</div>
+   <div class="abs" style="left:8px;top:314px;width:864px;height:56px">${moduleBar(s,864)}</div>
+   <div class="abs" style="left:9px;top:380px;width:862px;height:388px">${editor(s,862,388)}</div>
+   ${rightColumn()}
+   <div class="abs" style="left:12px;top:776px;font-size:11px;color:var(--text3)">MasterMind 0.8.0 (abc1234)</div>
+   <div class="abs" style="right:44px;top:770px;font-size:10.5px;color:var(--text3);text-align:right">CPU 6.1% · 48 kHz<br>Latency 0 samples</div></div>`;
+}
+function compactHtml(s){
+  return `<div style="width:640px;background:var(--bg);padding:8px;display:flex;flex-direction:column;gap:8px">
+   <div class="panel" style="position:relative;width:624px;height:180px">${spectrumPanel(s,624,180)}</div>
+   <div style="position:relative;width:624px;height:300px">${editor(s,624,300)}</div></div>`;
+}
+const order=['main','listen','neutral','off','s125','cmp'];
+const tabs=document.getElementById('tabs');
+function show(k){
+  const s=STATES[k];
+  [...tabs.children].forEach(b=>b.classList.toggle('on',b.dataset.k==k));
+  const inner = s.compact ? compactHtml(s) : windowHtml(s);
+  const w = s.compact?640:1280, hgt = s.compact?496:800;
+  document.getElementById('frame').innerHTML=`<div style="width:${w*s.scale}px;height:${hgt*s.scale}px"><div class="stage" style="transform:scale(${s.scale});width:${w}px;height:${hgt}px">${inner}</div></div>`;
+  document.getElementById('note').innerHTML=`<h2>${s.title}</h2><ul>${s.note.map(n=>'<li>'+n+'</li>').join('')}</ul>`;
+}
+order.forEach(k=>{ const b=document.createElement('button'); b.textContent=STATES[k].title; b.dataset.k=k; b.onclick=()=>show(k); tabs.appendChild(b); });
+const qs=new URLSearchParams(location.search);
+if(qs.get('bare')) document.body.classList.add('bare');
+show(qs.get('s')&&STATES[qs.get('s')]?qs.get('s'):'main');
+</script>
+</body>
+</html>

@@ -585,14 +585,18 @@ TEST_CASE ("Automating every continuous parameter causes no clicks", "[dsp][auto
         Host h;
         // enable the module that owns the parameter
         const auto prefix = spec.id.upToFirstOccurrenceOf ("_", false, false);
-        static const std::map<juce::String, juce::String> onIds { { "in", "in_on" }, { "hpf", "hpf_on" }, { "pq", "eq_on" },
+        static const std::map<juce::String, juce::String> onIds { { "in", "in_on" }, { "pc", "in_on" }, { "pq", "eq_on" },
                                                                  { "mb", "mb_on" }, { "lem", "lem_on" }, { "bus", "bus_on" },
                                                                  { "sat", "sat_on" }, { "st", "st_on" }, { "clip", "clip_on" },
                                                                  { "lim", "lim_on" }, { "out", "out_on" } };
         if (auto it = onIds.find (prefix); it != onIds.end())
             h.set (it->second, 1.0f);
-        if (prefix == "hpf")
-            h.set ("in_on", 1.0f);
+        if (prefix == "pc")
+        {
+            // the Pre-Clean (D-062) with both bells cutting
+            h.set ("pc_mud_cut", 3.0f);
+            h.set ("pc_fizz_cut", 3.0f);
+        }
         if (prefix == "pq")
         {
             // the Pultec (D-051) with every section working

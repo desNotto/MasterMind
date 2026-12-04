@@ -6,6 +6,7 @@
 #include "dsp/PultecEq.h"
 #include "dsp/InputOutput.h"
 #include "dsp/LowEnd.h"
+#include "dsp/PreClean.h"
 #include "dsp/Multiband.h"
 #include "dsp/SatStereo.h"
 #include "state/Parameters.h"
@@ -26,16 +27,18 @@ bool containsNonFinite (const juce::AudioBuffer<float>& buffer) noexcept;
 class MasterChain
 {
 public:
+    /** The processing order (D-062): Pre-Clean EQ, Bus Comp, Pultec, Multiband, Saturation,
+        Low-End, Stereo, Inflator, Limiter, Output (dither). */
     enum ModuleId
     {
-        input,
-        eq,
-        multiband,
-        lowEnd,
+        input, // the Pre-Clean EQ (D-062), on switch in_on
         busComp,
+        eq, // the Pultec EQ (D-051)
+        multiband,
         saturation,
+        lowEnd,
         stereo,
-        inflator, // slot 7: the Inflator replaced the Clipper (D-038)
+        inflator, // the Inflator replaced the Clipper (D-038)
         limiter,
         output,
         numModules
@@ -75,7 +78,11 @@ public:
     const Saturation& getSaturation() const noexcept { return satModule; }
     const Inflator& getInflator() const noexcept { return inflModule; }
     const Limiter& getLimiter() const noexcept { return limModule; }
-    const InputStage& getInput() const noexcept { return inputModule; }
+    const PreClean& getPreClean() const noexcept { return preModule; }
+    /** Any thread: D-062 Auto-Listen of the Pre-Clean (0 none, 1 Mud, 2 Fizz), set while a Freq knob is held. */
+    void setPreCleanListen (int band) noexcept { preListen.store (band, std::memory_order_relaxed); }
+    /** Any thread: the Auto Trim gain to start from (project restore, D-062). */
+    void setAutoTrimStart (float db) noexcept { preModule.setAutoTrimStart (db); }
 
     double getSampleRate() const noexcept { return fs; }
 
@@ -112,7 +119,8 @@ private:
     struct ParamPtrs;
     std::unique_ptr<ParamPtrs> ptrs;
 
-    InputStage inputModule;
+    PreClean preModule;
+    std::atomic<int> preListen { 0 };
     PultecEq eqModule; // slot 1 (D-051: the Pultec EQ replaced the Dynamic EQ)
     Multiband mbModule;
     LowEnd lowEndModule;

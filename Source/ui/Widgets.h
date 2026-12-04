@@ -58,6 +58,8 @@ public:
     std::function<juce::String()> textOverride;
     /** Called after the user changed the value (not on automation). */
     std::function<void()> onUserChange;
+    /** D-062: true when the user presses the knob to drag it, false on release (Auto-Listen). */
+    std::function<void (bool)> onHold;
 
     /** Signal ring (mockup v6): returns the live level in the parameter's own units (dB, or the
         correlation for the guard), or NaN for "no signal". Inverse: the module acts below the

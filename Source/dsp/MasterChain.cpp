@@ -24,7 +24,7 @@ namespace
 struct ParamPtrsImpl
 {
     using A = std::atomic<float>*;
-    A quality, inTrim, polL, polR, hpfOn, hpfFreq, hpfSlope;
+    A quality, inTrim, polL, polR, pcSub, pcMudF, pcMudC, pcFizzF, pcFizzC, pcSide, pcListen, pcAuto;
     A pqLoFreq, pqLoBoost, pqLoAtten, pqHiFreq, pqHiBoost, pqHiBw, pqHiAttenFreq, pqHiAtten, pqOut, pqLowCut, pqHighCut;
     A mbType;
     std::array<A, Multiband::numXo> mbXo {};
@@ -50,9 +50,14 @@ ParamPtrsImpl resolve (const params::Raw& r)
     p.inTrim = r.get ("in_trim");
     p.polL = r.get ("in_pol_l");
     p.polR = r.get ("in_pol_r");
-    p.hpfOn = r.get ("hpf_on");
-    p.hpfFreq = r.get ("hpf_freq");
-    p.hpfSlope = r.get ("hpf_slope");
+    p.pcSub = r.get ("pc_sub_freq");
+    p.pcMudF = r.get ("pc_mud_freq");
+    p.pcMudC = r.get ("pc_mud_cut");
+    p.pcFizzF = r.get ("pc_fizz_freq");
+    p.pcFizzC = r.get ("pc_fizz_cut");
+    p.pcSide = r.get ("pc_side_lc");
+    p.pcListen = r.get ("pc_listen");
+    p.pcAuto = r.get ("pc_trim_auto");
     p.pqLoFreq = r.get ("pq_lo_freq");
     p.pqLoBoost = r.get ("pq_lo_boost");
     p.pqLoAtten = r.get ("pq_lo_atten");
@@ -240,10 +245,10 @@ struct MasterChain::ParamPtrs : ParamPtrsImpl
 
 MasterChain::MasterChain (juce::AudioProcessorValueTreeState& state) : apvts (state), raw (state)
 {
-    Module* mods[numModules] = { &inputModule, &eqModule, &mbModule, &lowEndModule, &busModule,
-                                 &satModule, &stereoModule, &inflModule, &limModule, &outputModule };
-    const char* onIds[numModules] = { "in_on", "eq_on", "mb_on", "lem_on", "bus_on",
-                                      "sat_on", "st_on", "clip_on", "lim_on", "out_on" };
+    Module* mods[numModules] = { &preModule, &busModule, &eqModule, &mbModule, &satModule,
+                                 &lowEndModule, &stereoModule, &inflModule, &limModule, &outputModule };
+    const char* onIds[numModules] = { "in_on", "bus_on", "eq_on", "mb_on", "sat_on",
+                                      "lem_on", "st_on", "clip_on", "lim_on", "out_on" };
     for (int i = 0; i < numModules; ++i)
     {
         slots[(size_t) i].module = mods[i];
@@ -266,13 +271,18 @@ void MasterChain::readSettings() noexcept
 {
     const ParamPtrsImpl& q = *ptrs;
 
-    auto& in = inputModule.settings;
+    auto& in = preModule.settings;
     in.trimDb = v (q.inTrim);
+    in.autoTrim = bv (q.pcAuto);
     in.polarityL = bv (q.polL);
     in.polarityR = bv (q.polR);
-    in.hpfOn = bv (q.hpfOn);
-    in.hpfFreq = v (q.hpfFreq);
-    in.hpfSlope = iv (q.hpfSlope);
+    in.subFreq = v (q.pcSub);
+    in.mudFreq = v (q.pcMudF);
+    in.mudCut = -v (q.pcMudC);
+    in.fizzFreq = v (q.pcFizzF);
+    in.fizzCut = -v (q.pcFizzC);
+    in.sideLowCut = bv (q.pcSide);
+    in.listen = bv (q.pcListen) ? std::clamp (preListen.load (std::memory_order_relaxed), 0, 2) : 0;
 
     eqModule.settings = pqFrom (q);
     mbModule.settings = mbFrom (q);
@@ -402,6 +412,10 @@ void MasterChain::prepare (double sampleRate, int maxBlockSize, bool offline)
     for (auto& s : slots)
         s.on = s.onParam == nullptr || s.onParam->load() >= 0.5f;
     readSettings();
+    // D-062: an idle module starts on its bypass path (no fade from the processed signal)
+    for (size_t si = 0; si < slots.size(); ++si)
+        if (slots[si].on && ((si == limiter && isLimiterIdle()) || slots[si].module->idle()))
+            slots[si].on = false;
 
     const Context ctx { fs, maxBlock };
     for (auto& s : slots)

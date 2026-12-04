@@ -118,8 +118,9 @@ public:
 const std::array<ModuleInfo, numModuleCards>& moduleList()
 {
     // D-050: no Output card (its gain is the Last Stand of the Limiter, the dither is in the options)
-    static const std::array<ModuleInfo, numModuleCards> list { { { "in", "Input", "in_on" }, { "eq", "Pultec EQ", "eq_on" }, { "mb", "Multiband", "mb_on" },
-                                                                 { "le", "Low-End", "lem_on" }, { "bc", "Bus Comp", "bus_on" }, { "sat", "Saturation", "sat_on" },
+    // D-062: the signal order of the chain, the Pre-Clean EQ first
+    static const std::array<ModuleInfo, numModuleCards> list { { { "in", "Pre-Clean EQ", "in_on" }, { "bc", "Bus Comp", "bus_on" }, { "eq", "Pultec EQ", "eq_on" },
+                                                                 { "mb", "Multiband", "mb_on" }, { "sat", "Saturation", "sat_on" }, { "le", "Low-End", "lem_on" },
                                                                  { "st", "Stereo", "st_on" }, { "cl", "Inflator", "clip_on" }, { "li", "Limiter", "lim_on" } } };
     return list;
 }
@@ -167,7 +168,7 @@ public:
         g.setColour (sel ? col::orange : col::line);
         g.drawRoundedRectangle (r, 7.0f, 1.0f);
         const float a = on ? 1.0f : 0.55f;
-        static const char* shortNames[] = { "Input", "Pultec", "Multiband", "Low-End", "Bus Comp", "Saturation", "Stereo", "Inflator", "Limiter" };
+        static const char* shortNames[] = { "Pre-Clean", "Bus Comp", "Pultec", "Multiband", "Saturation", "Low-End", "Stereo", "Inflator", "Limiter" };
         auto in = getLocalBounds().reduced (8, 5);
         g.setColour (col::text.withAlpha (a));
         g.setFont (semibold (13.0f));
@@ -220,13 +221,21 @@ public:
         };
         switch (idx)
         {
-            case 0:
-                if (ctx.param ("hpf_on") >= 0.5f)
-                    prefix = "HPF", value = juce::String (juce::roundToInt (ctx.param ("hpf_freq"))) + " Hz";
+            case cardPreClean:
+            {
+                // D-062: the cuts, "Clean" with both at 0 (mockup v28)
+                const float mc = ctx.param ("pc_mud_cut"), fc = ctx.param ("pc_fizz_cut");
+                if (mc < 0.05f && fc < 0.05f)
+                    value = "Clean";
                 else
-                    prefix = "Trim", value = fmtSigned (ctx.param ("in_trim")) + " dB";
+                {
+                    prefix = "Cut";
+                    value = fmtMinus (-mc) + " / " + fmtMinus (-fc) + " dB";
+                    valueAccent = true;
+                }
                 break;
-            case 1:
+            }
+            case cardPultec:
             {
                 // D-051: the Pultec knobs in short form, "Flat" with every knob at 0
                 const float lb = ctx.param ("pq_lo_boost"), la = ctx.param ("pq_lo_atten"), hb = ctx.param ("pq_hi_boost"), ha = ctx.param ("pq_hi_atten");
@@ -241,7 +250,7 @@ public:
                 }
                 break;
             }
-            case 2:
+            case cardMultiband:
             {
                 float m = 0.0f;
                 for (int b = 0; b < params::mbBands; ++b)
@@ -249,9 +258,9 @@ public:
                 grText (m, 6.0f);
                 break;
             }
-            case 3: prefix = "Mono", value = juce::String (juce::roundToInt (ctx.param ("lem_mono_freq"))) + " Hz"; break;
-            case 4: grText (chain.getBusComp().gainReductionDb(), 6.0f); break;
-            case 5:
+            case cardLowEnd: prefix = "Mono", value = juce::String (juce::roundToInt (ctx.param ("lem_mono_freq"))) + " Hz"; break;
+            case cardBusComp: grText (chain.getBusComp().gainReductionDb(), 6.0f); break;
+            case cardSaturation:
             {
                 float m = 0.0f;
                 for (int b = 1; b <= params::satBands; ++b)
@@ -261,11 +270,11 @@ public:
                 valueAccent = m > 0.05f;
                 break;
             }
-            case 6:
+            case cardStereo:
                 prefix = "Width";
                 value = juce::String (juce::roundToInt (ctx.param ("st_mid_width"))) + " / " + juce::String (juce::roundToInt (ctx.param ("st_high_width"))) + "%";
                 break;
-            case 7:
+            case cardInflator:
             {
                 const float e = ctx.param ("infl_effect");
                 prefix = "Effect";
@@ -442,123 +451,6 @@ void ModuleEditor::resized()
 // ==================================================================================================
 namespace
 {
-struct KSpec
-{
-    const char* id;
-    const char* label;
-    const char* tip;
-    bool bipolar = false;
-};
-
-/** Knob row, header controls and an optional gain reduction history (Input, Low-End, Bus Comp,
-    Stereo, Clipper, Limiter, Output). */
-class GenericEditor final : public ModuleEditor
-{
-public:
-    GenericEditor (Context& c, int idx, const juce::String& sub, juce::Colour colour, const std::vector<KSpec>& specs) : ModuleEditor (c, idx, sub)
-    {
-        for (const auto& s : specs)
-            row.push_back (&makeKnob (*this, s.id, s.label, s.tip, colour, s.bipolar));
-    }
-
-    using ModuleEditor::addRight;
-    using ModuleEditor::ctx;
-    using ModuleEditor::own;
-
-    Knob* knob (const char* id)
-    {
-        for (auto* k : row)
-            if (k->getParamId() == id)
-                return k;
-        return nullptr;
-    }
-
-    Btn& toggle (const juce::String& text, const char* paramId, const juce::String& tip, int width)
-    {
-        auto& b = own (std::make_unique<Btn> (text, true));
-        if (paramId != nullptr)
-            b.attach (ctx.apvts, paramId);
-        setTip (b, tip);
-        addRight (b, width);
-        return b;
-    }
-
-    Dropdown& dropdown (const char* paramId, const juce::String& tip, int width)
-    {
-        auto& d = own (std::make_unique<Dropdown>());
-        d.attach (ctx.apvts, paramId);
-        setTip (d, tip);
-        addRight (d, width);
-        return d;
-    }
-
-    void readout (std::function<juce::String()> text, int width)
-    {
-        auto& p = own (std::make_unique<Painter>());
-        p.setInterceptsMouseClicks (false, false);
-        p.draw = [text] (juce::Graphics& g, juce::Rectangle<int> r)
-        {
-            const auto t = text();
-            const auto label = t.upToFirstOccurrenceOf (" ", false, false), val = t.fromFirstOccurrenceOf (" ", false, false);
-            g.setFont (font (12.5f));
-            const int lw = juce::roundToInt (juce::GlyphArrangement::getStringWidth (font (12.5f, true), val)) + 4;
-            g.setColour (col::orange);
-            g.setFont (font (12.5f, true));
-            g.drawText (val, r.removeFromRight (lw), juce::Justification::centredRight);
-            g.setColour (col::text3);
-            g.setFont (font (12.5f));
-            g.drawText (label, r, juce::Justification::centredRight);
-        };
-        readouts.push_back (&p);
-        addRight (p, width);
-    }
-
-    void history (std::function<float()> src, float range, const juce::String& note)
-    {
-        hist = &own (std::make_unique<GrHistory> (std::move (src), range, note));
-    }
-
-    int naturalHeight (int) const override { return headH + 16 + knobH + (hist != nullptr ? 8 + 110 : 0) + 20; }
-
-    void update() override
-    {
-        ModuleEditor::update();
-        if (hist != nullptr)
-            hist->push();
-        for (auto* r : readouts)
-            r->repaint();
-        if (onUpdate)
-            onUpdate();
-    }
-
-    void layoutBody (juce::Rectangle<int> body) override
-    {
-        layoutKnobRow (body.removeFromTop (knobH), row);
-        hintArea = body.removeFromBottom (16);
-        body.removeFromBottom (4);
-        body.removeFromTop (8);
-        if (hist != nullptr)
-            hist->setBounds (body);
-    }
-
-    void paint (juce::Graphics& g) override
-    {
-        ModuleEditor::paint (g);
-        if (! compact)
-        {
-            g.setColour (col::text3);
-            g.setFont (font (12.0f));
-            g.drawText (tr ("All parameters of the module are here. Hover any control for advice."), hintArea, juce::Justification::centredLeft, true);
-        }
-    }
-
-    std::vector<Knob*> row;
-    std::vector<Painter*> readouts;
-    GrHistory* hist = nullptr;
-    juce::Rectangle<int> hintArea;
-    std::function<void()> onUpdate;
-};
-
 // ---- Pultec EQ (D-051, mockup v24) ---------------------------------------------------------------------
 /** The response of the Pultec model to a flat signal: the whole curve and its four parts (dashed),
     measured from the model when a control changes (at most every 100 ms while it moves). */
@@ -703,7 +595,7 @@ public:
 class PultecEditor final : public ModuleEditor
 {
 public:
-    explicit PultecEditor (Context& c) : ModuleEditor (c, 1, "passive program EQ, a model of the EQP-1A circuit (wave digital filters)"), response (c)
+    explicit PultecEditor (Context& c) : ModuleEditor (c, cardPultec, "passive program EQ, a model of the EQP-1A circuit (wave digital filters)"), response (c)
     {
         addAndMakeVisible (response);
         readout = &own (std::make_unique<Painter>());
@@ -1144,7 +1036,7 @@ public:
 class MultibandEditor final : public ModuleEditor
 {
 public:
-    explicit MultibandEditor (Context& c) : ModuleEditor (c, 2, "4-band dynamics, drag the yellow handles to move the crossovers"), xo (c)
+    explicit MultibandEditor (Context& c) : ModuleEditor (c, cardMultiband, "4-band dynamics, drag the yellow handles to move the crossovers"), xo (c)
     {
         soloOff.onClick = [this]
         {
@@ -1566,7 +1458,7 @@ public:
 class SaturationEditor final : public ModuleEditor
 {
 public:
-    explicit SaturationEditor (Context& c) : ModuleEditor (c, 5, "six bands like the tonal balance, oversampled, drag a band up or down to set its drive"), graph (c)
+    explicit SaturationEditor (Context& c) : ModuleEditor (c, cardSaturation, "six bands like the tonal balance, oversampled, drag a band up or down to set its drive"), graph (c)
     {
         note.setInterceptsMouseClicks (false, false);
         note.draw = [] (juce::Graphics& g, juce::Rectangle<int> r)
@@ -2271,7 +2163,7 @@ class LowEndEditor final : public ModuleEditor
 public:
     enum Sec { sub, lift, harm, mono, tight, phase, numSecs };
 
-    explicit LowEndEditor (Context& c) : ModuleEditor (c, 3, "sub, bass and harmonics; drag the handles on the graph"), view (c), phaseView (c)
+    explicit LowEndEditor (Context& c) : ModuleEditor (c, cardLowEnd, "sub, bass and harmonics; drag the handles on the graph"), view (c), phaseView (c)
     {
         // header: what the module does now, Match low end, Delta
         auto& readout = own (std::make_unique<Painter>());
@@ -3018,7 +2910,7 @@ class InflatorEditor final : public ModuleEditor
 {
 public:
     explicit InflatorEditor (Context& c)
-        : ModuleEditor (c, 7, "raises the quiet parts of the wave more than the peaks, denser and louder before the limiter"), wave (c), curve (c), harm (c)
+        : ModuleEditor (c, cardInflator, "raises the quiet parts of the wave more than the peaks, denser and louder before the limiter"), wave (c), curve (c), harm (c)
     {
         auto& meter = own (std::make_unique<Painter>());
         meter.setInterceptsMouseClicks (false, false);
@@ -3292,7 +3184,7 @@ class LimiterEditor final : public ModuleEditor
 {
 public:
     explicit LimiterEditor (Context& c)
-        : ModuleEditor (c, 8, "spectral limiter, bands like the ear hears, each band is limited on its own"), time (c), bandView (c),
+        : ModuleEditor (c, cardLimiter, "spectral limiter, bands like the ear hears, each band is limited on its own"), time (c), bandView (c),
           modes (c, "lim_mode", { "Transparent", "Balanced", "Aggressive" }, { "slow, clean, quieter", "for most mixes", "fast, loud, dense" }, "c:li.mode",
                  [] (juce::Graphics& g, juce::Rectangle<float> r, int i)
                  {
@@ -3853,7 +3745,7 @@ public:
 class BusCompEditor final : public ModuleEditor
 {
 public:
-    explicit BusCompEditor (Context& c) : ModuleEditor (c, 4, "glue compressor for the whole mix"), curve (c), meter (c), hist (c)
+    explicit BusCompEditor (Context& c) : ModuleEditor (c, cardBusComp, "glue compressor for the whole mix"), curve (c), meter (c), hist (c)
     {
         for (auto [id, label, tip] : { std::tuple { "bus_thr", "Thresh", "bc.thr" }, { "bus_ratio_v", "Ratio", "bc.ratio" }, { "bus_att", "Attack", "bc.attack" },
                                        { "bus_rel", "Release", "bc.release" }, { "bus_makeup", "Makeup", "bc.makeup" }, { "bus_sc_hpf", "SC HPF", "bc.schpf" },
@@ -4450,7 +4342,7 @@ class StereoEditor final : public ModuleEditor
 {
 public:
     explicit StereoEditor (Context& c)
-        : ModuleEditor (c, 6, "width per band, Low untouched, Guard keeps the mono compatibility"), graph (c), side (c), pill (c)
+        : ModuleEditor (c, cardStereo, "width per band, Low untouched, Guard keeps the mono compatibility"), graph (c), side (c), pill (c)
     {
         setTip (pill, "c:st.guardon");
         addRight (pill, 168);
@@ -4621,33 +4513,15 @@ std::unique_ptr<ModuleEditor> createModuleEditor (Context& ctx, int index)
 {
     switch (index)
     {
-        case 1: return std::make_unique<PultecEditor> (ctx);
-        case 2: return std::make_unique<MultibandEditor> (ctx);
-        case 5: return std::make_unique<SaturationEditor> (ctx);
-        case 3: return std::make_unique<LowEndEditor> (ctx);
-        case 6: return std::make_unique<StereoEditor> (ctx);
-        case 7: return std::make_unique<InflatorEditor> (ctx);
-        case 8: return std::make_unique<LimiterEditor> (ctx);
-        case 4: return std::make_unique<BusCompEditor> (ctx);
-        default: break;
+        case cardPreClean: return createPreCleanEditor (ctx);
+        case cardBusComp: return std::make_unique<BusCompEditor> (ctx);
+        case cardPultec: return std::make_unique<PultecEditor> (ctx);
+        case cardMultiband: return std::make_unique<MultibandEditor> (ctx);
+        case cardSaturation: return std::make_unique<SaturationEditor> (ctx);
+        case cardLowEnd: return std::make_unique<LowEndEditor> (ctx);
+        case cardStereo: return std::make_unique<StereoEditor> (ctx);
+        case cardInflator: return std::make_unique<InflatorEditor> (ctx);
+        default: return std::make_unique<LimiterEditor> (ctx);
     }
-    std::unique_ptr<GenericEditor> e;
-    const auto orange = col::orange;
-    switch (index)
-    {
-        case 0:
-        {
-            e = std::make_unique<GenericEditor> (ctx, 0, "trim, polarity and the subsonic filter", orange,
-                                                 std::vector<KSpec> { { "in_trim", "Trim", "in.trim", true }, { "hpf_freq", "Subsonic", "in.sub" }, { "hpf_slope", "Slope", "in.slope" } });
-            e->knob ("hpf_freq")->setColour (col::yellow);
-            e->knob ("hpf_slope")->setColour (col::text2);
-            e->toggle ("HPF + DC block", "hpf_on", "c:in.hpf", 118);
-            e->toggle (juce::String (juce::CharPointer_UTF8 ("\xc3\x98 R")), "in_pol_r", "c:in.polR", 44);
-            e->toggle (juce::String (juce::CharPointer_UTF8 ("\xc3\x98 L")), "in_pol_l", "c:in.polL", 44);
-            break;
-        }
-        default: break;
-    }
-    return e;
 }
 } // namespace mm::ui

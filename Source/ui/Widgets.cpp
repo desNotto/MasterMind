@@ -346,6 +346,8 @@ void Knob::mouseDown (const juce::MouseEvent& e)
     dragging = true;
     dragNorm = valueNorm();
     attachment->beginGesture();
+    if (onHold)
+        onHold (true);
 }
 
 void Knob::mouseDrag (const juce::MouseEvent& e)
@@ -363,7 +365,11 @@ void Knob::mouseDrag (const juce::MouseEvent& e)
 void Knob::mouseUp (const juce::MouseEvent&)
 {
     if (dragging)
+    {
         attachment->endGesture();
+        if (onHold)
+            onHold (false);
+    }
     dragging = false;
 }
 
@@ -757,11 +763,10 @@ juce::String hzLabel (double f)
 juce::String moduleNameFor (const juce::String& key)
 {
     static const std::vector<std::pair<const char*, const char*>> names {
-        { "pq", "Pultec EQ" }, { "in", "Input" }, { "le", "Low-End" }, { "bc", "Bus Comp" }, { "sat", "Saturation" },
+        { "pq", "Pultec EQ" }, { "in", "Pre-Clean EQ" }, { "pc", "Pre-Clean EQ" }, { "le", "Low-End" }, { "bc", "Bus Comp" }, { "sat", "Saturation" },
         { "if", "Inflator" }, { "li", "Limiter" }, { "mb", "Multiband" }, { "st", "Stereo" }, { "out", "Output" },
         { "pre", "Preset" }, { "lib", "References" }, { "hex", "References" }, { "ref", "Reference" }, { "am", "Auto match" },
-        { "an", "Analyse" }, { "sp", "Spectrum" }, { "tb", "Tonal balance" }, { "lo", "Low-band listen" }, { "sg", "Spectrogram" },
-        { "al", "Album" } };
+        { "an", "Analyse" }, { "sp", "Spectrum" }, { "tb", "Tonal balance" }, { "lo", "Low-band listen" }, { "sg", "Spectrogram" } };
     const auto prefix = key.upToFirstOccurrenceOf (".", false, false);
     if (! key.containsChar ('.'))
         return {};
@@ -778,6 +783,8 @@ juce::String cardKeyFor (const juce::String& prefix)
         return "eq";
     if (prefix == "if")
         return "cl";
+    if (prefix == "pc")
+        return "in";
     return prefix;
 }
 
@@ -814,8 +821,8 @@ std::pair<int, juce::String> bandOf (const juce::String& key, juce::Component* s
 /** The v26 advice of a key: the band-specific entry first ("sat.drive.2"), then the key itself. */
 const tips::DirText* directionFor (juce::String key, int band)
 {
-    if (key.startsWith ("in.pol"))
-        key = "in.pol";
+    if (key.startsWith ("pc.pol"))
+        key = "pc.pol";
     if (band >= 0)
         for (const auto& d : tips::directions())
             if (key + "." + juce::String (band + 1) == d.id)

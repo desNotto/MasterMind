@@ -207,7 +207,7 @@ int runGallery (const juce::File& dir)
     refs.choose (1);
     // every module working
     for (auto [id, v] : std::initializer_list<std::pair<const char*, double>> {
-             { "in_on", 1 }, { "hpf_on", 1 }, { "eq_on", 1 }, { "pq_lo_boost", 4 }, { "pq_lo_atten", 2 }, { "pq_hi_boost", 3 }, { "pq_hi_atten", 2 }, { "pq_lowcut", 25 },
+             { "in_on", 1 }, { "pc_mud_freq", 220 }, { "pc_mud_cut", 2.5 }, { "pc_fizz_freq", 3600 }, { "pc_fizz_cut", 1.8 }, { "pc_side_lc", 1 }, { "pc_trim_auto", 1 }, { "eq_on", 1 }, { "pq_lo_boost", 4 }, { "pq_lo_atten", 2 }, { "pq_hi_boost", 3 }, { "pq_hi_atten", 2 }, { "pq_lowcut", 25 },
              { "mb_on", 1 }, { "lem_on", 1 }, { "lem_sub_on", 1 }, { "lem_sub_amount", 30 }, { "lem_lift_db", 3 }, { "lem_tr_on", 1 }, { "lem_tr_amount", 25 },
              { "lem_harm_char", 2 }, { "lem_tight_amount", 40 }, { "bus_on", 1 }, { "sat_on", 1 }, { "sat_b2_drive", 3 }, { "sat_b4_drive", 1.5 }, { "st_on", 1 },
              { "st_high_width", 120 }, { "clip_on", 1 }, { "lim_on", 1 }, { "lim_drive", 5 } })
@@ -243,7 +243,7 @@ int runGallery (const juce::File& dir)
         };
         // the most expensive components of the Master view with the Multiband editor
         editor->showTab ("Master");
-        editor->selectModule (2);
+        editor->selectModule (3);
         editor->forceUpdate();
         std::function<void (juce::Component&, int)> walk = [&] (juce::Component& c, int depth)
         {
@@ -265,7 +265,7 @@ int runGallery (const juce::File& dir)
             }
         };
         walk (*editor, 0);
-        for (const char* tab : { "Eyes", "Low-End", "Stereo", "Spectrogram", "Album", "References" })
+        for (const char* tab : { "Eyes", "Low-End", "Stereo", "Spectrogram", "References" })
             bench (tab, -1);
         for (int m = 0; m < mm::ui::numModuleCards; ++m)
             bench ("Master", m);
@@ -292,15 +292,32 @@ int runGallery (const juce::File& dir)
     };
     for (int m = 0; m < mm::ui::numModuleCards; ++m)
         shot (1280, 800, "Master", m, "master-" + juce::String (mm::ui::moduleList()[(size_t) m].key) + ".png");
-    for (const char* tab : { "Eyes", "Low-End", "Stereo", "Spectrogram", "Album", "References" })
+    for (const char* tab : { "Eyes", "Low-End", "Stereo", "Spectrogram", "References" })
         shot (1280, 800, tab, -1, juce::String (tab).toLowerCase() + ".png");
     refs.setAverage (true);
     shot (1280, 800, "References", -1, "references-average.png");
     shot (1280, 800, "Eyes", -1, "eyes-average.png");
     refs.setAverage (false);
-    shot (1600, 1000, "Master", 3, "scale125-master-le.png");
+    shot (1600, 1000, "Master", 5, "scale125-master-le.png");
     shot (1920, 1200, "Master", 8, "scale150-master-li.png");
-    shot (640, 400, "Master", 3, "compact-master-le.png");
+    shot (640, 400, "Master", 5, "compact-master-le.png");
+    // D-062: the Pre-Clean EQ (mockup v28): at work, Auto-Listen, at 125 %, compact, in Russian, off
+    {
+        auto& ctx = editor->getContext();
+        shot (1280, 800, "Master", 0, "master-pc.png");
+        ctx.preCleanHold (1);
+        shot (1280, 800, "Master", 0, "master-pc-listen.png");
+        ctx.preCleanHold (0);
+        shot (1600, 1000, "Master", 0, "scale125-master-pc.png");
+        shot (640, 400, "Master", 0, "compact-master-pc.png");
+        mm::ui::setLanguage (mm::ui::Language::russian);
+        shot (1280, 800, "Master", 0, "ru-master-pc.png");
+        mm::ui::setLanguage (mm::ui::Language::english);
+        auto* on = proc.getValueTreeState().getParameter ("in_on");
+        on->setValueNotifyingHost (0.0f);
+        shot (1280, 800, "Master", 0, "master-pc-off.png");
+        on->setValueNotifyingHost (1.0f);
+    }
     // D-060: Stereo (mockup v27) with the guard at work, at 125 %, compact and in Russian
     {
         const auto setP = [&proc] (const char* id, float v)
@@ -370,13 +387,13 @@ int runGallery (const juce::File& dir)
             std::printf ("%s\n", f.getFileName().toRawUTF8());
         };
         mm::ui::setLanguage (mm::ui::Language::russian);
-        tipShot (1280, 800, "Master", 5, "k:sat.drive", "satBand", 1, "tip-master-sat-drive.png");
-        tipShot (1280, 800, "Master", 5, "c:sat.mute", "satBand", 1, "tip-master-sat-mute.png");
-        tipShot (1280, 800, "Master", 2, "k:mb.thresh", "band", 1, "tip-master-mb-thresh.png");
+        tipShot (1280, 800, "Master", 4, "k:sat.drive", "satBand", 1, "tip-master-sat-drive.png");
+        tipShot (1280, 800, "Master", 4, "c:sat.mute", "satBand", 1, "tip-master-sat-mute.png");
+        tipShot (1280, 800, "Master", 3, "k:mb.thresh", "band", 1, "tip-master-mb-thresh.png");
         tipShot (1280, 800, "Eyes", -1, "c:tb.mode", nullptr, 0, "tip-eyes-tbmode.png");
         tipShot (1280, 800, "Low-End", -1, "c:lo.listen", nullptr, 0, "tip-lowend-listen.png");
-        tipShot (1600, 1000, "Master", 3, "k:le.lift", nullptr, 0, "tip-scale125-le-lift.png");
-        tipShot (640, 400, "Master", 3, "k:le.lift", nullptr, 0, "tip-compact-le-lift.png");
+        tipShot (1600, 1000, "Master", 5, "k:le.lift", nullptr, 0, "tip-scale125-le-lift.png");
+        tipShot (640, 400, "Master", 5, "k:le.lift", nullptr, 0, "tip-compact-le-lift.png");
         // a row of Checks: the advice opens under the row
         {
             editor->setSize (1280, 800);
@@ -466,7 +483,7 @@ int main (int argc, char** argv)
                 juce::MessageManager::getInstance()->runDispatchLoopUntil (35);
                 dynamic_cast<MasterMindEditor*> (e.get())->forceUpdate();
             }
-            for (const char* tab : { "Eyes", "Low-End", "Stereo", "Spectrogram", "Album", "References", "Master" })
+            for (const char* tab : { "Eyes", "Low-End", "Stereo", "Spectrogram", "References", "Master" })
             {
                 dynamic_cast<MasterMindEditor*> (e.get())->showTab (tab);
                 dynamic_cast<MasterMindEditor*> (e.get())->forceUpdate();
@@ -548,22 +565,22 @@ int main (int argc, char** argv)
         int w, h;
         const char* tab;
         bool monitor;
-        int module = 2; // Master editor: 0 Input ... 8 Limiter (D-050: no Output card)
+        int module = 3; // Master editor: 0 Pre-Clean ... 8 Limiter (D-062 order) (D-050: no Output card)
     };
-    const Shot shots[] = { { 1280, 800, "Master", false, 2 },     { 1280, 800, "Master", false, 1 },  { 1280, 800, "Master", false, 5 },
-                           { 1280, 800, "Master", false, 4 },     { 1280, 800, "Master", false, 8 },  { 1280, 800, "Eyes", false },
-                           { 1536, 960, "Master", true, 2 },      { 1536, 960, "Master", false, 5 },  { 1536, 960, "Eyes", false },
-                           { 640, 400, "Overview", false },       { 640, 400, "Overview", true },     { 640, 400, "Master", false, 2 },
-                           { 640, 400, "Master", false, 5 },      { 1280, 800, "Low-End", false },    { 1280, 800, "Stereo", false },
-                           { 1280, 800, "Spectrogram", false },   { 1280, 800, "Album", false },      { 960, 600, "Master", false, 2 },
-                           { 960, 600, "Eyes", false },           { 480, 300, "Overview", false },    { 720, 460, "Master", false, 1 },
-                           { 1000, 640, "Master", false, 2 },     { 1000, 640, "Master", false, 5 },  { 3840, 2160, "Master", false, 2 },
+    const Shot shots[] = { { 1280, 800, "Master", false, 3 },     { 1280, 800, "Master", false, 2 },  { 1280, 800, "Master", false, 4 },
+                           { 1280, 800, "Master", false, 1 },     { 1280, 800, "Master", false, 8 },  { 1280, 800, "Eyes", false },
+                           { 1536, 960, "Master", true, 3 },      { 1536, 960, "Master", false, 4 },  { 1536, 960, "Eyes", false },
+                           { 640, 400, "Overview", false },       { 640, 400, "Overview", true },     { 640, 400, "Master", false, 3 },
+                           { 640, 400, "Master", false, 4 },      { 1280, 800, "Low-End", false },    { 1280, 800, "Stereo", false },
+                           { 1280, 800, "Spectrogram", false },   { 960, 600, "Master", false, 3 },
+                           { 960, 600, "Eyes", false },           { 480, 300, "Overview", false },    { 720, 460, "Master", false, 2 },
+                           { 1000, 640, "Master", false, 3 },     { 1000, 640, "Master", false, 4 },  { 3840, 2160, "Master", false, 3 },
                            { 1280, 800, "References", false },   { 1536, 960, "References", false }, { 640, 400, "References", false },
-                           { 1536, 960, "Album", false },         { 960, 600, "Eyes", true },          { 1280, 800, "Master", false, 6 },
+                           { 960, 600, "Eyes", true },          { 1280, 800, "Master", false, 6 },
                            { 1536, 960, "Master", false, 6 },     { 640, 400, "Master", false, 6 },
-                           { 1280, 800, "Master", false, 3 },     { 1536, 960, "Master", false, 3 }, { 640, 400, "Master", false, 3 },
-                           { 1280, 800, "Master", false, 7 },     { 1280, 800, "Master", false, 8 }, { 1000, 640, "Master", false, 4 },
-                           { 1536, 960, "Master", false, 8 },     { 1600, 1000, "Master", false, 3 }, { 1920, 1200, "Master", false, 8 },
+                           { 1280, 800, "Master", false, 5 },     { 1536, 960, "Master", false, 5 }, { 640, 400, "Master", false, 5 },
+                           { 1280, 800, "Master", false, 7 },     { 1280, 800, "Master", false, 8 }, { 1000, 640, "Master", false, 1 },
+                           { 1536, 960, "Master", false, 8 },     { 1600, 1000, "Master", false, 5 }, { 1920, 1200, "Master", false, 8 },
                            { 1920, 1200, "References", false },   { 1280, 800, "Eyes", false } };
     int failures = 0;
     // every module editor at the reference size and at the smallest full-mode window
@@ -677,7 +694,7 @@ int main (int argc, char** argv)
         {
             editor->setSize (w, h);
             editor->showTab ("Master");
-            editor->selectModule (3);
+            editor->selectModule (5);
             for (int i = 0; i < 8; ++i)
             {
                 feedAudio (proc, 0.25);
@@ -706,7 +723,7 @@ int main (int argc, char** argv)
         juce::String id (d.id);
         if (id.getLastCharacter() >= '1' && id.getLastCharacter() <= '6' && id.dropLastCharacters (1).endsWithChar ('.'))
             id = id.dropLastCharacters (2);
-        bool found = id == "in.pol";
+        bool found = id == "pc.pol";
         for (const auto& k : mm::ui::tips::knobs())
             found = found || id == k.id;
         for (const auto& c : mm::ui::tips::controls())
@@ -728,8 +745,8 @@ int main (int argc, char** argv)
         for (auto [tip, prop, val] : { std::tuple { "k:mb.thresh", "band", 1 }, { "k:sat.drive", "satBand", 1 }, { "k:sat.drive", "satBand", 5 },
                                         { "k:pq.loboost", "", 0 }, { "k:pq.lowcut", "", 0 }, { "k:le.sub.amount", "", 0 }, { "k:le.lift", "", 0 },
                                         { "k:le.trans", "", 0 }, { "k:st.mid", "", 0 }, { "k:li.again", "", 0 }, { "k:bc.thr", "", 0 }, { "c:le.solo", "", 0 },
-                                        { "c:in.hpf", "", 0 }, { "c:mb.bypass", "band", 3 }, { "k:if.effect", "", 0 }, { "c:sat.mute", "satBand", 2 },
-                                        { "c:sat.type", "satBand", 0 }, { "c:in.polL", "", 0 }, { "m:li", "", 0 }, { "k:st.lr", "", 0 }, { "c:st.solo", "", 0 },
+                                        { "c:pc.auto", "", 0 }, { "c:mb.bypass", "band", 3 }, { "k:if.effect", "", 0 }, { "c:sat.mute", "satBand", 2 },
+                                        { "c:sat.type", "satBand", 0 }, { "c:pc.polL", "", 0 }, { "m:in", "", 0 }, { "k:pc.mudf", "", 0 }, { "k:pc.fizzc", "", 0 }, { "c:pc.listen", "", 0 }, { "c:sp.pcview", "", 0 }, { "m:li", "", 0 }, { "k:st.lr", "", 0 }, { "c:st.solo", "", 0 },
                                         { "c:st.corrband", "", 0 }, { "c:st.lrmeter", "", 0 }, { "k:st.bal", "", 0 } })
         {
             fake.getProperties().clear();
@@ -751,7 +768,7 @@ int main (int argc, char** argv)
     {
         editor->setSize (1280, 800);
         editor->showTab (tab);
-        editor->selectModule (5);
+        editor->selectModule (4);
         for (int i = 0; i < 4; ++i)
         {
             juce::MessageManager::getInstance()->runDispatchLoopUntil (40);

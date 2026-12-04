@@ -1,9 +1,8 @@
-// Presets (spec 9), references (7.1-7.3) and album (7.4) tests.
+// Presets (spec 9) and references (7.1-7.3) tests.
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include "TestHost.h"
-#include "album/Album.h"
 #include "presets/PresetManager.h"
 #include "reference/ReferenceLibrary.h"
 #include "reference/TrackAnalysis.h"
@@ -182,43 +181,6 @@ TEST_CASE ("Reference corridor: percentiles with 3+ tracks, fixed 1.5 dB otherwi
     CHECK (t4.spectrum[10] == Approx (1.5f));
     CHECK (t4.low[10] == Approx (0.3f).margin (0.01));
     CHECK (t4.high[10] == Approx (2.7f).margin (0.01));
-}
-
-TEST_CASE ("Album file survives reopening and a concurrent write", "[album]")
-{
-    TempDir tmp;
-    juce::String err;
-    mm::album::AlbumFile a, b;
-    const auto file = tmp.dir.getChildFile ("Test.mastermind-album");
-    REQUIRE (a.create (file, "Test", err));
-    mm::reference::TrackAnalysis t1, t2;
-    t1.name = "Song 1";
-    t1.spectrum.assign (mm::reference::spectrumFreqs().size(), 0.0f);
-    t1.integrated = -9.0;
-    t1.tonal[1] = 2.0;
-    t2 = t1;
-    t2.name = "Song 2";
-    t2.integrated = -11.0;
-    REQUIRE (a.storePassport (t1, err));
-    REQUIRE (b.open (file, err));
-    juce::Thread::sleep (1100); // file times have a resolution of up to a second
-    REQUIRE (b.storePassport (t2, err)); // another instance writes
-    a.reloadIfChanged();
-    CHECK (a.album().tracks.size() == 2);
-
-    mm::album::AlbumFile c;
-    REQUIRE (c.open (file, err));
-    CHECK (c.album().tracks.size() == 2);
-    const auto target = c.album().target (nullptr);
-    CHECK (target.integrated == Approx (-10.0));
-    const auto hints = mm::album::albumHints (c.album(), target);
-    CHECK (hints.size() == 2);
-    CHECK (hints[0].startsWith ("Track 1:"));
-
-    file.replaceWithText ("{ broken");
-    mm::album::AlbumFile d;
-    CHECK_FALSE (d.open (file, err));
-    CHECK (err.isNotEmpty());
 }
 
 TEST_CASE ("Generate docs/PARAMETERS.md", "[.docs]")

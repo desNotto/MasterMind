@@ -59,6 +59,13 @@ class FreqRamp
 public:
     void reset (double hz) noexcept { r.reset (std::log (hz)); }
     void setTarget (double hz, int samples) noexcept { r.setTarget (std::log (hz), samples / controlBlock + 1); }
+    /** As setTarget(), but an unchanged target keeps the running ramp (D-062). */
+    void retarget (double hz, int samples) noexcept
+    {
+        const double t = std::log (hz);
+        if (t != r.targetValue())
+            r.setTarget (t, samples / controlBlock + 1);
+    }
     double next() noexcept { return std::exp (r.next()); }
     bool isRamping() const noexcept { return r.isRamping(); }
     double value() const noexcept { return std::exp (r.value()); }

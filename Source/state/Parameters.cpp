@@ -54,13 +54,15 @@ std::vector<Spec> build()
     v.push_back (c ("quality", "Quality", choice::quality, 0, false));
 
     // ---- 4.1 Input and subsonic filter -----------------------------------------------------
-    v.push_back (b ("in_on", "Input On", true));
-    v.push_back (f ("in_trim", "Input Trim", -24.0f, 24.0f, 0.0f, Unit::dB));
-    v.push_back (b ("in_pol_l", "Input Polarity L", false));
-    v.push_back (b ("in_pol_r", "Input Polarity R", false));
-    v.push_back (b ("hpf_on", "Subsonic On", false));
-    v.push_back (f ("hpf_freq", "Subsonic Freq", 15.0f, 60.0f, 25.0f, Unit::hz, 30.0f));
-    v.push_back (c ("hpf_slope", "Subsonic Slope", choice::slopeHpf, 1));
+    // D-062: the Input module became the Pre-Clean EQ (pc_*, appended); in_on, the trim and the
+    // polarity stay, the Subsonic IDs (hpf_*) are unused. Off by default like the other modules.
+    v.push_back (b ("in_on", "Pre-Clean On", false));
+    v.push_back (f ("in_trim", "Pre-Clean Trim", -24.0f, 24.0f, 0.0f, Unit::dB));
+    v.push_back (b ("in_pol_l", "Pre-Clean Polarity L", false));
+    v.push_back (b ("in_pol_r", "Pre-Clean Polarity R", false));
+    v.push_back (b ("hpf_on", "Subsonic On (unused)", false));
+    v.push_back (f ("hpf_freq", "Subsonic Freq (unused)", 15.0f, 60.0f, 25.0f, Unit::hz, 30.0f));
+    v.push_back (c ("hpf_slope", "Subsonic Slope (unused)", choice::slopeHpf, 1));
 
     // ---- 4.2 EQ: D-051 the Pultec EQ (pq_*, appended) replaced the Dynamic EQ; eq_on switches the
     // module, the eq_b*, eq_phase and rs_* IDs stay unused ("(unused)" in their names)
@@ -323,6 +325,18 @@ std::vector<Spec> build()
     v.back().automatable = false;
     v.push_back (b ("st_solo_high", "Stereo High Side Solo", false));
     v.back().automatable = false;
+
+    // D-062: the Pre-Clean EQ (mockup v28), appended
+    v.push_back (f ("pc_sub_freq", "Pre-Clean Sub Freq", 18.0f, 35.0f, 24.0f, Unit::hz));
+    v.push_back (f ("pc_mud_freq", "Pre-Clean Mud Freq", 130.0f, 450.0f, 250.0f, Unit::hz, 242.0f));
+    v.push_back (f ("pc_mud_cut", "Pre-Clean Mud Cut", 0.0f, 4.5f, 0.0f, Unit::dBCut, 0.0f, 0.1f));
+    v.push_back (f ("pc_fizz_freq", "Pre-Clean Fizz Freq", 2200.0f, 6500.0f, 3500.0f, Unit::hz, 3782.0f));
+    v.push_back (f ("pc_fizz_cut", "Pre-Clean Fizz Cut", 0.0f, 4.0f, 0.0f, Unit::dBCut, 0.0f, 0.1f));
+    v.push_back (b ("pc_side_lc", "Pre-Clean Side Low-Cut", false));
+    v.push_back (b ("pc_listen", "Pre-Clean Auto-Listen", true));
+    v.back().automatable = false;
+    v.push_back (b ("pc_trim_auto", "Pre-Clean Auto Trim", false));
+    v.back().automatable = false;
     return v;
 }
 } // namespace
@@ -372,6 +386,7 @@ juce::String formatWith (const Spec& spec, float value, int decimals)
         case Unit::dBTP: return signedDb (value, decimals < 0 ? 1 : decimals) + " dBTP";
         case Unit::dBFS: return signedDb (value, decimals < 0 ? 1 : decimals) + " dBFS";
         case Unit::lufs: return signedDb (value, decimals < 0 ? 1 : decimals) + " LUFS";
+        case Unit::dBCut: return signedDb (-value, decimals < 0 ? 1 : decimals) + " dB";
         case Unit::hz:
             if (value >= 1000.0f)
                 return juce::String (value / 1000.0f, value >= 10000.0f ? 1 : 2) + " kHz";
@@ -402,6 +417,7 @@ float knobStep (const Spec& spec)
     switch (spec.unit)
     {
         case Unit::ratio:
+        case Unit::dBCut:
         case Unit::dBTP: return 0.1f;
         case Unit::none: return spec.maxValue - spec.minValue <= 20.0f ? 0.1f : 1.0f;
         default: return 1.0f;
@@ -565,5 +581,18 @@ bool migrateCompressors (std::map<juce::String, float>& values)
         values[mbXo (i)] = find (mbXo (i))->defaultValue;
     return true;
 }
+bool migratePreClean (std::map<juce::String, float>& values)
+{
+    if (values.count ("pc_sub_freq") > 0)
+        return false;
+    const auto get = [&values] (const juce::String& id, float fallback) { const auto it = values.find (id); return it != values.end() ? it->second : fallback; };
+    const bool hpf = get ("hpf_on", 0.0f) >= 0.5f;
+    values["pc_sub_freq"] = hpf ? juce::jlimit (18.0f, 35.0f, get ("hpf_freq", 25.0f)) : 18.0f;
+    values["in_on"] = get ("in_on", 1.0f); // the Input was on by default
+    values["pc_mud_cut"] = 0.0f;
+    values["pc_fizz_cut"] = 0.0f;
+    values["pc_side_lc"] = 0.0f;
+    values["pc_trim_auto"] = 0.0f;
+    return true;
+}
 } // namespace mm::params
-

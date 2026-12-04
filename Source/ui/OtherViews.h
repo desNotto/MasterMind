@@ -59,23 +59,4 @@ private:
     juce::String readout;
 };
 
-/** Album tab (7.4) with passports, album target, hints, overlays and chain snapshots. */
-class AlbumView final : public juce::Component
-{
-public:
-    explicit AlbumView (Context& c);
-    void resized() override;
-    void paint (juce::Graphics&) override;
-    void mouseUp (const juce::MouseEvent&) override;
-    void update();
-
-private:
-    void storePassport();
-    Context& ctx;
-    Btn newAlbum { "New album..." }, openAlbum { "Open album..." }, store { "Store passport" };
-    Dropdown targetMode;
-    juce::Rectangle<int> table, hints, overlay, bars, guide;
-    int rowH = 26;
-    std::unique_ptr<juce::FileChooser> chooser;
-};
 } // namespace mm::ui

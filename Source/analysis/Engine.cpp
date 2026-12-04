@@ -107,16 +107,6 @@ void Engine::push (const float* inL, const float* inR, const float* outL, const 
     fifo.finishedWrite (written);
 }
 
-reference::TrackAnalysis Engine::makePassport (const juce::String& trackName)
-{
-    const juce::ScopedLock sl (prepareLock);
-    auto p = reference::fromAnalyzer (outTap, (double) samplesSinceReset / fs);
-    const auto& h = outTap.loudness().shortTermHistory();
-    p.shortTerm.assign (h.begin(), h.end());
-    p.name = trackName;
-    return p;
-}
-
 std::vector<float> Engine::outSpectrumNormalised()
 {
     const juce::ScopedLock sl (prepareLock);

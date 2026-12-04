@@ -35,7 +35,8 @@ enum class Unit
     degrees,
     dBTP,
     dBFS,
-    lufs
+    lufs,
+    dBCut // D-062: a positive cut amount, printed as a negative gain ("-2.5 dB")
 };
 
 struct Spec
@@ -77,6 +78,11 @@ bool migrateSaturation (std::map<juce::String, float>& values);
     with it off, the bands take the new defaults. The crossovers take the new defaults (120, 650,
     5500 Hz). Every value is clamped to the new ranges. Returns true when something was migrated. */
 bool migrateCompressors (std::map<juce::String, float>& values);
+
+/** D-062 state version 4: the Input module became the Pre-Clean EQ. The old Subsonic filter maps to
+    Sub Clean (hpf_freq clamped to 18..35 Hz when hpf_on, the lowest 18 Hz otherwise), the trim,
+    polarity and on switch stay. Returns true when something was migrated. */
+bool migratePreClean (std::map<juce::String, float>& values);
 
 /** Text for a parameter value with its unit, as shown in the UI ("4.80 kHz", "-2.5 dB"). */
 juce::String formatValue (const Spec& spec, float value);

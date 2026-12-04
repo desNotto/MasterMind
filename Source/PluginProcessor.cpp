@@ -7,7 +7,7 @@ namespace
 {
 const juce::Identifier stateType { "MasterMindState" };
 const juce::Identifier stateVersionKey { "stateVersion" };
-constexpr int stateVersion = 3; // 2: six-band Saturation (D-047), 3: four-band Multiband, new Bus Comp (D-048)
+constexpr int stateVersion = 4; // 2: six-band Saturation (D-047), 3: four-band Multiband, new Bus Comp (D-048), 4: Pre-Clean EQ (D-062)
 } // namespace
 
 /** Background worker: rebuilds linear-phase kernels and keeps the reported latency current. */
@@ -65,7 +65,6 @@ void MasterMindProcessor::syncExtraState()
     extraState.removeAllChildren (nullptr);
     extraState.appendChild (presets->toState(), nullptr);
     extraState.appendChild (references->toState(), nullptr);
-    extraState.setProperty ("album", album.getFile().getFullPathName(), nullptr);
     extraState.setProperty ("correction1", correctionFiles[0].getFullPathName(), nullptr);
     extraState.setProperty ("correction2", correctionFiles[1].getFullPathName(), nullptr);
     extraState.setProperty ("correctionStrength", correctionStrength, nullptr);
@@ -107,12 +106,6 @@ void MasterMindProcessor::restoreExtraState()
 {
     presets->fromState (extraState.getChildWithName ("Preset"));
     references->fromState (extraState.getChildWithName ("References"));
-    const juce::String albumPath = extraState.getProperty ("album", "");
-    if (albumPath.isNotEmpty() && juce::File::isAbsolutePath (albumPath) && juce::File (albumPath).existsAsFile())
-    {
-        juce::String err;
-        album.open (juce::File (albumPath), err);
-    }
     for (int i = 0; i < 2; ++i)
     {
         const juce::String path = extraState.getProperty ("correction" + juce::String (i + 1), "");
@@ -246,6 +239,8 @@ void MasterMindProcessor::getStateInformation (juce::MemoryBlock& destData)
         syncExtraState();
     auto state = parameters.copyState();
     state.setProperty (stateVersionKey, stateVersion, nullptr);
+    // D-062: the Auto Trim gain, so a project starts where it was (not a parameter: it is measured)
+    state.setProperty ("pcAutoTrimDb", chain.getPreClean().autoTrimDb(), nullptr);
     state.removeChild (state.getChildWithName ("Extra"), nullptr);
     state.appendChild (extraState.createCopy(), nullptr);
 
@@ -266,17 +261,19 @@ void MasterMindProcessor::setStateInformation (const void* data, int sizeInBytes
         return;
 
     // Version 1 is the first format with parameters; version 2 has the six-band Saturation (D-047);
-    // version 3 the four-band Multiband and the new Bus Comp (D-048).
-    if ((int) state.getProperty (stateVersionKey, 1) < 3)
+    // version 3 the four-band Multiband and the new Bus Comp (D-048); version 4 the Pre-Clean EQ (D-062).
+    const int loadedVersion = (int) state.getProperty (stateVersionKey, 1);
+    if (loadedVersion < 4)
     {
         std::map<juce::String, float> values;
         for (const auto& c : state)
             if (c.hasType ("PARAM"))
                 values[c.getProperty ("id").toString()] = (float) (double) c.getProperty ("value");
         const auto before = values;
-        const bool sat = mm::params::migrateSaturation (values);
-        const bool comp = mm::params::migrateCompressors (values);
-        if (sat || comp)
+        const bool sat = loadedVersion < 3 && mm::params::migrateSaturation (values);
+        const bool comp = loadedVersion < 3 && mm::params::migrateCompressors (values);
+        const bool pre = mm::params::migratePreClean (values);
+        if (sat || comp || pre)
             for (const auto& [id, value] : values)
             {
                 const auto it = before.find (id);
@@ -291,6 +288,13 @@ void MasterMindProcessor::setStateInformation (const void* data, int sizeInBytes
                 }
                 node.setProperty ("value", value, nullptr);
             }
+    }
+    if (state.hasProperty ("pcAutoTrimDb"))
+    {
+        const auto autoTrim = state.getChildWithProperty ("id", "pc_trim_auto");
+        if (autoTrim.isValid() && (double) autoTrim.getProperty ("value") >= 0.5)
+            chain.setAutoTrimStart ((float) (double) state.getProperty ("pcAutoTrimDb"));
+        state.removeProperty ("pcAutoTrimDb", nullptr);
     }
     const auto extra = state.getChildWithName ("Extra");
     if (extra.isValid())

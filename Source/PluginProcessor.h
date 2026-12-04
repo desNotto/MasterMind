@@ -1,6 +1,5 @@
 #pragma once
 
-#include "album/Album.h"
 #include "analysis/Engine.h"
 #include "dsp/LoadMeter.h"
 #include "dsp/MasterChain.h"
@@ -64,7 +63,6 @@ public:
     // Message-thread services that live as long as the plugin instance
     mm::presets::PresetManager& getPresets() noexcept { return *presets; }
     mm::reference::ReferenceLibrary& getReferences() noexcept { return *references; }
-    mm::album::AlbumFile& getAlbum() noexcept { return album; }
 
     /** Copies preset, reference and album state into the project state (message thread). */
     void syncExtraState();
@@ -91,7 +89,6 @@ private:
     std::unique_ptr<Worker> worker;
     std::unique_ptr<mm::presets::PresetManager> presets;
     std::unique_ptr<mm::reference::ReferenceLibrary> references;
-    mm::album::AlbumFile album;
     void restoreExtraState();
 
     juce::AudioBuffer<float> inCopy, delayedIn;

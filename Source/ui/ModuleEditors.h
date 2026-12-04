@@ -13,7 +13,20 @@ struct ModuleInfo
     const char* name;
     const char* onParam;
 };
-inline constexpr int numModuleCards = 9; // D-050: Input ... Limiter (no Output card)
+inline constexpr int numModuleCards = 9; // D-050: Pre-Clean ... Limiter (no Output card)
+/** Card indices in the D-062 signal order. */
+enum Card : int
+{
+    cardPreClean = 0,
+    cardBusComp,
+    cardPultec,
+    cardMultiband,
+    cardSaturation,
+    cardLowEnd,
+    cardStereo,
+    cardInflator,
+    cardLimiter
+};
 const std::array<ModuleInfo, numModuleCards>& moduleList();
 
 /** Module bar (mockup v5): ten tiles with an on/off LED, a status line and a gain reduction bar.
@@ -83,6 +96,8 @@ protected:
 };
 
 std::unique_ptr<ModuleEditor> createModuleEditor (Context& c, int moduleIndex);
+/** D-062: the Pre-Clean EQ editor (PreCleanEditor.cpp, mockup v28). */
+std::unique_ptr<ModuleEditor> createPreCleanEditor (Context& c);
 
 /** Lays out knobs in one row from the left; returns the used width. */
 int layoutKnobRow (juce::Rectangle<int> row, const std::vector<Knob*>& ks, int gap = 4);

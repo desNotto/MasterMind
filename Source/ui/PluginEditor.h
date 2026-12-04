@@ -47,6 +47,8 @@ public:
 
     /** For the layout test harness. */
     juce::Component& getRoot() noexcept;
+    /** The shared editor state (UI harness). */
+    mm::ui::Context& getContext() noexcept { return ctx; }
     void showTab (const juce::String& name);
     void forceUpdate()
     {
@@ -95,7 +97,6 @@ private:
     std::unique_ptr<mm::ui::LowEndView> lowEnd;
     std::unique_ptr<mm::ui::StereoView> stereo;
     std::unique_ptr<mm::ui::SpectrogramView> spectrogram;
-    std::unique_ptr<mm::ui::AlbumView> albumView;
     std::unique_ptr<mm::ui::ReferencesView> refsView;
     std::unique_ptr<mm::ui::RefPlayer> player;
     std::unique_ptr<mm::ui::TipCard> tipCard;
