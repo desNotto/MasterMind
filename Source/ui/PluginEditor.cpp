@@ -190,6 +190,10 @@ public:
         addAndMakeVisible (options);
         setTip (options, "c:opt");
         options.onClick = [this] { showOptions(); };
+        // D-063: the processing mode for small host buffers, next to the CPU figure
+        mode.attach (ctx.apvts, "proc_mode");
+        setTip (mode, "c:opt.mode");
+        addAndMakeVisible (mode);
     }
 
     void showOptions()
@@ -280,6 +284,8 @@ public:
         const int rw = juce::roundToInt (std::max (juce::GlyphArrangement::getStringWidth (f, r1), juce::GlyphArrangement::getStringWidth (f, r2))) + 4;
         auto right = r.removeFromRight (rw);
         r.removeFromRight (16);
+        if (mode.isVisible())
+            r.setRight (mode.getX() - 12); // the mode switch sits left of the CPU block
         const int lineH = small ? 13 : 15;
         auto lines = right.withSizeKeepingCentre (right.getWidth(), 2 * lineH + 2);
         g.setColour (col::text3);
@@ -298,10 +304,22 @@ public:
 
     juce::Rectangle<int> bypassArea;
 
-    void resized() override { options.setBounds (getWidth() - 26 - 18, 2, 24, getHeight() - 4); }
+    void resized() override
+    {
+        options.setBounds (getWidth() - 26 - 18, 2, 24, getHeight() - 4);
+        // D-063: room for the widest CPU and latency lines, then the mode switch
+        const bool small = getHeight() < 34;
+        const auto f = font (small ? 10.5f : 12.0f);
+        const int rw = juce::roundToInt (juce::GlyphArrangement::getStringWidth (f, tr ("Latency") + " 99999 " + tr ("samples") + " (999 ms)")) + 4;
+        const int mw = mode.preferredWidth (small ? 10.5f : 11.5f);
+        const int right = getWidth() - (small ? 8 : 12) - 26 - 18 - rw - 16;
+        mode.setVisible (right - mw > getWidth() / 2);
+        mode.setBounds (juce::Rectangle<int> (right - mw, 0, mw, getHeight()).withSizeKeepingCentre (mw, small ? 20 : 22));
+    }
 
     Context& ctx;
     Btn options { juce::String (juce::CharPointer_UTF8 ("\xe2\x9a\x99")) };
+    Segmented mode { { "Normal", "Low buffer" } };
 };
 
 // ---- Editor ---------------------------------------------------------------------------------------------
@@ -373,7 +391,6 @@ MasterMindEditor::MasterMindEditor (MasterMindProcessor& p) : AudioProcessorEdit
 MasterMindEditor::~MasterMindEditor()
 {
     stopTimer();
-    processorRef.getChain().setPreCleanListen (0); // D-062: no Auto-Listen without the window
     for (auto* prm : processorRef.getParameters())
         prm->removeListener (this);
     processorRef.onStateRestored = nullptr;
@@ -674,7 +691,6 @@ void MasterMindEditor::timerCallback()
 {
     // D-059: while the host is stopped no new analysis arrives; the views then repaint only after a
     // parameter change, a mouse move, or at the 4 Hz keep-alive (nothing they show can change)
-    ctx.pushPreListen(); // D-062: a wheel turn plays its band for a moment only
     const bool newSnapshot = ctx.engine.copySnapshot (ctx.snap, lastSerial);
     if (newSnapshot)
         lastSerial = ctx.snap.serial;

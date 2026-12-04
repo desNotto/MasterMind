@@ -212,7 +212,6 @@ const std::map<juce::String, juce::String>& russianTable()
         add ("bell, cut only, 8-string boom", "колокол · только вырез · гул 8 струн");
         add ("bell, cut only, harsh distortion", "колокол · только вырез · резкость перегруза");
         add ("bell, cut only", "колокол · только вырез");
-        add ("listening", "слушаете");
         add ("auto", "авто");
         add ("auto: narrower as the cut deepens", "авто: чем глубже вырез, тем уже");
         add ("rumble below the kick goes; the kick stays", "гул ниже бочки уходит, бочка остаётся");
@@ -225,20 +224,15 @@ const std::map<juce::String, juce::String>& russianTable()
         add ("signal path", "путь сигнала");
         add ("normal", "норма");
         add ("off", "выкл");
-        add ("85 Hz Â· sides only", "85 Hz · только бока");
-        add ("hold a Freq knob to hear its band", "держите ручку Freq, чтобы слышать полосу");
-        add ("hold Freq", "держите Freq");
-        add ("Pre-Clean view", "Pre-Clean");
-        add ("Normal", "Обычный");
-        add ("In + Out", "Вход + выход");
-        add ("In", "Вход");
-        add ("Out", "Выход");
+        add ("85 Hz · sides only", "85 Hz · только бока");
         add ("Pre-Clean curve", "кривая Pre-Clean");
-        add ("Side low-cut", "срез низа Side");
         add ("loudest resonance", "самый громкий резонанс");
         add ("drag a dot: each band stays in its zone and only cuts", "тащите точку: полоса остаётся в своей зоне и только вырезает");
-        add ("Listening", "Слушаете");
-        add ("release to cut", "отпустите — снова вырез");
+        // D-063 manual solo and module overlays on the spectrum
+        add ("solo", "соло");
+        add ("drag a yellow line to move a crossover", "тащите жёлтую линию, чтобы сдвинуть раздел полос");
+        add ("drag a dot up or down to set the drive of the band", "тащите точку вверх или вниз, чтобы задать drive полосы");
+        add ("drag a line or the Lift dot", "тащите линию или точку Lift");
         return m;
     }();
     return t;

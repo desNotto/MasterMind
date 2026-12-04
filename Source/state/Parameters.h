@@ -137,6 +137,7 @@ inline const juce::StringArray limBands { "Classic", "8", "16", "26" };
 inline const juce::StringArray dither { "Off", "TPDF", "Noise-shaped" };
 inline const juce::StringArray ditherBits { "16 bit", "24 bit" };
 inline const juce::StringArray quality { "Auto", "Normal", "High" };
+inline const juce::StringArray procMode { "Normal", "Low buffer" }; // D-063
 inline const juce::StringArray pqLoFreq { "20 Hz", "30 Hz", "60 Hz", "100 Hz" };
 inline const juce::StringArray pqHiFreq { "3 kHz", "4 kHz", "5 kHz", "8 kHz", "10 kHz", "12 kHz", "16 kHz" };
 inline const juce::StringArray pqHiAttenFreq { "5 kHz", "10 kHz", "20 kHz" };

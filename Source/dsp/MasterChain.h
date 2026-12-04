@@ -64,6 +64,8 @@ public:
     /** D-056: the Limiter is on but idle (Drive 0 dB, every loudness stage at 0): it passes the audio
         unchanged, so switching it on never changes the sound. */
     bool isLimiterIdle() const noexcept;
+    /** D-063: the Low buffer mode (real time only): minimum-phase Multiband, 2x oversampling. */
+    bool lowBufferMode() const noexcept;
 
     /** D-050 solo listen: true when the last process() call has a soloed band to play; soloOut()
         holds it, aligned with the chain output. The chain output itself stays the whole mix. */
@@ -80,7 +82,6 @@ public:
     const Limiter& getLimiter() const noexcept { return limModule; }
     const PreClean& getPreClean() const noexcept { return preModule; }
     /** Any thread: D-062 Auto-Listen of the Pre-Clean (0 none, 1 Mud, 2 Fizz), set while a Freq knob is held. */
-    void setPreCleanListen (int band) noexcept { preListen.store (band, std::memory_order_relaxed); }
     /** Any thread: the Auto Trim gain to start from (project restore, D-062). */
     void setAutoTrimStart (float db) noexcept { preModule.setAutoTrimStart (db); }
 
@@ -120,7 +121,6 @@ private:
     std::unique_ptr<ParamPtrs> ptrs;
 
     PreClean preModule;
-    std::atomic<int> preListen { 0 };
     PultecEq eqModule; // slot 1 (D-051: the Pultec EQ replaced the Dynamic EQ)
     Multiband mbModule;
     LowEnd lowEndModule;

@@ -333,10 +333,16 @@ std::vector<Spec> build()
     v.push_back (f ("pc_fizz_freq", "Pre-Clean Fizz Freq", 2200.0f, 6500.0f, 3500.0f, Unit::hz, 3782.0f));
     v.push_back (f ("pc_fizz_cut", "Pre-Clean Fizz Cut", 0.0f, 4.0f, 0.0f, Unit::dBCut, 0.0f, 0.1f));
     v.push_back (b ("pc_side_lc", "Pre-Clean Side Low-Cut", false));
-    v.push_back (b ("pc_listen", "Pre-Clean Auto-Listen", true));
+    v.push_back (b ("pc_listen", "Pre-Clean Auto-Listen (unused)", true)); // D-063: replaced by pc_solo_mud / pc_solo_fizz
     v.back().automatable = false;
     v.push_back (b ("pc_trim_auto", "Pre-Clean Auto Trim", false));
     v.back().automatable = false;
+    // D-063: manual band solo of the Pre-Clean, and the processing mode for small host buffers
+    v.push_back (b ("pc_solo_mud", "Pre-Clean Mud Solo", false));
+    v.back().automatable = false;
+    v.push_back (b ("pc_solo_fizz", "Pre-Clean Fizz Solo", false));
+    v.back().automatable = false;
+    v.push_back (c ("proc_mode", "Processing Mode", choice::procMode, 0, false));
     return v;
 }
 } // namespace

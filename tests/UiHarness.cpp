@@ -305,9 +305,9 @@ int runGallery (const juce::File& dir)
     {
         auto& ctx = editor->getContext();
         shot (1280, 800, "Master", 0, "master-pc.png");
-        ctx.preCleanHold (1);
-        shot (1280, 800, "Master", 0, "master-pc-listen.png");
-        ctx.preCleanHold (0);
+        ctx.setPreCleanSolo (1, true);
+        shot (1280, 800, "Master", 0, "master-pc-solo.png");
+        ctx.setPreCleanSolo (1, false);
         shot (1600, 1000, "Master", 0, "scale125-master-pc.png");
         shot (640, 400, "Master", 0, "compact-master-pc.png");
         mm::ui::setLanguage (mm::ui::Language::russian);
@@ -461,10 +461,139 @@ int runGallery (const juce::File& dir)
     return 0;
 }
 
+/** Crackle hunt (MM_CRACKLE=1): the real processor with its threads, a two-sine input in host-like
+    block sizes; prints the peak above 6 kHz (the clean output has nothing there). */
+int runCrackle()
+{
+    for (double fs : { 44100.0, 48000.0, 96000.0 })
+        for (int maxBlock : { 128, 512, 1024, 2048 })
+            for (int variant = 0; variant < 3; ++variant)
+            {
+                MasterMindProcessor proc;
+                proc.setPlayConfigDetails (2, 2, fs, maxBlock);
+                proc.prepareToPlay (fs, maxBlock);
+                auto& st = proc.getValueTreeState();
+                const auto set = [&] (const char* id, float v) { if (auto* p = st.getParameter (id)) p->setValueNotifyingHost (p->convertTo0to1 (v)); };
+                if (variant == 1)
+                    for (auto* id : { "in_on", "bus_on", "eq_on", "mb_on", "sat_on", "lem_on", "st_on", "clip_on", "lim_on" })
+                        set (id, 1.0f);
+                juce::Thread::sleep (200);
+                const int total = (int) (fs * 6.0);
+                juce::AudioBuffer<float> out (2, total);
+                juce::MidiBuffer midi;
+                juce::Random r (3);
+                const double twoPi = 6.283185307179586;
+                for (int start = 0; start < total;)
+                {
+                    const int n = std::min (total - start, variant == 2 ? 1 + r.nextInt (maxBlock) : maxBlock);
+                    juce::AudioBuffer<float> b (2, n);
+                    for (int i = 0; i < n; ++i)
+                    {
+                        const double t = (start + i) / fs;
+                        b.setSample (0, i, (float) (0.2 * std::sin (twoPi * 60.0 * t) + 0.1 * std::sin (twoPi * 250.0 * t)));
+                        b.setSample (1, i, (float) (0.2 * std::sin (twoPi * 60.0 * t + 0.3) + 0.1 * std::sin (twoPi * 250.0 * t + 0.5)));
+                    }
+                    proc.processBlock (b, midi);
+                    for (int ch = 0; ch < 2; ++ch)
+                        out.copyFrom (ch, start, b, ch, 0, n);
+                    start += n;
+                    if ((start / maxBlock) % 8 == 0)
+                        juce::Thread::sleep (1);
+                }
+                double peak = 0.0;
+                int at = -1;
+                for (int ch = 0; ch < 2; ++ch)
+                {
+                    juce::IIRFilter a, c;
+                    a.setCoefficients (juce::IIRCoefficients::makeHighPass (fs, 6000.0, 0.54));
+                    c.setCoefficients (juce::IIRCoefficients::makeHighPass (fs, 6000.0, 1.31));
+                    for (int i = 0; i < total; ++i)
+                    {
+                        const double y = c.processSingleSampleRaw (a.processSingleSampleRaw (out.getSample (ch, i)));
+                        if (i > total / 3 && std::abs (y) > peak)
+                        {
+                            peak = std::abs (y);
+                            at = i;
+                        }
+                    }
+                }
+                std::printf ("fs %6.0f block %4d %-12s HF peak %7.1f dBFS at %d (lat %d)\n", fs, maxBlock,
+                             variant == 0 ? "off" : variant == 1 ? "all on" : "off,random", 20.0 * std::log10 (std::max (peak, 1e-12)), at,
+                             proc.getLatencySamples());
+                proc.releaseResources();
+            }
+    return 0;
+}
+
+/** Real-time budget per host block (MM_RTBENCH=1): average and worst processBlock time as a share
+    of the block duration. A block over 100 % is a dropout (a click) in the host. */
+int runRtBench()
+{
+    const double fs = 48000.0;
+    const char* ids[] = { "in_on", "bus_on", "eq_on", "mb_on", "sat_on", "lem_on", "st_on", "clip_on", "lim_on" };
+    const auto only = juce::SystemStats::getEnvironmentVariable ("MM_RTBENCH", {});
+    for (int variant = 0; variant < 12; ++variant)
+        for (int block : { 32, 64, 256 })
+        {
+            if (only == "all" && variant != 10 && variant != 11)
+                continue;
+            MasterMindProcessor proc;
+            proc.setPlayConfigDetails (2, 2, fs, block);
+            proc.prepareToPlay (fs, block);
+            auto& st = proc.getValueTreeState();
+            const auto set = [&] (const char* id, float v) { if (auto* p = st.getParameter (id)) p->setValueNotifyingHost (p->convertTo0to1 (v)); };
+            for (int m = 0; m < 9; ++m)
+                set (ids[m], variant == m + 1 || variant >= 10 ? 1.0f : 0.0f);
+            set ("pc_mud_cut", 2.0f);
+            set ("pc_fizz_cut", 1.5f);
+            set ("lim_drive", 6.0f);
+            set ("clip_drive", 3.0f);
+            if (variant == 11)
+                set ("proc_mode", 1.0f);
+            juce::Thread::sleep (300); // the worker builds the linear-phase kernels
+            juce::AudioBuffer<float> b (2, block);
+            juce::MidiBuffer midi;
+            juce::Random r (5);
+            const int blocks = (int) (fs * 4.0 / block);
+            double sum = 0.0, worst = 0.0;
+            int over50 = 0, over100 = 0;
+            const double budget = block / fs;
+            for (int n = 0; n < blocks; ++n)
+            {
+                for (int ch = 0; ch < 2; ++ch)
+                    for (int i = 0; i < block; ++i)
+                        b.setSample (ch, i, 0.3f * (r.nextFloat() * 2.0f - 1.0f));
+                const auto t0 = juce::Time::getHighResolutionTicks();
+                proc.processBlock (b, midi);
+                const double t = juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - t0);
+                if (n > blocks / 6)
+                {
+                    sum += t;
+                    worst = std::max (worst, t);
+                    over50 += t > 0.5 * budget;
+                    over100 += t > budget;
+                }
+                const double left = budget - t;
+                if (left > 0.002)
+                    juce::Thread::sleep ((int) (left * 1000.0) - 1);
+            }
+            const int counted = blocks - blocks / 6 - 1;
+            std::printf ("%-12s block %3d  avg %5.1f %%  worst %6.1f %%  >50%%: %d  >100%%: %d of %d  latency %d\n",
+                         variant == 0 ? "off" : variant >= 10 ? (variant == 10 ? "all normal" : "all lowbuf") : ids[variant - 1], block,
+                         100.0 * sum / counted / budget, 100.0 * worst / budget, over50, over100, counted, proc.getLatencySamples());
+            proc.releaseResources();
+        }
+    return 0;
+}
+
 int main (int argc, char** argv)
 {
     std::setvbuf (stdout, nullptr, _IONBF, 0); // progress stays visible if a step crashes
     juce::ScopedJuceInitialiser_GUI gui;
+    if (juce::SystemStats::getEnvironmentVariable ("MM_RTBENCH", {}).isNotEmpty())
+        return runRtBench();
+    if (juce::SystemStats::getEnvironmentVariable ("MM_CRACKLE", {}).isNotEmpty())
+        return runCrackle();
     if (const auto g = juce::SystemStats::getEnvironmentVariable ("MM_GALLERY", {}); g.isNotEmpty())
         return runGallery (juce::File (g));
 
@@ -746,7 +875,7 @@ int main (int argc, char** argv)
                                         { "k:pq.loboost", "", 0 }, { "k:pq.lowcut", "", 0 }, { "k:le.sub.amount", "", 0 }, { "k:le.lift", "", 0 },
                                         { "k:le.trans", "", 0 }, { "k:st.mid", "", 0 }, { "k:li.again", "", 0 }, { "k:bc.thr", "", 0 }, { "c:le.solo", "", 0 },
                                         { "c:pc.auto", "", 0 }, { "c:mb.bypass", "band", 3 }, { "k:if.effect", "", 0 }, { "c:sat.mute", "satBand", 2 },
-                                        { "c:sat.type", "satBand", 0 }, { "c:pc.polL", "", 0 }, { "m:in", "", 0 }, { "k:pc.mudf", "", 0 }, { "k:pc.fizzc", "", 0 }, { "c:pc.listen", "", 0 }, { "c:sp.pcview", "", 0 }, { "m:li", "", 0 }, { "k:st.lr", "", 0 }, { "c:st.solo", "", 0 },
+                                        { "c:sat.type", "satBand", 0 }, { "c:pc.polL", "", 0 }, { "m:in", "", 0 }, { "k:pc.mudf", "", 0 }, { "k:pc.fizzc", "", 0 }, { "c:pc.solomud", "", 0 }, { "c:opt.mode", "", 0 }, { "m:li", "", 0 }, { "k:st.lr", "", 0 }, { "c:st.solo", "", 0 },
                                         { "c:st.corrband", "", 0 }, { "c:st.lrmeter", "", 0 }, { "k:st.bal", "", 0 } })
         {
             fake.getProperties().clear();

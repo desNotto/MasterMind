@@ -3,6 +3,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "TestHost.h"
+#include "dsp/Filters.h"
 #include "dsp/PreClean.h"
 
 #include <cmath>
@@ -213,7 +214,7 @@ TEST_CASE ("Pre-Clean: turning every knob over its range is smooth (D-062 accept
     }
 }
 
-TEST_CASE ("Pre-Clean: Auto-Listen plays a narrow band to the ears only, release returns (D-062)", "[dsp][preclean]")
+TEST_CASE ("Pre-Clean: band Solo plays a narrow band to the ears only, off returns (D-063)", "[dsp][preclean]")
 {
     juce::Random random (21);
     juce::AudioBuffer<float> mix (2, 48000);
@@ -225,7 +226,7 @@ TEST_CASE ("Pre-Clean: Auto-Listen plays a narrow band to the ears only, release
         onlyPreClean (h);
         h.set ("pc_mud_cut", 2.0f);
         h.chain.prepare (fs, 512, false);
-        h.chain.setPreCleanListen (listen);
+        h.set ("pc_solo_mud", (float) listen);
         auto out = mix;
         double tapE = 0.0, mixE = 0.0;
         for (int s = 0; s < out.getNumSamples(); s += 512)
@@ -249,7 +250,7 @@ TEST_CASE ("Pre-Clean: Auto-Listen plays a narrow band to the ears only, release
             CHECK (tapE < 0.15 * mixE); // a narrow band of white noise
             CHECK (tapE > 0.01 * mixE);
             // released: the solo tap fades out and stops
-            h.chain.setPreCleanListen (0);
+            h.set ("pc_solo_mud", 0.0f);
             juce::AudioBuffer<float> more (2, 512);
             mmtest::fillNoise (more, random, 0.3f);
             for (int k = 0; k < 4; ++k)
@@ -262,15 +263,18 @@ TEST_CASE ("Pre-Clean: Auto-Listen plays a narrow band to the ears only, release
         for (int i = 0; i < mix.getNumSamples(); ++i)
             REQUIRE (outs[0].getSample (c, i) == outs[1].getSample (c, i));
 
-    // Auto-Listen switched off: holding a knob does nothing
+    // D-063: no solo by itself; the old Auto-Listen switch does nothing now
     Host h;
     onlyPreClean (h);
-    h.set ("pc_listen", 0.0f);
+    h.set ("pc_mud_cut", 2.0f);
+    h.set ("pc_listen", 1.0f);
     h.chain.prepare (fs, 512, false);
-    h.chain.setPreCleanListen (1);
     auto b = mix;
     mmtest::runChain (h, b, 512);
     CHECK_FALSE (h.chain.soloActive());
+    h.set ("pc_solo_fizz", 1.0f);
+    mmtest::runChain (h, b, 512);
+    CHECK (h.chain.soloActive());
 }
 
 TEST_CASE ("Pre-Clean: Auto Trim brings the input to -16 LUFS and then holds (D-062)", "[dsp][preclean]")
@@ -320,4 +324,69 @@ TEST_CASE ("Pre-Clean: old projects keep their sound (state version 4, D-062)", 
 
     std::map<juce::String, float> current { { "pc_sub_freq", 24.0f } };
     CHECK_FALSE (mm::params::migratePreClean (current));
+}
+
+namespace
+{
+/** Peak (dBFS) of the output above about 6 kHz for a 60 Hz + 250 Hz input, run in random host
+    block sizes; crackle shows here because the clean output has nothing up there. */
+double crackleDb (Host& h, int maxBlock, unsigned seed, double seconds = 8.0, bool randomBlocks = true, bool kernels = false)
+{
+    h.chain.prepare (fs, maxBlock, false);
+    const int total = (int) (fs * seconds);
+    juce::AudioBuffer<float> b (2, total);
+    for (int i = 0; i < total; ++i)
+    {
+        const double t = i / fs;
+        b.setSample (0, i, (float) (0.2 * std::sin (twoPi * 60.0 * t) + 0.1 * std::sin (twoPi * 250.0 * t)));
+        b.setSample (1, i, (float) (0.2 * std::sin (twoPi * 60.0 * t + 0.3) + 0.1 * std::sin (twoPi * 250.0 * t + 0.5)));
+    }
+    juce::Random r ((juce::int64) seed);
+    int nextBuild = 0;
+    for (int start = 0; start < total;)
+    {
+        if (kernels && start >= nextBuild)
+        {
+            h.chain.updateLinearPhase(); // the worker thread of the plugin, every 50 ms
+            nextBuild += 2400;
+        }
+        const int n = std::min (total - start, randomBlocks ? 1 + r.nextInt (maxBlock) : maxBlock);
+        float* chans[2] = { b.getWritePointer (0) + start, b.getWritePointer (1) + start };
+        juce::AudioBuffer<float> view (chans, 2, n);
+        h.chain.process (view);
+        start += n;
+    }
+    const auto hp = mm::dsp::Coeffs::highpass (fs, 6000.0, 0.54);
+    const auto hp2 = mm::dsp::Coeffs::highpass (fs, 6000.0, 1.31);
+    double peak = 0.0;
+    for (int ch = 0; ch < 2; ++ch)
+    {
+        mm::dsp::Biquad a, c;
+        a.setCoeffs (hp);
+        c.setCoeffs (hp2);
+        for (int i = 0; i < total; ++i)
+        {
+            const double y = c.process (a.process (b.getSample (ch, i)));
+            if (i > total / 4)
+                peak = std::max (peak, std::abs (y));
+        }
+    }
+    return 20.0 * std::log10 (std::max (peak, 1.0e-12));
+}
+} // namespace
+
+TEST_CASE ("Pre-Clean: no crackle with typical settings in random host block sizes", "[dsp][preclean][crackle]")
+{
+    Host h;
+    onlyPreClean (h);
+    h.set ("pc_trim_auto", 1.0f);
+    h.set ("pc_sub_freq", 24.0f);
+    h.set ("pc_mud_freq", 220.0f);
+    h.set ("pc_mud_cut", 2.5f);
+    h.set ("pc_fizz_freq", 3600.0f);
+    h.set ("pc_fizz_cut", 1.8f);
+    h.set ("pc_side_lc", 1.0f);
+    const double db = crackleDb (h, 512, 3);
+    INFO ("HF peak " << db << " dBFS");
+    CHECK (db < -90.0);
 }

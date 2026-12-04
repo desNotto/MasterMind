@@ -24,7 +24,7 @@ namespace
 struct ParamPtrsImpl
 {
     using A = std::atomic<float>*;
-    A quality, inTrim, polL, polR, pcSub, pcMudF, pcMudC, pcFizzF, pcFizzC, pcSide, pcListen, pcAuto;
+    A quality, procMode, inTrim, polL, polR, pcSub, pcMudF, pcMudC, pcFizzF, pcFizzC, pcSide, pcSoloMud, pcSoloFizz, pcAuto;
     A pqLoFreq, pqLoBoost, pqLoAtten, pqHiFreq, pqHiBoost, pqHiBw, pqHiAttenFreq, pqHiAtten, pqOut, pqLowCut, pqHighCut;
     A mbType;
     std::array<A, Multiband::numXo> mbXo {};
@@ -47,6 +47,7 @@ ParamPtrsImpl resolve (const params::Raw& r)
     using namespace params;
     ParamPtrsImpl p {};
     p.quality = r.get ("quality");
+    p.procMode = r.get ("proc_mode");
     p.inTrim = r.get ("in_trim");
     p.polL = r.get ("in_pol_l");
     p.polR = r.get ("in_pol_r");
@@ -56,7 +57,8 @@ ParamPtrsImpl resolve (const params::Raw& r)
     p.pcFizzF = r.get ("pc_fizz_freq");
     p.pcFizzC = r.get ("pc_fizz_cut");
     p.pcSide = r.get ("pc_side_lc");
-    p.pcListen = r.get ("pc_listen");
+    p.pcSoloMud = r.get ("pc_solo_mud");
+    p.pcSoloFizz = r.get ("pc_solo_fizz");
     p.pcAuto = r.get ("pc_trim_auto");
     p.pqLoFreq = r.get ("pq_lo_freq");
     p.pqLoBoost = r.get ("pq_lo_boost");
@@ -265,7 +267,15 @@ float MasterChain::p (const char* id) const noexcept { return raw.value (id); }
 float MasterChain::p (const juce::String& id) const noexcept { return raw.value (id); }
 
 PultecEq::Settings MasterChain::pultecSnapshot() const { return pqFrom (*ptrs); }
-Multiband::Settings MasterChain::multibandSnapshot() const { return mbFrom (*ptrs); }
+Multiband::Settings MasterChain::multibandSnapshot() const
+{
+    auto s = mbFrom (*ptrs);
+    if (lowBufferMode())
+        s.linearPhase = false; // D-063: no convolution in the Low buffer mode
+    return s;
+}
+
+bool MasterChain::lowBufferMode() const noexcept { return ! offlineMode && iv (ptrs->procMode) == 1; }
 
 void MasterChain::readSettings() noexcept
 {
@@ -282,10 +292,12 @@ void MasterChain::readSettings() noexcept
     in.fizzFreq = v (q.pcFizzF);
     in.fizzCut = -v (q.pcFizzC);
     in.sideLowCut = bv (q.pcSide);
-    in.listen = bv (q.pcListen) ? std::clamp (preListen.load (std::memory_order_relaxed), 0, 2) : 0;
+    in.listen = bv (q.pcSoloMud) ? 1 : (bv (q.pcSoloFizz) ? 2 : 0); // D-063: manual solo only
 
     eqModule.settings = pqFrom (q);
     mbModule.settings = mbFrom (q);
+    if (lowBufferMode())
+        mbModule.settings.linearPhase = false;
 
     auto& le = lowEndModule.settings;
     le.monoOn = bv (q.monoOn);
@@ -391,7 +403,8 @@ void MasterChain::readSettings() noexcept
     out.bits = iv (q.outBits);
 
     const int quality = iv (q.quality);
-    const bool high = quality == 2 || (quality == 0 && offlineMode);
+    // D-063: the Low buffer mode keeps 2x oversampling whatever the Quality (real time only)
+    const bool high = ! lowBufferMode() && (quality == 2 || (quality == 0 && offlineMode));
     satModule.setHighQuality (high);
     inflModule.setHighQuality (high);
     eqModule.setHighQuality (high);

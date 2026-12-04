@@ -31,31 +31,17 @@ struct Context
     int spectrumMode = 0;    // 0 real time, 1 average, 2 peak hold
     bool delta = false;      // spectrum delta view
     int selectedModule = 3;  // module shown in the Master editor (0 Pre-Clean ... 8 Limiter, D-062), Multiband first
-    bool preCleanView = true; // D-062: the spectrum shows the Pre-Clean view while the Pre-Clean is selected
 
-    /** D-062 Auto-Listen: a Mud (1) or Fizz (2) Freq control held by the mouse, or turned by the
-        wheel or the keyboard (the band then plays for a short moment). pushPreListen() hands the
-        band to the chain (editor timer). */
-    void preCleanHold (int band)
+    /** D-063: the soloed Pre-Clean band (0 none, 1 Mud, 2 Fizz), set by its Solo button. */
+    int preCleanSolo() const { return param ("pc_solo_mud") >= 0.5f ? 1 : (param ("pc_solo_fizz") >= 0.5f ? 2 : 0); }
+    /** The band the user hears now (0 none): a band soloed and the module on. */
+    int preCleanListening() const { return param ("in_on") >= 0.5f ? preCleanSolo() : 0; }
+    /** Solo of a Pre-Clean band on or off; the other band's solo goes off. */
+    void setPreCleanSolo (int band, bool on)
     {
-        preHold = band;
-        pushPreListen();
+        setParam ("pc_solo_mud", band == 1 && on ? 1.0f : 0.0f);
+        setParam ("pc_solo_fizz", band == 2 && on ? 1.0f : 0.0f);
     }
-    void preCleanNudge (int band)
-    {
-        preNudge = band;
-        preNudgeUntil = juce::Time::getMillisecondCounterHiRes() + 450.0;
-        pushPreListen();
-    }
-    int preCleanListenBand() const
-    {
-        if (preHold != 0)
-            return preHold;
-        return juce::Time::getMillisecondCounterHiRes() < preNudgeUntil ? preNudge : 0;
-    }
-    /** The band the user hears now (0 none): Auto-Listen on and the module on. */
-    int preCleanListening() const { return param ("pc_listen") >= 0.5f && param ("in_on") >= 0.5f ? preCleanListenBand() : 0; }
-    void pushPreListen() { proc.getChain().setPreCleanListen (preCleanListenBand()); }
 
     /** Navigation (set by the editor). */
     std::function<void (const juce::String&)> showTab;
@@ -75,7 +61,5 @@ struct Context
     }
 
 private:
-    int preHold = 0, preNudge = 0;
-    double preNudgeUntil = 0.0;
 };
 } // namespace mm::ui

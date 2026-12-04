@@ -240,7 +240,23 @@ public:
         fizz,
         options
     };
-    PcCard (Context& c, Kind k) : ctx (c), kind (k) {}
+    PcCard (Context& c, Kind k) : ctx (c), kind (k)
+    {
+        // D-063: the Solo button of a bell band (manual, latching); the other band's solo goes off
+        if (kind == mud || kind == fizz)
+        {
+            const char* id = kind == mud ? "pc_solo_mud" : "pc_solo_fizz";
+            const char* other = kind == mud ? "pc_solo_fizz" : "pc_solo_mud";
+            solo.attach (ctx.apvts, id);
+            setTip (solo, kind == mud ? "c:pc.solomud" : "c:pc.solofizz");
+            solo.onClick = [this, other]
+            {
+                if (solo.getToggleState())
+                    ctx.setParam (other, 0.0f);
+            };
+            addAndMakeVisible (solo);
+        }
+    }
 
     juce::Colour colour() const { return kind == sub ? subColour : (kind == mud ? mudColour : (kind == fizz ? fizzColour : sideColour)); }
     bool listening() const { return (kind == mud && ctx.preCleanListening() == 1) || (kind == fizz && ctx.preCleanListening() == 2); }
@@ -254,6 +270,8 @@ public:
     void resized() override
     {
         auto r = getLocalBounds().reduced (10, 8);
+        if (kind == mud || kind == fizz)
+            solo.setBounds (r.getRight() - 26, r.getY() - 1, 26, 20);
         r.removeFromTop (34); // title and subtitle
         if (! compact && kind != options)
         {
@@ -316,9 +334,9 @@ public:
         g.drawText (tr (titles[kind]), titleRow.withTrimmedLeft (16), juce::Justification::centredLeft, true);
         if (lis)
         {
-            const auto t = tr ("listening");
+            const auto t = tr ("solo");
             const float w = juce::GlyphArrangement::getStringWidth (font (11.5f, true), t) + 30.0f;
-            juce::Rectangle<float> pill ((float) titleRow.getRight() - w, (float) titleRow.getY(), w, 18.0f);
+            juce::Rectangle<float> pill ((float) titleRow.getRight() - 32.0f - w, (float) titleRow.getY(), w, 18.0f);
             g.setColour (c);
             g.fillRoundedRectangle (pill, 9.0f);
             drawPhones (g, pill.getX() + 7.0f, pill.getY() + 2.0f, col::tipText);
@@ -350,12 +368,6 @@ public:
                 range (knobs[0]->getBounds(), kind == mud ? "130" + dots + "450 Hz" : "2.2" + dots + "6.5 kHz");
                 range (knobs[1]->getBounds(), "0" + dots + fmtMinus (kind == mud ? -4.5 : -4.0, 1) + " dB");
             }
-        }
-        // the headphones at the Freq knob: Auto-Listen plays this band while the knob is held
-        if ((kind == mud || kind == fizz) && ! knobs.empty() && ctx.param ("pc_listen") >= 0.5f)
-        {
-            const auto kb = knobs[0]->getBounds();
-            drawPhones (g, (float) kb.getCentreX() + 17.0f, (float) kb.getY() - 1.0f, lis ? c : col::text3);
         }
         if (! barArea.isEmpty())
         {
@@ -475,6 +487,7 @@ public:
 private:
     Context& ctx;
     Kind kind;
+    Btn solo { "S", true };
     juce::Rectangle<int> graphArea, rangeArea, barArea, qArea, noteArea, statusArea;
 };
 
@@ -485,8 +498,7 @@ public:
     explicit PreCleanEditor (Context& c)
         : ModuleEditor (c, cardPreClean, "cleans the mix before compression, cuts only, zero latency"), trim (c), autoPill (c),
           subCard (c, PcCard::sub), mudCard (c, PcCard::mud), fizzCard (c, PcCard::fizz), optCard (c, PcCard::options),
-          sideSwitch (c, "pc_side_lc", "Side Low-Cut", u8 ("85 Hz \xc2\xb7 sides only"), "85 Hz", false),
-          listenSwitch (c, "pc_listen", "Auto-Listen", "hold a Freq knob to hear its band", "hold Freq", true)
+          sideSwitch (c, "pc_side_lc", "Side Low-Cut", u8 ("85 Hz \xc2\xb7 sides only"), "85 Hz", false)
     {
         polL.attach (ctx.apvts, "in_pol_l");
         polR.attach (ctx.apvts, "in_pol_r");
@@ -511,18 +523,10 @@ public:
             k->setDialSize (40.0f);
             k->getProperties().set ("w", 76);
         }
-        // Auto-Listen: a held Freq knob plays its band; a wheel or keyboard turn plays it for a moment
-        mf.onHold = [this] (bool h) { ctx.preCleanHold (h ? 1 : 0); };
-        ff.onHold = [this] (bool h) { ctx.preCleanHold (h ? 2 : 0); };
-        mf.onUserChange = [this] { ctx.preCleanNudge (1); };
-        ff.onUserChange = [this] { ctx.preCleanNudge (2); };
         setTip (sideSwitch, "c:pc.side");
-        setTip (listenSwitch, "c:pc.listen");
         sideSwitch.titleCompact = "Side LC";
-        listenSwitch.titleCompact = "Listen";
         optCard.addAndMakeVisible (sideSwitch);
-        optCard.addAndMakeVisible (listenSwitch);
-        optCard.switches = { &sideSwitch, &listenSwitch };
+        optCard.switches = { &sideSwitch };
         path.draw = [this] (juce::Graphics& g, juce::Rectangle<int> r) { paintPath (g, r); };
         addAndMakeVisible (path);
     }
@@ -534,7 +538,7 @@ public:
         ModuleEditor::update();
         // D-061: repaint only when something shown changed
         juce::String sig;
-        for (auto* id : { "pc_sub_freq", "pc_mud_freq", "pc_mud_cut", "pc_fizz_freq", "pc_fizz_cut", "pc_side_lc", "pc_listen", "pc_trim_auto", "in_trim", "in_on", "in_pol_l", "in_pol_r" })
+        for (auto* id : { "pc_sub_freq", "pc_mud_freq", "pc_mud_cut", "pc_fizz_freq", "pc_fizz_cut", "pc_side_lc", "pc_solo_mud", "pc_solo_fizz", "pc_trim_auto", "in_trim", "in_on", "in_pol_l", "in_pol_r" })
             sig << ctx.param (id) << ',';
         const auto& pc = ctx.proc.getChain().getPreClean();
         sig << ctx.preCleanListening() << ',' << juce::roundToInt (pc.autoTrimDb() * 10.0f) << ',' << juce::roundToInt (pc.inputLufs() * 10.0f);
@@ -553,7 +557,7 @@ protected:
     {
         for (auto* c : { &subCard, &mudCard, &fizzCard, &optCard })
             c->compact = compact;
-        sideSwitch.compact = listenSwitch.compact = compact;
+        sideSwitch.compact = compact;
     }
 
     void layoutBody (juce::Rectangle<int> r) override
@@ -640,7 +644,7 @@ private:
     AutoPill autoPill;
     Btn polL { u8 ("\xc3\x98 L"), true }, polR { u8 ("\xc3\x98 R"), true };
     PcCard subCard, mudCard, fizzCard, optCard;
-    PcSwitch sideSwitch, listenSwitch;
+    PcSwitch sideSwitch;
     struct PathPainter final : public juce::Component
     {
         std::function<void (juce::Graphics&, juce::Rectangle<int>)> draw;
