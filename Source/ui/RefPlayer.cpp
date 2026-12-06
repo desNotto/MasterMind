@@ -296,7 +296,8 @@ void RefPlayer::mouseUp (const juce::MouseEvent&)
 void RefPlayer::paint (juce::Graphics& g)
 {
     g.fillAll (col::bg);
-    drawPanel (g, getLocalBounds().toFloat().reduced (0.5f), col::panel, 8.0f);
+    markPanel (*this);
+    drawPanel (g, getLocalBounds().toFloat().reduced (0.5f));
 
     const auto* ref = ctx.monitoring.currentReferenceForUi();
     const bool loading = ctx.refs.isLoadingPlayback();

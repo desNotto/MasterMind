@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>MasterMind classic v36 (proposed) - the classic look, refined</title>
+<!--
+  Mockup v36 (2026-12-06, PROPOSED, not approved). The user dropped the new skins (v29-v35): the classic look of 0.7.40
+  is neater. v36 keeps the classic palette (Theme.h), fonts, layout and controls, and refines the details:
+  - one step of depth on the panels (top light, soft shadow), radius 10 on panels, 8 on cards and displays, 6 on keys;
+  - quiet keys; "on" keys keep the classic selection blue with a crisp edge;
+  - knobs: thin track with round ends, the value arc in the colour of its band (Multiband), soft cap, white pointer;
+  - one meaning per colour: band colours (Sub blue, Low-mid green, High-mid orange, Air purple) mark everything that
+    belongs to a band (spectrum names, crossover handles and chips, card top line, knob arcs, GR bars); orange is the
+    signal; blue is the selection;
+  - the spectrum on a sunk screen, softer grid, a thin glow on the output curve;
+  - the selected module tile in blue (it was orange), the checks as small icon badges, tabular numbers everywhere.
+  The real 0.7.40 window is in before-0.7.40-1280x800.png for comparison.
+  URL options: ?scale=1.2 (1536x960), ?states=1, ?main=1.
+-->
+<style>
+:root {
+  --bg: #111317; --panel: #171a20; --panel2: #1d2129; --sunk: #0d0f13; --line: #272c35; --line2: #343a46;
+  --text: #e8eaee; --text2: #a4acb9; --text3: #6f7786;
+  --blue: #4ea1ff; --selBlue: #2b4a73; --orange: #ff9f43; --yellow: #ffd84d;
+  --ok: #3ccf91; --warn: #f2c23a; --bad: #ff5468;
+  --b1: #4ea1ff; --b2: #3ccf91; --b3: #ff9f43; --b4: #b07cff;
+  --amber: var(--orange); --amberGlow: transparent; --brass1: #343a46; --brass2: #2a2f39; --brass3: #1d2129;
+  --font: "Segoe UI Variable Text", "Segoe UI", Arial, sans-serif;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: #050608; font-family: var(--font); color: var(--text); -webkit-font-smoothing: antialiased; }
+.stage { width: 1280px; height: 800px; position: relative; overflow: hidden; transform-origin: 0 0; }
+.window { position: absolute; inset: 0; }
+/* background: the classic colour with a very soft vignette */
+.window.metal { background: radial-gradient(140% 100% at 50% 0%, #15181d 0%, #111317 55%, #0e1014 100%); }
+
+/* panels: the classic colours, one step of depth (top light, soft shadow), radius 10 */
+.panel { position: absolute; border-radius: 10px;
+  background: linear-gradient(180deg, #1a1e25 0%, #171a20 40%, #15181e 100%);
+  border: 1px solid #252a33;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.045), 0 1px 0 rgba(0,0,0,.6), 0 8px 20px rgba(0,0,0,.35); }
+.panel.brass { }
+.panel.band { border-radius: 8px; background: linear-gradient(180deg, #1c2028, #181b22); border-color: #2a2f39; box-shadow: inset 0 1px 0 rgba(255,255,255,.04); }
+.panel.band::before { content: ""; position: absolute; left: 10px; right: 10px; top: -1px; height: 2px; border-radius: 0 0 2px 2px; background: var(--bc); opacity: .85; }
+.screw { display: none; }
+.ptitle { position: absolute; left: 14px; top: 11px; font-size: 12.5px; font-weight: 600; letter-spacing: .1px; color: #eef0f3; }
+.psub { color: var(--text3); font-size: 11px; font-weight: 400; margin-left: 8px; }
+.hdrline { position: absolute; left: 0; right: 0; height: 1px; background: linear-gradient(90deg, transparent, #262b34 6%, #262b34 94%, transparent); }
+
+/* buttons: quiet by default; on = the classic selection blue with a crisp edge */
+.btn { position: relative; display: inline-flex; align-items: center; justify-content: center; height: 24px; padding: 0 10px;
+  font-size: 11.5px; color: var(--text2); border-radius: 6px; white-space: nowrap;
+  background: linear-gradient(180deg, #20242c, #1b1f26); border: 1px solid #2c313b; box-shadow: inset 0 1px 0 rgba(255,255,255,.04); }
+.btn.on, .seg span.on { color: #fff; font-weight: 600; border-color: #3b6bab;
+  background: linear-gradient(180deg, #31578a, #2b4a73); box-shadow: inset 0 1px 0 rgba(255,255,255,.12), 0 0 0 1px rgba(78,161,255,.12); }
+.btn.dim { color: #4a515e; }
+.seg { display: inline-flex; padding: 2px; gap: 2px; border-radius: 8px; height: 28px; background: var(--sunk); border: 1px solid #232831; box-shadow: inset 0 1px 2px rgba(0,0,0,.5); }
+.seg span { position: relative; display: flex; align-items: center; padding: 0 10px; font-size: 11.5px; color: var(--text2); border-radius: 6px; border: 1px solid transparent; white-space: nowrap; }
+.seg span.act { color: var(--text); background: #1f232b; border-color: #2c313b; }
+.combo { display: inline-flex; align-items: center; justify-content: space-between; height: 26px; padding: 0 10px; font-size: 11.5px; color: var(--text);
+  background: var(--sunk); border: 1px solid #252a33; border-radius: 6px; box-shadow: inset 0 1px 2px rgba(0,0,0,.4); white-space: nowrap; }
+.combo::after { content: ""; width: 6px; height: 6px; margin-left: 8px; margin-top: -3px; border-right: 1.5px solid var(--text3); border-bottom: 1.5px solid var(--text3); transform: rotate(45deg); }
+
+/* S M A: outline letters, filled when on */
+.sq { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 5px; font-size: 10.5px; font-weight: 700;
+  background: #15181e; border: 1px solid #2c313b; }
+.sq.s { color: var(--ok); } .sq.m { color: var(--bad); } .sq.a { color: var(--orange); }
+.sq.s.on { background: var(--ok); border-color: var(--ok); color: #06261a; }
+.sq.m.on { background: var(--bad); border-color: var(--bad); color: #2a050b; }
+.sq.a.on { background: var(--orange); border-color: var(--orange); color: #2a1500; }
+
+/* power LED */
+.led { width: 8px; height: 8px; border-radius: 50%; display: inline-block; background: var(--ok); box-shadow: 0 0 0 2px rgba(60,207,145,.15), 0 0 6px rgba(60,207,145,.5); }
+.led.off { background: #3a404b; box-shadow: none; }
+
+/* knob: thin track with round ends, value arc in the band colour, soft cap, white pointer */
+.knob { position: absolute; display: flex; flex-direction: column; align-items: center; width: 64px; }
+.knob svg { display: block; overflow: visible; }
+.knob .val { font-size: 11.5px; font-weight: 600; margin-top: 3px; color: var(--text); font-variant-numeric: tabular-nums; }
+.knob .lab { font-size: 10px; color: var(--text3); margin-top: 0; }
+
+/* displays */
+.lcd { position: relative; border-radius: 8px; color: var(--text); font-variant-numeric: tabular-nums;
+  background: linear-gradient(180deg, #12151a, #0f1216); border: 1px solid #242932; box-shadow: inset 0 1px 2px rgba(0,0,0,.45); }
+
+/* module tiles */
+.tile { position: absolute; top: 0; height: 56px; width: 89px; border-radius: 8px; padding: 7px 7px 7px 8px;
+  background: linear-gradient(180deg, #1c2028, #181b22); border: 1px solid #2a2f39; box-shadow: inset 0 1px 0 rgba(255,255,255,.04), 0 4px 10px rgba(0,0,0,.25); }
+.tile .n { font-size: 11.5px; font-weight: 600; }
+.tile .v { font-size: 10px; letter-spacing: -.1px; color: var(--text3); margin-top: 3px; white-space: nowrap; overflow: hidden; }
+.tile .v b { color: var(--orange); font-weight: 600; }
+.tile .led { position: absolute; right: 8px; top: 10px; }
+.tile .bar, .meter { position: absolute; height: 3px; border-radius: 2px; background: #0d0f13; }
+.tile .bar { left: 9px; right: 9px; bottom: 8px; }
+.tile .bar i, .meter i { position: absolute; top: 0; bottom: 0; display: block; border-radius: 2px; background: var(--orange); }
+.tile .bar i { left: 0; }
+.tile.sel { border-color: #3b6bab; background: linear-gradient(180deg, #1f2a3a, #1a222f); box-shadow: 0 0 0 1px rgba(78,161,255,.25), inset 0 1px 0 rgba(255,255,255,.06); }
+.tile.sel::after { content: ""; position: absolute; left: 50%; bottom: -8px; margin-left: -6px; border: 6px solid transparent; border-top-color: #3b6bab; border-bottom: 0; }
+.tile.off .n { color: var(--text3); } .tile.off .v { color: #4f5664; }
+
+/* tonal balance */
+.tb-row { position: absolute; left: 14px; right: 14px; height: 26px; display: flex; align-items: center; gap: 10px; font-size: 12px; }
+.tb-row .nm { width: 72px; line-height: 1.1; font-weight: 600; }
+.tb-row .nm small { display: block; font-size: 10px; color: var(--text3); font-weight: 400; }
+.tb-track { flex: 1; height: 10px; position: relative; border-radius: 5px; background: var(--sunk); border: 1px solid #222731; }
+.tb-track .zone { position: absolute; top: 0; bottom: 0; left: 40%; width: 20%; background: rgba(60,207,145,.09); }
+.tb-track .mid { position: absolute; top: -3px; bottom: -3px; left: 50%; width: 2px; margin-left: -1px; border-radius: 1px; background: #cfd4dc; }
+.tb-track .val { position: absolute; top: 2px; height: 4px; border-radius: 2px; }
+.tb-num { width: 56px; text-align: right; font-weight: 600; font-size: 12px; font-variant-numeric: tabular-nums; }
+.x { width: 18px; height: 18px; border-radius: 5px; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; }
+
+.check { position: absolute; left: 14px; right: 14px; height: 50px; }
+.check::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 1px; background: #222731; }
+.check .dot { position: absolute; left: 0; top: 10px; width: 18px; height: 18px; border-radius: 5px; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 800; }
+.check .t { position: absolute; left: 28px; top: 9px; font-size: 12px; font-weight: 600; }
+.check .d { position: absolute; left: 28px; top: 27px; font-size: 10.5px; color: var(--text3); }
+.check .r { position: absolute; right: 0; top: 9px; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+.label-amber { color: var(--orange); }
+
+.sheet { width: 1280px; padding: 24px; background: #111317; }
+.sheet h2 { font-size: 12.5px; margin: 18px 0 10px; color: var(--text); font-weight: 600; }
+.sheet .row { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; }
+.sheet .cell { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 10.5px; color: var(--text3); }
+</style>
+</head>
+<body>
+<div class="stage" id="stage">
+<div class="window metal">
+
+  <!-- ================= top bar ================= -->
+  <div style="position:absolute;left:0;right:0;top:0;height:52px;background:linear-gradient(180deg,#171a20,#131519);border-bottom:1px solid #20242c;box-shadow:0 1px 0 rgba(0,0,0,.5)"></div>
+  
+  <div style="position:absolute;left:10px;top:14px;font-size:19px;font-weight:800;letter-spacing:-.7px">
+    <span style="color:#f2f4f7">Master</span><span style="color:var(--orange)">Mind</span></div>
+
+  <div style="position:absolute;left:128px;top:10px;display:flex;gap:4px;align-items:center;padding:3px;border-radius:9px;background:#0f1216;border:1px solid #20252d">
+    <span class="btn" style="width:24px;padding:0">&#8249;</span><span class="btn" style="width:24px;padding:0">&#8250;</span>
+    <span class="combo" style="width:108px;height:24px;justify-content:center">Init *</span>
+  </div>
+  <div style="position:absolute;left:311px;top:10px;display:flex;gap:4px;padding:3px;border-radius:9px;background:#0f1216;border:1px solid #20252d">
+    <span class="btn" style="width:60px">Bypass</span><span class="btn on" style="width:96px">Match Volume</span>
+  </div>
+  <div style="position:absolute;left:478px;top:10px;display:flex;gap:3px;align-items:center;padding:3px;border-radius:9px;background:#0f1216;border:1px solid #20252d">
+    <span class="btn" style="width:20px;padding:0">1</span><span class="btn on" style="width:20px;padding:0">2</span><span class="btn" style="width:20px;padding:0">3</span>
+    <span class="btn dim" style="width:20px;padding:0">4</span><span class="btn dim" style="width:20px;padding:0">5</span><span class="btn dim" style="width:20px;padding:0">6</span>
+    <span class="btn" style="width:20px;padding:0">X</span>
+    <span class="seg" style="height:24px;margin-left:4px"><span class="on" style="padding:0 7px">Normal</span><span style="padding:0 7px">Low buffer</span></span>
+  </div>
+  <div class="lcd" style="position:absolute;left:808px;top:9px;width:226px;height:34px;display:flex;align-items:center;justify-content:space-around;font-size:11px">
+    <span><span style="color:var(--text3)">M</span> <b style="font-size:14px">&minus;9.5</b></span>
+    <span><span style="color:var(--text3)">TP</span> <b style="font-size:14px;color:var(--ok)">&minus;1.1</b></span>
+    <span><span style="color:var(--text3)">PLR</span> <b style="font-size:14px;color:var(--ok)">8.3</b></span>
+  </div>
+  <div style="position:absolute;left:1042px;top:10px"><span class="seg" style="height:30px"><span class="on" style="width:48px;justify-content:center">100%</span><span style="width:48px;justify-content:center">125%</span><span style="width:48px;justify-content:center">150%</span></span></div>
+  <div style="position:absolute;left:1201px;top:10px;display:flex;gap:4px;padding:3px;border-radius:9px;background:#0f1216;border:1px solid #20252d">
+    <span style="width:30px;height:22px;border-radius:3px;border:1px solid var(--blue);box-shadow:0 0 0 1px rgba(78,161,255,.25);background:linear-gradient(#fff 0 33%,#1f4fd1 33% 66%,#d52b1e 66%)"></span>
+    <span style="width:30px;height:22px;border-radius:3px;opacity:.65;background:linear-gradient(90deg,#2a3e8f 0 45%,transparent 45%),repeating-linear-gradient(#c8273a 0 3px,#fff 3px 6px)"></span>
+  </div>
+
+  <!-- tabs -->
+  <div style="position:absolute;left:0;right:0;top:53px;height:32px;display:flex;align-items:center;gap:26px;padding-left:22px;font-size:12px;color:var(--text2)">
+    <span style="color:var(--text);font-weight:600;position:relative">Master<i style="position:absolute;left:-8px;right:-8px;bottom:-9px;height:2px;border-radius:1px;background:var(--orange)"></i></span>
+    <span>Eyes</span><span>Low-End</span><span>Stereo</span><span>Spectrogram</span><span>References</span>
+  </div>
+  <div style="position:absolute;right:10px;top:56px;display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text2)">Analyse
+    <span class="seg"><span>In</span><span>Out</span><span class="on">Both</span></span></div>
+
+  <!-- ================= spectrum ================= -->
+  <div class="panel brass" style="left:8px;top:92px;width:865px;height:258px">
+    <i class="screw" style="left:5px;top:5px"></i><i class="screw" style="right:5px;top:5px"></i><i class="screw" style="left:5px;bottom:5px"></i><i class="screw" style="right:5px;bottom:5px"></i>
+    <div class="ptitle" style="left:18px;top:10px">Spectrum</div>
+    <div style="position:absolute;left:86px;top:6px;display:flex;gap:8px">
+      <span class="seg"><span class="on">Real-time</span><span>Average</span><span>Peak hold</span></span>
+      <span class="combo" style="width:96px">FFT 8192</span><span class="combo" style="width:108px">1/3 oct</span>
+      <span class="combo" style="width:118px">Tilt 4.5 dB/oct</span><span class="combo" style="width:80px">Stereo</span>
+      <span class="seg"><span class="on">Curve</span><span>Delta</span></span>
+    </div>
+    <div style="position:absolute;left:32px;top:38px;width:802px;height:180px;border-radius:8px;background:#0f1216;border:1px solid #20252d;box-shadow:inset 0 1px 3px rgba(0,0,0,.5)"></div>
+    <svg id="spec" style="position:absolute;left:38px;top:40px" width="790" height="176"></svg>
+    <div id="specax" style="position:absolute;left:0;right:0;top:218px;height:34px;font-size:10px;color:var(--text3)"></div>
+  </div>
+
+  <!-- module strip -->
+  <div id="tiles" style="position:absolute;left:8px;top:358px;width:865px;height:58px"></div>
+
+  <!-- ================= Multiband editor ================= -->
+  <div class="panel brass" style="left:8px;top:424px;width:865px;height:342px">
+    <i class="screw" style="left:5px;top:5px"></i><i class="screw" style="right:5px;top:5px"></i><i class="screw" style="left:5px;bottom:5px"></i><i class="screw" style="right:5px;bottom:5px"></i>
+    <div style="position:absolute;left:18px;top:9px;display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600"><span class="led"></span>Multiband
+      <span class="psub" style="margin-left:4px">4-band dynamics, drag a handle to move a crossover</span></div>
+    <div style="position:absolute;right:14px;top:6px;display:flex;gap:8px"><span class="combo" style="width:130px">Linear phase</span><span class="btn" style="height:26px">Solo off</span></div>
+    <div id="xobar" style="position:absolute;left:12px;right:12px;top:40px;height:28px;border-radius:8px;overflow:hidden;background:#0f1216;border:1px solid #20252d"></div>
+    <div id="bands" style="position:absolute;left:12px;right:12px;top:74px;bottom:10px"></div>
+  </div>
+
+  <!-- ================= right column ================= -->
+  <div class="panel brass" style="left:881px;top:92px;width:391px;height:226px">
+    <i class="screw" style="left:5px;top:5px"></i><i class="screw" style="right:5px;top:5px"></i>
+    <div class="ptitle" style="left:14px">Tonal balance <span class="psub">vs Ref 2</span></div><div class="hdrline" style="top:38px"></div>
+    <div style="position:absolute;right:10px;top:6px"><span class="seg"><span class="on">Integrated</span><span>10 s</span><span class="act">Reset</span></span></div>
+    <div id="tonal"></div>
+  </div>
+  <div class="panel" style="left:881px;top:324px;width:391px;height:138px">
+    <div class="ptitle" style="left:14px">Loudness</div><div class="hdrline" style="top:34px"></div>
+    <div style="position:absolute;right:12px;top:10px;font-size:11px;color:var(--text3)">open Eyes for history</div>
+    <div class="lcd" style="position:absolute;left:10px;top:38px;width:142px;height:90px;padding:10px">
+      <div style="font-size:10.5px;color:var(--text3)">Integrated</div>
+      <div style="font-size:30px;font-weight:600;margin-top:6px;letter-spacing:-.5px">&minus;9.4 <span style="font-size:11px;color:var(--text3);font-weight:400">LUFS</span></div>
+    </div>
+    <div class="lcd" style="position:absolute;left:160px;top:38px;width:106px;height:42px;padding:5px 8px"><div style="font-size:10px;color:var(--text3)">Momentary</div><b style="font-size:14px">&minus;9.5</b></div>
+    <div class="lcd" style="position:absolute;left:272px;top:38px;width:108px;height:42px;padding:5px 8px"><div style="font-size:10px;color:var(--text3)">True peak &middot; 3 s</div><b style="font-size:14px;color:var(--ok)">&minus;1.1</b></div>
+    <div class="lcd" style="position:absolute;left:160px;top:86px;width:106px;height:42px;padding:5px 8px"><div style="font-size:10px;color:var(--text3)">PLR</div><b style="font-size:14px">8.3</b></div>
+    <div class="lcd" style="position:absolute;left:272px;top:86px;width:108px;height:42px;padding:5px 8px"><div style="font-size:10px;color:var(--text3)">LRA</div><b style="font-size:14px">0.2</b></div>
+  </div>
+  <div class="panel" style="left:881px;top:470px;width:391px;height:296px">
+    <div class="ptitle" style="left:14px">Checks <span class="psub">hover for advice</span></div><div class="hdrline" style="top:36px"></div>
+    <div id="checks"></div>
+  </div>
+
+  <!-- footer -->
+  <div style="position:absolute;left:0;right:0;bottom:0;height:34px;border-top:1px solid #1d2128;background:#121418"></div>
+  <div style="position:absolute;left:12px;bottom:12px;font-size:11px;color:var(--text3)">MasterMind 0.8.0 (classic v36)</div>
+  <div style="position:absolute;right:46px;bottom:6px;font-size:10.5px;color:var(--text3);text-align:right;line-height:1.35">CPU 7.1% &middot; 48 kHz<br>Latency 5001 samples (104 ms)</div>
+  <div class="btn" style="position:absolute;right:12px;bottom:6px;width:26px;height:24px;padding:0;color:var(--amber)">&#9881;</div>
+</div>
+</div>
+
+<!-- ================= component states ================= -->
+<div class="sheet" id="sheet">
+  <h2>States (each control off and on)</h2>
+  <div class="row" id="states"></div>
+  <h2>Knobs: value arc, idle knob, module off</h2>
+  <div class="row" id="knobs" style="height:96px;position:relative"></div>
+  <h2>Checks and Tonal balance lights</h2>
+  <div class="row" id="lights"></div>
+  <h2>Module tiles: on, selected, off</h2>
+  <div style="position:relative;height:70px" id="tiles2"></div>
+</div>
+
+<script>
+const q = new URLSearchParams(location.search);
+const scale = parseFloat(q.get('scale') || '1');
+if (scale !== 1) { const st = document.getElementById('stage'); st.style.transform = 'scale(' + scale + ')';
+  document.body.style.width = (1280 * scale) + 'px'; document.body.style.height = (800 * scale) + 'px'; document.body.style.overflow = 'hidden'; }
+if (q.get('states')) document.getElementById('stage').style.display = 'none';
+else if (scale !== 1 || q.get('main')) document.getElementById('sheet').style.display = 'none';
+
+document.body.insertAdjacentHTML('afterbegin', `<svg width="0" height="0" style="position:absolute"><defs>
+<linearGradient id="capG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#323844"/><stop offset="1" stop-color="#1a1e25"/></linearGradient>
+</defs></svg>`);
+function arcPath(r, a0, a1) {
+  const p = a => [50 + r * Math.sin(a * Math.PI / 180), 50 - r * Math.cos(a * Math.PI / 180)];
+  const [x0, y0] = p(a0), [x1, y1] = p(a1);
+  return `M${x0.toFixed(2)},${y0.toFixed(2)} A${r},${r} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${x1.toFixed(2)},${y1.toFixed(2)}`;
+}
+function knob(x, y, v, val, lab, opts = {}) {
+  const d = opts.d || 38, c = opts.c || 'var(--orange)';
+  const ang = -135 + 270 * v;
+  const from = opts.dark ? 0 : -135;
+  const lo = Math.min(from, ang), hi = Math.max(from, ang);
+  const arc = hi - lo > 0.5 ? `<path d="${arcPath(42, lo, hi)}" fill="none" style="stroke:${c}" stroke-width="7.5" stroke-linecap="round"/>` : '';
+  const rad = ang * Math.PI / 180;
+  return `<div class="knob" style="left:${x}px;top:${y}px"><svg viewBox="0 0 100 100" width="${d}" height="${d}">
+    <path d="${arcPath(42, -135, 135)}" fill="none" stroke="#262b34" stroke-width="7.5" stroke-linecap="round"/>${arc}
+    <circle cx="50" cy="52" r="29" fill="rgba(0,0,0,.35)"/><circle cx="50" cy="50" r="28.5" fill="url(#capG)" stroke="rgba(255,255,255,.08)" stroke-width="1"/>
+    <line x1="${(50 + 10 * Math.sin(rad)).toFixed(2)}" y1="${(50 - 10 * Math.cos(rad)).toFixed(2)}" x2="${(50 + 24 * Math.sin(rad)).toFixed(2)}" y2="${(50 - 24 * Math.cos(rad)).toFixed(2)}" stroke="#f2f4f7" stroke-width="4.5" stroke-linecap="round"/>
+  </svg><div class="val">${val}</div><div class="lab">${lab}</div></div>`;
+}
+
+// ---- spectrum (Multiband overlay) ----
+(function () {
+  const s = document.getElementById('spec'), W = 790, H = 176;
+  const fx = f => W * Math.log(f / 20) / Math.log(1000);
+  let g = '';
+  [50, 100, 200, 500, 1000, 2000, 5000, 10000].forEach(f => g += `<line x1="${fx(f)}" y1="0" x2="${fx(f)}" y2="${H}" stroke="#ffffff" stroke-opacity=".045"/>`);
+  for (let i = 1; i < 6; i++) g += `<line x1="0" y1="${i * H / 6}" x2="${W}" y2="${i * H / 6}" stroke="#ffffff" stroke-opacity=".05"/>`;
+  // band zones
+  const xo = [120, 650, 5500];
+  const zones = [[20, 120], [120, 650], [650, 5500], [5500, 20000]];
+  const BC = ['#4ea1ff', '#3ccf91', '#ff9f43', '#b07cff'];
+  zones.forEach((z, i) => g += `<rect x="${fx(z[0])}" y="0" width="${fx(z[1]) - fx(z[0])}" height="${H}" fill="${BC[i]}" fill-opacity="${i === 0 ? .06 : .025}"/>`);
+  function curve(off, rough, seed) {
+    let p = '', r = seed;
+    for (let i = 0; i <= 200; i++) {
+      const f = 20 * Math.pow(1000, i / 200), x = fx(f);
+      r = (r * 9301 + 49297) % 233280;
+      const n = (r / 233280 - .5) * rough;
+      let y = 60 + 18 * Math.exp(-Math.pow(Math.log(f / 55), 2) * 1.2) * -2 + Math.max(0, Math.log(f / 6000)) * 20 + off + n;
+      if (f < 30) y += (30 - f) * 2.2;
+      p += (i ? 'L' : 'M') + x.toFixed(1) + ',' + y.toFixed(1);
+    }
+    return p;
+  }
+  const out = curve(0, 7, 3), inp = curve(10, 6, 7), ref = curve(-6, 1, 11);
+  g += `<defs><linearGradient id="fo" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff9f43" stop-opacity=".22"/><stop offset="1" stop-color="#ff9f43" stop-opacity="0"/></linearGradient>
+        <filter id="gl"><feGaussianBlur stdDeviation="2.2"/></filter></defs>`;
+  g += `<path d="${out} L${W},${H} L0,${H} Z" fill="url(#fo)"/>`;
+  g += `<path d="${inp}" fill="none" stroke="#a4acb9" stroke-opacity=".55" stroke-width="1.1"/>`;
+  g += `<path d="${ref}" fill="none" stroke="#cfd4dc" stroke-opacity=".4" stroke-width="1" stroke-dasharray="2 4"/>`;
+  g += `<path d="${out}" fill="none" stroke="#ff9f43" stroke-width="3" stroke-opacity=".28" filter="url(#gl)"/>`;
+  g += `<path d="${out}" fill="none" stroke="#ff9f43" stroke-width="1.6"/>`;
+  // GR bar of the Sub band
+  g += `<rect x="0" y="0" width="${fx(120)}" height="16" fill="#4ea1ff" fill-opacity=".16"/><line x1="0" y1="16" x2="${fx(120)}" y2="16" stroke="#4ea1ff" stroke-width="1.5"/>`;
+  // crossovers with default guides
+  xo.forEach((f, k) => {
+    const x = fx(f), c = BC[k + 1];
+    g += `<line x1="${x}" y1="0" x2="${x}" y2="${H}" stroke="${c}" stroke-opacity=".55" stroke-width="1" stroke-dasharray="3 3"/>`;
+    g += `<circle cx="${x}" cy="45" r="6.5" fill="#1d2129" stroke="${c}" stroke-width="2"/><circle cx="${x}" cy="45" r="2.2" fill="${c}"/>`;
+    const t = f >= 1000 ? (f / 1000) + ' kHz' : f + ' Hz';
+    g += `<rect x="${x - 23}" y="57" width="46" height="18" rx="5" fill="#12151a" stroke="#343a46"/><text x="${x}" y="70" fill="#e8eaee" font-size="10.5" font-weight="600" text-anchor="middle" font-family="Segoe UI">${t}</text>`;
+  });
+  const names = [['Sub', 'GR −3.5 dB'], ['Low-mid', 'GR 0.0 dB'], ['High-mid', 'GR 0.0 dB'], ['Air', 'GR 0.0 dB']];
+  zones.forEach((z, i) => { const x = (fx(z[0]) + fx(z[1])) / 2;
+    g += `<text x="${x}" y="146" fill="${BC[i]}" font-size="11" font-weight="600" text-anchor="middle" font-family="Segoe UI">${names[i][0]}</text><text x="${x}" y="160" fill="#a9a39a" font-size="10" text-anchor="middle" font-family="Segoe UI">${names[i][1]}</text>`; });
+  // overlay chip
+  g += `<rect x="10" y="8" width="226" height="20" rx="10" fill="#12151a" stroke="#343a46"/><circle cx="22" cy="18" r="3.5" fill="#3ccf91"/><text x="32" y="22" fill="#e9e4dc" font-size="10.5" font-weight="600" font-family="Segoe UI">Multiband <tspan fill="#a9a39a" font-weight="400">drag a line to move a crossover</tspan></text>`;
+  s.innerHTML = g;
+  // axis and band chips
+  let a = '';
+  [['20', 0], ['50', fx(50)], ['100', fx(100)], ['200', fx(200)], ['500', fx(500)], ['1k', fx(1000)], ['2k', fx(2000)], ['5k', fx(5000)], ['10k', fx(10000)], ['20k', W]]
+    .forEach(([t, x]) => a += `<span style="position:absolute;left:${38 + x - 12}px;width:24px;text-align:center;top:0">${t}</span>`);
+  const tb = [['Sub', 20, 60], ['Bass', 60, 150], ['Low-mid', 150, 500], ['Mid', 500, 2000], ['Presence', 2000, 6000], ['Air', 6000, 16000]];
+  tb.forEach(([n, lo, hi]) => a += `<span style="position:absolute;left:${38 + fx(lo) + 2}px;width:${fx(hi) - fx(lo) - 4}px;top:14px;height:17px;border-radius:3px;background:#12151a;border:1px solid #222731;border-radius:5px;display:flex;align-items:center;justify-content:center">${n}</span>`);
+  document.getElementById('specax').innerHTML = a;
+})();
+
+// ---- module tiles ----
+function tiles(el, sel, offIdx) {
+  const mods = [['Pre-Clean', 'Cut <b>−2.5 / −1.8</b>', 0], ['Bus Comp', 'GR 0.0 dB', 0], ['Pultec', 'L <b>4/2</b> H <b>3/2</b>', 0], ['Multiband', 'GR <b>−3.5 dB</b>', .55],
+    ['Saturation', 'Max <b>3.0 dB</b>', 0], ['Low-End', 'Mono 120 Hz', 0], ['Stereo', 'Width 100/120%', 0], ['Inflator', 'Effect <b>30%</b>', .3], ['Limiter', 'GR <b>−0.5 dB</b>', .08]];
+  let h = '';
+  mods.forEach((m, i) => h += `<div class="tile ${i === sel ? 'sel' : ''} ${i === offIdx ? 'off' : ''}" style="left:${i * 97}px"><div class="n">${m[0]}</div><div class="v">${m[1]}</div>
+    <span class="led ${i === offIdx ? 'off' : ''}"></span><div class="bar"><i style="width:${m[2] * 100}%"></i></div></div>`);
+  document.getElementById(el).innerHTML = h;
+}
+tiles('tiles', 3, -1);
+tiles('tiles2', 3, 5);
+
+// ---- crossover bar ----
+(function () {
+  const el = document.getElementById('xobar');
+  const parts = [['Sub', '−3.5 dB', 0, 218, true], ['Low-mid', '0.0 dB', 218, 424], ['High-mid', '0.0 dB', 424, 688], ['Air', '0.0 dB', 688, 839]];
+  let h = '';
+  const BC = ['#4ea1ff', '#3ccf91', '#ff9f43', '#b07cff'];
+  parts.forEach(([n, v, a, b, act], i) => {
+    if (act) h += `<div style="position:absolute;left:${a}px;width:${b - a}px;top:0;bottom:0;background:linear-gradient(90deg,rgba(78,161,255,.22),rgba(78,161,255,.05))"></div>`;
+    h += `<div style="position:absolute;left:${a + (i ? 46 : 8)}px;top:6px;font-size:11.5px;font-weight:600">${n} <span style="color:var(--text3);font-weight:400">${v}</span></div>`;
+    if (i) h += `<div style="position:absolute;left:${a - 1}px;top:0;bottom:0;width:2px;background:${BC[i]}"></div>
+                 <div style="position:absolute;left:${a + 5}px;top:4px;height:18px;padding:0 6px;border-radius:5px;font-size:10.5px;font-weight:700;display:flex;align-items:center;color:${BC[i]};background:#12151a;border:1px solid #2a2f39">${['', '120', '650', '5.5k'][i]}</div>`;
+  });
+  el.innerHTML = h;
+})();
+
+// ---- band columns ----
+(function () {
+  const el = document.getElementById('bands');
+  const bands = [['Sub', '<120', '−3.5 dB', .62, true, [[.35, '−20 dB', 'Thresh'], [.6, '1.8:1', 'Ratio'], [.5, '0 dB', 'Makeup'], [.5, '50 ms', 'Attack'], [.45, 'Auto', 'Release'], [.5, '6 dB', 'Knee'], [1, '100%', 'Mix'], [.5, '0 dB', 'Trim']]],
+    ['Low-mid', '120–650', '0.0 dB', 0, false, [[.35, '−20 dB', 'Thresh'], [.45, '1.5:1', 'Ratio'], [.5, '0 dB', 'Makeup'], [.4, '35 ms', 'Attack'], [.5, '150 ms', 'Release'], [.5, '6 dB', 'Knee'], [1, '100%', 'Mix'], [.5, '0 dB', 'Trim']]],
+    ['High-mid', '650–5.5k', '0.0 dB', 0, false, [[.35, '−20 dB', 'Thresh'], [.38, '1.4:1', 'Ratio'], [.5, '0 dB', 'Makeup'], [.3, '20 ms', 'Attack'], [.35, '100 ms', 'Release'], [.5, '6 dB', 'Knee'], [1, '100%', 'Mix'], [.5, '0 dB', 'Trim']]],
+    ['Air', '>5.5k', '0.0 dB', 0, false, [[.35, '−20 dB', 'Thresh'], [.3, '1.3:1', 'Ratio'], [.5, '0 dB', 'Makeup'], [.12, '5 ms', 'Attack'], [.2, '50 ms', 'Release'], [.5, '6 dB', 'Knee'], [1, '100%', 'Mix'], [.5, '0 dB', 'Trim']]]];
+  const w = 204, gap = 8;
+  let h = '';
+  const BC = ['#4ea1ff', '#3ccf91', '#ff9f43', '#b07cff'];
+  bands.forEach(([n, r, gr, grv, autoR, ks], i) => {
+    const x = i * (w + gap);
+    h += `<div class="panel band" style="left:${x}px;top:0;width:${w}px;height:256px;--bc:${BC[i]}">`;
+    h += `<div style="position:absolute;left:8px;top:7px;width:82px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:12px;font-weight:600">${n} <span style="color:var(--text3);font-weight:400;font-size:10.5px">${r}</span></div>`;
+    h += `<div style="position:absolute;right:6px;top:5px;display:flex;gap:3px"><span class="sq s ${i === 0 ? '' : ''}">S</span><span class="sq m">M</span><span class="sq a ${i === 0 ? 'on' : ''}">A</span><span class="btn ${autoR ? 'on' : ''}" style="height:20px;width:52px;padding:0;font-size:11px">Auto R</span></div>`;
+    h += `<div style="position:absolute;left:8px;right:8px;top:32px;height:12px;display:flex;align-items:center;gap:6px;font-size:10px;color:var(--text3)">GR
+          <div class="meter" style="position:relative;flex:1;height:4px"><i style="right:0;width:${grv * 40}%;background:${BC[i]}"></i></div>
+          <span style="color:${grv ? BC[i] : 'var(--text2)'};font-weight:700;font-size:11px;font-variant-numeric:tabular-nums">${gr}</span></div>`;
+    ks.forEach(([v, val, lab], k) => h += knob(4 + (k % 3) * 66, 52 + Math.floor(k / 3) * 68, v, val, lab, { d: 36, c: BC[i], dark: (k === 2 || k === 5 || k === 7) && v === .5 }));
+    h += `</div>`;
+  });
+  el.innerHTML = h;
+})();
+
+// ---- tonal balance ----
+(function () {
+  const rows = [['Sub', '20–60 Hz', 9.7], ['Bass', '60–150 Hz', -4.0], ['Low-mid', '150–500 Hz', -5.6], ['Mid', '0.5–2 kHz', -5.7], ['Presence', '2–6 kHz', -6.3], ['Air', '6–16 kHz', -3.2]];
+  let h = '';
+  rows.forEach(([n, r, d], i) => {
+    const bad = Math.abs(d) > 3, c = bad ? 'var(--bad)' : 'var(--ok)';
+    const x0 = 50, x1 = Math.max(2, Math.min(98, 50 + d * 4.8));
+    h += `<div class="tb-row" style="top:${44 + i * 29}px"><div class="nm">${n}<small>${r}</small></div>
+      <div class="tb-track"><div class="zone"></div><div class="val" style="left:${Math.min(x0, x1)}%;width:${Math.abs(x1 - x0)}%;background:${c};"></div><div class="mid"></div></div>
+      <div class="tb-num" style="color:${c}">${d > 0 ? '+' : '−'}${Math.abs(d).toFixed(1)} dB</div>
+      <span class="x" style="background:${bad ? 'rgba(255,84,104,.14)' : 'rgba(60,207,145,.14)'};color:${c};border:1px solid ${bad ? 'rgba(255,84,104,.45)' : 'rgba(60,207,145,.45)'}">${bad ? '✕' : '✓'}</span></div>`;
+  });
+  document.getElementById('tonal').innerHTML = h;
+})();
+
+// ---- checks ----
+(function () {
+  const rows = [['Mono loss', 'Safe on mono phones', '0.0 dB', 'ok'], ['Low-band corr.', 'Bass is mono-safe', '1.00', 'ok'], ['PLR', 'Healthy dynamics', '8.3 LU', 'ok'],
+    ['Harshness', '3–8 kHz in range', '+0.4 dB', 'warn'], ['True peak', 'Below ceiling −1.0', '−1.1 dBTP', 'ok']];
+  let h = '';
+  rows.forEach(([t, d, v, k], i) => {
+    const c = `var(--${k})`;
+    h += `<div class="check" style="top:${38 + i * 50}px"><div class="dot" style="background:${c};color:#0b0d10">${k === 'ok' ? '✓' : k === 'warn' ? '!' : '✕'}</div>
+      <div class="t">${t}</div><div class="d">${d}</div><div class="r" style="color:${c}">${v}</div></div>`;
+  });
+  document.getElementById('checks').innerHTML = h;
+})();
+
+// ---- states sheet ----
+(function () {
+  const cell = (html, cap) => `<div class="cell">${html}<span>${cap}</span></div>`;
+  let h = '';
+  h += cell('<span class="btn">Bypass</span>', 'button off');
+  h += cell('<span class="btn on">Match Volume</span>', 'button on');
+  h += cell('<span class="seg"><span class="on">Normal</span><span>Low buffer</span></span>', 'switch');
+  h += cell('<span class="seg"><span class="on">Integrated</span><span>10 s</span><span class="act">Reset</span></span>', 'switch + action');
+  h += cell('<span style="display:flex;gap:3px"><span class="sq s">S</span><span class="sq m">M</span><span class="sq a">A</span></span>', 'S M A off');
+  h += cell('<span style="display:flex;gap:3px"><span class="sq s on">S</span><span class="sq m on">M</span><span class="sq a on">A</span></span>', 'S M A on');
+  h += cell('<span class="led"></span>', 'module on');
+  h += cell('<span class="led off"></span>', 'module off');
+  h += cell('<span class="combo" style="width:100px">FFT 8192</span>', 'list');
+  h += cell('<span class="lcd" style="padding:4px 8px;font-size:14px;font-weight:700">−9.4</span>', 'display');
+  document.getElementById('states').innerHTML = h;
+  let k = '';
+  [[0, '0%'], [.25, '25%'], [.5, '50%'], [.75, '75%'], [1, '100%']].forEach(([v, t], i) => k += knob(i * 80, 0, v, t, 'value'));
+  k += knob(420, 0, .5, '0 dB', 'centre', { dark: true });
+  k += `<div style="position:absolute;left:500px;top:0;opacity:.5">${knob(0, 0, .6, '60%', 'module off')}</div>`;
+  k += knob(600, -6, .62, '−20 dB', 'large 48 px', { d: 48 });
+  document.getElementById('knobs').innerHTML = k;
+  let l = '';
+  [['ok', 'in range'], ['warn', 'near the edge'], ['bad', 'out of range']].forEach(([c, t]) =>
+    l += cell(`<div style="width:18px;height:18px;border-radius:5px;background:var(--${c});color:#0b0d10;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:800">${c === 'ok' ? '✓' : c === 'warn' ? '!' : '✕'}</div>`, t));
+  document.getElementById('lights').innerHTML = l;
+})();
+</script>
+</body>
+</html>

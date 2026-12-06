@@ -227,8 +227,13 @@ private:
     std::unique_ptr<juce::ParameterAttachment> attachment;
 };
 
-/** Draws a panel header ("ph") with a title and optional subtitle; returns the remaining area. */
-juce::Rectangle<int> paintPanelHeader (juce::Graphics& g, juce::Rectangle<int> panel, const juce::String& title, const juce::String& sub = {}, int reserveRight = 0);
+/** Small line icons of the panel headers (mockup v38, D-066), drawn in a 16 x 16 box. */
+enum class Icon { none, spectrum, tonal, loudness, checks, lowEnd, stereo, spectrogram, references, wave, match };
+void drawIcon (juce::Graphics& g, Icon icon, juce::Rectangle<float> box, juce::Colour colour);
+
+/** Draws a panel header ("ph") with an optional icon, a title and an optional subtitle; returns the remaining area. */
+juce::Rectangle<int> paintPanelHeader (juce::Graphics& g, juce::Rectangle<int> panel, const juce::String& title, const juce::String& sub = {}, int reserveRight = 0,
+                                       Icon icon = Icon::none);
 
 /** Content of a tip (D-058, mockup v26): "Module - Control", Описание, Совет with the effect of each
     direction (more / less, on / off, or the options). */

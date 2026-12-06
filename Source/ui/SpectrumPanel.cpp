@@ -40,7 +40,7 @@ float atGrid (const std::vector<float>& v, double f)
 }
 
 // D-063 overlay colours: the Multiband bands and the six Saturation bands (as in their editors)
-const juce::Colour mbColours[4] = { juce::Colour (0xff4ea1ff), juce::Colour (0xff3ecf8e), juce::Colour (0xffff9f43), juce::Colour (0xffb78cff) };
+const juce::Colour mbColours[4] = { mm::ui::bandColour (0), mm::ui::bandColour (1), mm::ui::bandColour (2), mm::ui::bandColour (3) }; // mockup v36
 const juce::Colour satColours[6] = { juce::Colour (0xff4ea1ff), juce::Colour (0xff4fc6e0), juce::Colour (0xff3ecf8e),
                                      juce::Colour (0xffff9f43), juce::Colour (0xffe35bd8), juce::Colour (0xffb78cff) };
 constexpr double satEdges[5] = { 60.0, 150.0, 500.0, 2000.0, 6000.0 }; // dsp::Saturation::edges
@@ -141,14 +141,14 @@ public:
         const bool deltaView = ctx.delta && target.count > 0;
         hits.clear();
 
-        // background: a soft vertical gradient in a rounded frame
-        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff12161d), 0.0f, p.getY(), juce::Colour (0xff0a0c10), 0.0f, p.getBottom(), false));
-        g.fillRoundedRectangle (p, 6.0f);
+        // background: the sunk screen of mockup v36 (radius 8)
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff12151a), 0.0f, p.getY(), juce::Colour (0xff0c0e12), 0.0f, p.getBottom(), false));
+        g.fillRoundedRectangle (p, 8.0f);
 
         g.saveState();
         {
             juce::Path clip;
-            clip.addRoundedRectangle (p, 6.0f);
+            clip.addRoundedRectangle (p, 8.0f);
             g.reduceClipRegion (clip);
         }
         paintGrid (g, p, deltaView);
@@ -161,8 +161,8 @@ public:
             paintCursor (g, p);
         g.restoreState();
 
-        g.setColour (juce::Colour (0xff262c36));
-        g.drawRoundedRectangle (p.reduced (0.5f), 6.0f, 1.0f);
+        g.setColour (juce::Colour (0xff20252d));
+        g.drawRoundedRectangle (p.reduced (0.5f), 8.0f, 1.0f);
         paintAxes (g, p, deltaView, ov);
         if (! compact)
             paintBandStrip (g, p);
@@ -463,7 +463,7 @@ public:
         switch (o)
         {
             case preClean: return juce::Colour (0xffe8eaee);
-            case multiband: return col::yellow;
+            case multiband: return col::ok;
             case saturation: return col::orange;
             case lowEnd: return leColour;
             default: return col::text;
@@ -508,16 +508,29 @@ public:
         return best;
     }
 
-    void handle (juce::Graphics& g, juce::Point<float> h, juce::Colour c, bool on, bool big, const juce::String& label, juce::Rectangle<float> p, int place = 0)
+    void handle (juce::Graphics& g, juce::Point<float> h, juce::Colour c, bool on, bool big, const juce::String& label, juce::Rectangle<float> p, int place = 0,
+                 bool ring = false)
     {
         const auto cc = on ? c : juce::Colour (0xff5b6270);
         const float r = big ? 8.0f : 6.5f;
-        g.setColour (cc.withAlpha (0.25f));
+        g.setColour (cc.withAlpha (ring ? 0.18f : 0.25f));
         g.fillEllipse (h.x - r - 4.0f, h.y - r - 4.0f, 2 * r + 8.0f, 2 * r + 8.0f);
-        g.setColour (cc);
-        g.fillEllipse (h.x - r, h.y - r, 2 * r, 2 * r);
-        g.setColour (juce::Colour (0xff0a0c10));
-        g.drawEllipse (h.x - r, h.y - r, 2 * r, 2 * r, 2.0f);
+        if (ring)
+        {
+            // mockup v36: a dark ring in the band colour with a dot in the centre
+            g.setColour (col::panel2);
+            g.fillEllipse (h.x - r, h.y - r, 2 * r, 2 * r);
+            g.setColour (cc);
+            g.drawEllipse (h.x - r + 1.0f, h.y - r + 1.0f, 2 * r - 2.0f, 2 * r - 2.0f, 2.0f);
+            g.fillEllipse (h.x - 2.2f, h.y - 2.2f, 4.4f, 4.4f);
+        }
+        else
+        {
+            g.setColour (cc);
+            g.fillEllipse (h.x - r, h.y - r, 2 * r, 2 * r);
+            g.setColour (juce::Colour (0xff0a0c10));
+            g.drawEllipse (h.x - r, h.y - r, 2 * r, 2 * r, 2.0f);
+        }
         if (label.isEmpty())
             return;
         g.setFont (font (11.5f, true));
@@ -532,9 +545,9 @@ public:
             if (box.getY() < p.getY() + 2.0f)
                 box.setY (h.y + 13.0f);
         }
-        g.setColour (juce::Colour (0xe60d0f13));
+        g.setColour (ring ? juce::Colour (0xf012151a) : juce::Colour (0xe60d0f13));
         g.fillRoundedRectangle (box, 5.0f);
-        g.setColour (on ? cc.withAlpha (0.9f) : col::line2);
+        g.setColour (on && ! ring ? cc.withAlpha (0.9f) : col::line2);
         g.drawRoundedRectangle (box, 5.0f, 1.0f);
         g.setColour (col::text);
         g.drawText (label, box, juce::Justification::centred);
@@ -822,21 +835,23 @@ public:
             g.setColour (col::text2.withAlpha (0.35f));
             g.drawDashedLine ({ x, p.getY(), x, p.getBottom() }, d, 2, 1.0f);
         }
-        // the crossovers: yellow lines with a handle near the top
+        // the crossovers (mockup v36): dashed lines in the colour of the band above, with a ring handle near the top
         hits.clear();
         for (int i = 0; i < 3; ++i)
         {
             const float x = xOf (xo[i]);
-            g.setColour (col::yellow.withAlpha (on ? 0.75f : 0.35f));
-            g.drawLine (x, p.getY(), x, p.getBottom(), dragHit == i ? 2.0f : 1.3f);
+            const auto c = mbColours[i + 1];
+            const float d3[] = { 3.0f, 3.0f };
+            g.setColour (c.withAlpha (on ? (dragHit == i ? 0.9f : 0.55f) : 0.3f));
+            g.drawDashedLine ({ x, p.getY(), x, p.getBottom() }, d3, 2, dragHit == i ? 2.0f : 1.2f);
             Hit h { { x, p.getY() + 46.0f }, true, params::mbXo (i + 1), {}, 30.0, 16000.0 };
             hits.push_back (h);
-            handle (g, h.pos, col::yellow, on, dragHit == i, hzRound (xo[i]), p);
+            handle (g, h.pos, c, on, dragHit == i, hzRound (xo[i]), p, 0, true);
         }
         if (soloBand >= 0)
             soloMask (g, p, soloBand == 0 ? fMin : xo[soloBand - 1], soloBand == params::mbBands - 1 ? fMax : xo[soloBand], mbColours[soloBand],
                       "Solo " + juce::String (params::mbBandNames[soloBand]));
-        overlayTag (g, p, multiband, tr ("drag a yellow line to move a crossover"));
+        overlayTag (g, p, multiband, tr ("drag a handle to move a crossover"));
     }
 
     void paintSaturation (juce::Graphics& g, juce::Rectangle<float> p, bool on)
@@ -1108,8 +1123,9 @@ void SpectrumPanel::update()
 
 void SpectrumPanel::paint (juce::Graphics& g)
 {
+    markPanel (*this);
     drawPanel (g, getLocalBounds().toFloat());
-    paintPanelHeader (g, getLocalBounds(), tr ("Spectrum"));
+    paintPanelHeader (g, getLocalBounds(), tr ("Spectrum"), {}, 0, Icon::spectrum);
     if (compact || legendArea.isEmpty())
         return;
     auto r = legendArea;

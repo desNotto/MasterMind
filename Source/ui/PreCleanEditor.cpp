@@ -330,10 +330,12 @@ public:
         const auto c = colour();
         const bool lis = listening();
         auto r = getLocalBounds().toFloat().reduced (0.5f);
-        g.setColour (col::panel2);
-        g.fillRoundedRectangle (r, 9.0f);
-        g.setColour (lis ? c : col::line);
-        g.drawRoundedRectangle (r, 9.0f, lis ? 2.0f : 1.0f);
+        drawAccentCard (g, r, c); // mockup v38
+        if (lis)
+        {
+            g.setColour (c);
+            g.drawRoundedRectangle (r, 8.0f, 2.0f);
+        }
 
         auto in = getLocalBounds().reduced (10, 8);
         auto titleRow = in.removeFromTop (18);

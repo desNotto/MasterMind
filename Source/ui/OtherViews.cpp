@@ -17,10 +17,27 @@ juce::Colour heat (float t)
     return stops[i].interpolatedWith (stops[i + 1], t - (float) i);
 }
 
-void sectionTitle (juce::Graphics& g, juce::Rectangle<int> r, const juce::String& t, const juce::String& sub = {}, int reserve = 0)
+/** A thin glowing bar in one colour on a sunk track (mockup v38, D-066). */
+void glowBar (juce::Graphics& g, juce::Rectangle<float> track, float frac, juce::Colour c)
+{
+    g.setColour (juce::Colour (0xff0b0d10));
+    g.fillRoundedRectangle (track, track.getHeight() / 2.0f);
+    frac = juce::jlimit (0.0f, 1.0f, frac);
+    if (frac <= 0.0f)
+        return;
+    const auto f = track.withWidth (std::max (track.getHeight(), track.getWidth() * frac));
+    g.setColour (c.withAlpha (0.16f));
+    g.fillRoundedRectangle (f.expanded (3.0f), track.getHeight() + 3.0f);
+    g.setColour (c.withAlpha (0.3f));
+    g.fillRoundedRectangle (f.expanded (1.2f), track.getHeight());
+    g.setColour (c);
+    g.fillRoundedRectangle (f, track.getHeight() / 2.0f);
+}
+
+void sectionTitle (juce::Graphics& g, juce::Rectangle<int> r, const juce::String& t, const juce::String& sub = {}, int reserve = 0, Icon icon = Icon::none)
 {
     drawPanel (g, r.toFloat());
-    paintPanelHeader (g, r, t, sub, reserve);
+    paintPanelHeader (g, r, t, sub, reserve, icon);
 }
 } // namespace
 
@@ -58,27 +75,47 @@ void LowEndView::resized()
 
 void LowEndView::paint (juce::Graphics& g)
 {
-    sectionTitle (g, side, tr ("Low-band listen"));
-    auto r = side.withTrimmedTop (40 + 3 * 34 + 10).reduced (12, 0);
+    sectionTitle (g, side, tr ("Low-band listen"), {}, 0, Icon::wave);
+    auto r = side.withTrimmedTop (40 + 3 * 34 + 6).reduced (12, 0);
     const auto& t = viewTap (ctx);
     const auto target = ctx.refs.target();
-    g.setColour (col::text2);
-    g.setFont (semibold (13.0f));
-    g.drawText (tr ("Crest per band (5.8)"), r.removeFromTop (20), juce::Justification::left);
-    g.setFont (font (12.0f));
+    // mockup v38: a divider, the title, then one coloured glowing bar per band
+    g.setColour (juce::Colour (0xff262b34));
+    g.fillRect (r.removeFromTop (1));
+    r.removeFromTop (10);
+    {
+        auto head = r.removeFromTop (20);
+        const auto title = tr ("Crest per band");
+        g.setColour (col::text);
+        g.setFont (semibold (13.0f));
+        const int tw = juce::roundToInt (juce::GlyphArrangement::getStringWidth (semibold (13.0f), title)) + 8;
+        g.drawText (title, head.removeFromLeft (tw), juce::Justification::left);
+        g.setColour (col::text3);
+        g.setFont (font (12.0f));
+        g.drawText (tr ("dB, peak to loudness"), head, juce::Justification::left);
+    }
+    r.removeFromTop (6);
+    const int rowH = juce::jlimit (26, 40, (r.getHeight() - 60) / analysis::numTonalBands);
     for (int b = 0; b < analysis::numTonalBands; ++b)
     {
-        auto row = r.removeFromTop (22);
+        auto row = r.removeFromTop (rowH).toFloat();
+        const auto c = tonalColour (b);
+        g.setColour (c);
+        g.setFont (semibold (12.5f));
+        g.drawText (analysis::tonalBandName (b), row.removeFromLeft (72.0f), juce::Justification::centredLeft);
         g.setColour (col::text);
-        g.drawText (analysis::tonalBandName (b), row.removeFromLeft (70), juce::Justification::left);
-        g.setColour (col::text);
-        g.drawText (juce::String (t.crest6[(size_t) b], 1) + " dB", row.removeFromLeft (70), juce::Justification::right);
+        g.setFont (font (13.0f, true));
+        g.drawText (juce::String (t.crest6[(size_t) b], 1) + " dB", row.removeFromRight (62.0f), juce::Justification::centredRight);
         if (target.count > 0)
         {
+            // the difference to the reference as a small coloured number before the value
             const double d = t.crest6[(size_t) b] - target.crest[(size_t) b];
             g.setColour (d < -2.0 ? col::bad : (d < -1.0 ? col::warn : col::ok));
-            g.drawText (fmtSigned (d) + " vs ref", row, juce::Justification::right);
+            g.setFont (font (11.5f));
+            g.drawText (fmtSigned (d), row.removeFromRight (42.0f), juce::Justification::centredRight);
         }
+        row.removeFromRight (10.0f);
+        glowBar (g, row.withSizeKeepingCentre (row.getWidth(), 6.0f), (float) t.crest6[(size_t) b] / 20.0f, c);
     }
     r.removeFromTop (8);
     g.setColour (col::text3);
@@ -99,35 +136,37 @@ void StereoView::resized()
 
 void StereoView::paint (juce::Graphics& g)
 {
-    sectionTitle (g, bars, tr ("Width and mono compatibility per band"));
+    sectionTitle (g, bars, tr ("Width and mono compatibility per band"), {}, 0, Icon::stereo);
     const auto& t = viewTap (ctx);
-    auto r = bars.withTrimmedTop (40).reduced (16, 8);
-    const float w = r.getWidth() / 4.0f;
+    auto r = bars.withTrimmedTop (40).reduced (12, 0).withTrimmedBottom (12);
+    const float w = (r.getWidth() + 8.0f) / 4.0f;
     static const char* names[] = { "< 150 Hz", "150\xe2\x80\x93" "500 Hz", "0.5\xe2\x80\x93" "4 kHz", "> 4 kHz" };
     for (int b = 0; b < analysis::numStereoBands; ++b)
     {
         const auto& s = t.bandsIntegrated[(size_t) b];
-        auto cell = juce::Rectangle<float> (r.getX() + b * w, (float) r.getY(), w - 16, (float) r.getHeight());
+        // mockup v38: a card per band with an accent bar in the band colour, three rows of value and glowing bar
+        const auto card = juce::Rectangle<float> (r.getX() + b * w, (float) r.getY(), w - 8.0f, (float) r.getHeight());
+        drawAccentCard (g, card, bandColour (b));
+        auto cell = card.reduced (12.0f, 0.0f).withTrimmedTop (10.0f);
         g.setColour (col::text);
         g.setFont (semibold (13.0f));
-        g.drawText (juce::String (juce::CharPointer_UTF8 (names[b])), cell.removeFromTop (18), juce::Justification::left);
-        const auto bar = [&] (const juce::String& label, float frac, juce::Colour c, const juce::String& value)
+        g.drawText (juce::String (juce::CharPointer_UTF8 (names[b])), cell.removeFromTop (20), juce::Justification::centredLeft);
+        const float rowH = juce::jlimit (34.0f, 56.0f, (cell.getHeight() - 6.0f) / 3.0f);
+        const auto bar = [&] (const juce::String& label, float frac, BarStyle style, juce::Colour vc, const juce::String& value)
         {
-            auto row = cell.removeFromTop (34);
+            auto row = cell.removeFromTop (rowH);
+            auto top = row.removeFromTop (18.0f);
+            g.setColour (vc);
+            g.setFont (font (13.0f, true));
+            g.drawText (value, top, juce::Justification::bottomRight);
             g.setColour (col::text3);
             g.setFont (font (12.0f));
-            g.drawText (label, row.removeFromTop (14), juce::Justification::left);
-            auto track = row.reduced (0, 4);
-            g.setColour (col::sunk);
-            g.fillRoundedRectangle (track, 3.0f);
-            g.setColour (c);
-            g.fillRoundedRectangle (track.withWidth (track.getWidth() * juce::jlimit (0.0f, 1.0f, frac)), 3.0f);
-            g.setColour (col::text);
-            g.drawText (value, track.reduced (6, 0), juce::Justification::centredRight);
+            g.drawText (label, top, juce::Justification::bottomLeft);
+            drawMiniBar (g, juce::Rectangle<float> (row.getX(), row.getY() + 6.0f, row.getWidth(), 5.0f), frac, style);
         };
-        bar ("Width (side/mid)", (float) s.widthPercent / 100.0f, col::blue, juce::String (juce::roundToInt (s.widthPercent)) + "%");
-        bar ("Mono loss", (float) -s.monoLossDb / 6.0f, s.monoLossDb >= -1 ? col::ok : (s.monoLossDb >= -3 ? col::warn : col::bad), fmtMinus (s.monoLossDb) + " dB");
-        bar ("Correlation", (float) (s.correlation + 1.0) * 0.5f, s.correlation >= 0.5 ? col::ok : col::warn, fmtSigned (s.correlation, 2));
+        bar ("Width (side/mid)", (float) s.widthPercent / 100.0f, BarStyle::blue, col::text, juce::String (juce::roundToInt (s.widthPercent)) + "%");
+        bar ("Mono loss", (float) -s.monoLossDb / 6.0f, BarStyle::ok, s.monoLossDb >= -1 ? col::ok : (s.monoLossDb >= -3 ? col::warn : col::bad), fmtMinus (s.monoLossDb) + " dB");
+        bar ("Correlation", (float) (s.correlation + 1.0) * 0.5f, BarStyle::ok, s.correlation >= 0.5 ? col::ok : col::warn, fmtSigned (s.correlation, 2));
     }
 }
 
@@ -239,7 +278,7 @@ void SpectrogramView::mouseDown (const juce::MouseEvent& e)
 void SpectrogramView::paint (juce::Graphics& g)
 {
     auto top = getLocalBounds().withHeight (plot.getBottom() + 18);
-    sectionTitle (g, top, tr ("Spectrogram"), tr ("mid signal, log frequency"), 320);
+    sectionTitle (g, top, tr ("Spectrogram"), tr ("mid signal, log frequency"), 320, Icon::spectrogram);
     if (image.isValid())
         g.drawImage (image, plot.toFloat(), juce::RectanglePlacement::stretchToFit);
     g.setColour (col::text2);
@@ -275,8 +314,7 @@ void SpectrogramView::paint (juce::Graphics& g)
         g.setFont (font (12.0f));
         g.drawText (target.count > 0 ? tr ("vs reference set") : tr ("vs default target"), r.removeFromTop (16), juce::Justification::left);
         auto hr = r.toFloat().reduced (0, 4);
-        g.setColour (col::sunk);
-        g.fillRoundedRectangle (hr, 5.0f);
+        drawScreen (g, hr, 6.0f);
         if (t.harshHistory.size() > 1)
         {
             juce::Path p;
@@ -286,8 +324,11 @@ void SpectrogramView::paint (juce::Graphics& g)
                 const float y = hr.getCentreY() - (float) (t.harshHistory[i] - ref) / 12.0f * hr.getHeight();
                 i == 0 ? p.startNewSubPath (x, juce::jlimit (hr.getY(), hr.getBottom(), y)) : p.lineTo (x, juce::jlimit (hr.getY(), hr.getBottom(), y));
             }
-            g.setColour (col::orange);
-            g.strokePath (p, juce::PathStrokeType (1.5f));
+            const auto c = d <= 1.5 ? col::ok : (d <= 3.0 ? col::warn : col::bad);
+            g.setColour (c.withAlpha (0.25f));
+            g.strokePath (p, juce::PathStrokeType (4.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            g.setColour (c.brighter (0.15f));
+            g.strokePath (p, juce::PathStrokeType (1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         }
         g.setColour (col::text3);
         g.drawHorizontalLine ((int) hr.getCentreY(), hr.getX(), hr.getRight());
@@ -305,16 +346,26 @@ void SpectrogramView::paint (juce::Graphics& g)
         {
             auto cell = juce::Rectangle<float> (r.getX() + b * bw + 4, (float) r.getY(), bw - 8, r.getHeight() - 30.0f);
             const float h = cell.getHeight() * juce::jlimit (0.0f, 1.0f, (float) t.crest6[(size_t) b] / std::max (20.0f, mx));
-            g.setColour (col::blue.withAlpha (0.7f));
-            g.fillRect (cell.withTop (cell.getBottom() - h));
+            if (h > 1.0f)
+            {
+                // mockup v38: a glowing bar in the band colour, fading down to dark
+                const auto bar = cell.withTop (cell.getBottom() - h);
+                const auto c = tonalColour (b);
+                g.setColour (c.withAlpha (0.14f));
+                g.fillRoundedRectangle (bar.expanded (3.0f), 7.0f);
+                g.setGradientFill (juce::ColourGradient (c, 0.0f, bar.getY(), c.interpolatedWith (juce::Colour (0xff0b0d10), 0.65f), 0.0f, bar.getBottom(), false));
+                juce::Path p;
+                p.addRoundedRectangle (bar.getX(), bar.getY(), bar.getWidth(), bar.getHeight(), std::min (5.0f, h / 2.0f), std::min (5.0f, h / 2.0f), true, true, false, false);
+                g.fillPath (p);
+            }
             if (target.count > 0)
             {
                 const float ry = cell.getBottom() - cell.getHeight() * juce::jlimit (0.0f, 1.0f, (float) target.crest[(size_t) b] / std::max (20.0f, mx));
-                g.setColour (col::magenta);
-                g.fillRect (cell.getX(), ry - 1, cell.getWidth(), 2.0f);
+                g.setColour (juce::Colours::white.withAlpha (0.85f));
+                g.fillRect (cell.getX() - 2.0f, ry - 1, cell.getWidth() + 4.0f, 2.0f);
             }
             g.setColour (col::text);
-            g.setFont (font (12.0f));
+            g.setFont (font (12.0f, true));
             g.drawText (juce::String (t.crest6[(size_t) b], 1), juce::Rectangle<float> (cell.getX() - 4, cell.getBottom() + 1, cell.getWidth() + 8, 14), juce::Justification::centred);
             g.setColour (col::text3);
             g.drawText (analysis::tonalBandName (b), juce::Rectangle<float> (cell.getX() - 6, cell.getBottom() + 14, cell.getWidth() + 12, 14), juce::Justification::centred);
@@ -360,9 +411,18 @@ void SpectrogramView::paint (juce::Graphics& g)
             for (int b = 1; b < 48; ++b)
             {
                 const float frac = (float) h[(size_t) b] / (float) mx;
-                g.setColour (b * analysis::GrHistogram::binWidth >= 6.0 ? col::bad : (b * analysis::GrHistogram::binWidth >= 3.0 ? col::warn : col::orange));
-                g.fillRect (hr.getX() + b * bw, hr.getBottom() - frac * hr.getHeight(), bw - 1, frac * hr.getHeight());
+                if (frac <= 0.0f)
+                    continue;
+                // mockup v38: rounded glowing bars, orange fading down
+                const auto c = b * analysis::GrHistogram::binWidth >= 6.0 ? col::bad : (b * analysis::GrHistogram::binWidth >= 3.0 ? col::warn : col::orange);
+                const auto bar = juce::Rectangle<float> (hr.getX() + b * bw, hr.getBottom() - frac * hr.getHeight(), std::max (1.0f, bw - 1.5f), frac * hr.getHeight());
+                g.setColour (c.withAlpha (0.18f));
+                g.fillRoundedRectangle (bar.expanded (1.5f), 3.0f);
+                g.setGradientFill (juce::ColourGradient (c.brighter (0.2f), 0.0f, bar.getY(), c.interpolatedWith (juce::Colour (0xff0b0d10), 0.4f), 0.0f, bar.getBottom(), false));
+                g.fillRoundedRectangle (bar, std::min (2.0f, bar.getWidth() / 2.0f));
             }
+            g.setColour (juce::Colour (0xff2a2f39));
+            g.fillRect (hr.getX(), hr.getBottom(), hr.getWidth(), 1.0f);
         }
     }
 }

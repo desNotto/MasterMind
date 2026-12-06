@@ -1,0 +1,883 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>MasterMind interactive mockup v38 (proposed)</title>
+<!--
+  Mockup v38 (2026-12-06, PROPOSED, not approved). One interactive mockup of the whole window: click the tabs, the
+  module tiles and the scale keys (100 / 125 / 150 %). Built on v36 (approved) and v37 (rich details), with the
+  user's notes on v37:
+  - Loudness: no arc gauge; the Integrated value sits over a straight ruler (-24 to 0 LUFS) with a target mark;
+  - Multiband band cards: the three knob rows fit inside the card with equal margins (Trim no longer touches the edge);
+  - crossover bar: every band section is [chip][name GR] with the same gaps, so 120, 650 and 5.5k line up the same way;
+  - symmetry: one grid of 12 px panel padding, 8 px gaps, 34 px panel headers, centred knob columns.
+  All tabs (Master, Eyes, Low-End, Stereo, Spectrogram, References) and all nine module editors get the v37 detail
+  language: knob scales and glow, screens with a glass light, tinted cards, live bars with a glow, line icons.
+  URL options for renders: ?tab=master|eyes|lowend|stereo|spectrogram|references, ?mod=0..8, ?scale=1|1.2|1.25|1.5|0.8, ?main=1.
+-->
+<style>
+:root {
+  --bg: #111317; --panel: #171a20; --panel2: #1d2129; --sunk: #0d0f13; --line: #272c35; --line2: #343a46;
+  --text: #e8eaee; --text2: #a4acb9; --text3: #6f7786;
+  --blue: #4ea1ff; --selBlue: #2b4a73; --orange: #ff9f43; --yellow: #ffd84d; --magenta: #e35bd8;
+  --ok: #3ccf91; --warn: #f2c23a; --bad: #ff5468; --info: #7fb3ff; --cyan: #3fd0e0;
+  --b1: #4ea1ff; --b2: #3ccf91; --b3: #ff9f43; --b4: #b07cff;
+  --font: "Segoe UI Variable Text", "Segoe UI", Arial, sans-serif;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: #050608; font-family: var(--font); color: var(--text); -webkit-font-smoothing: antialiased; }
+#tools { height: 40px; display: flex; align-items: center; gap: 10px; padding: 0 12px; font-size: 12px; color: #8b93a1; background: #0a0b0d; border-bottom: 1px solid #1a1d22; }
+#tools b { color: #e8eaee; font-weight: 600; }
+#tools a { color: #a4acb9; text-decoration: none; padding: 4px 8px; border-radius: 6px; border: 1px solid #23272f; cursor: pointer; }
+#tools a.on { color: #fff; background: #2b4a73; border-color: #3b6bab; }
+.stage { width: 1280px; height: 800px; position: relative; overflow: hidden; transform-origin: 0 0; }
+.window { position: absolute; inset: 0; background: radial-gradient(140% 100% at 50% 0%, #15181d 0%, #111317 55%, #0e1014 100%); }
+.abs { position: absolute; }
+.num { font-variant-numeric: tabular-nums; }
+
+/* panels, cards, screens */
+.panel { position: absolute; border-radius: 10px; background: linear-gradient(180deg, #1a1e25 0%, #171a20 40%, #15181e 100%); border: 1px solid #252a33;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.045), 0 1px 0 rgba(0,0,0,.6), 0 8px 20px rgba(0,0,0,.35); }
+.phead { position: absolute; left: 0; right: 0; top: 0; height: 34px; }
+.phead::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: linear-gradient(90deg, transparent, #262b34 6%, #262b34 94%, transparent); }
+.ptitle { position: absolute; left: 12px; top: 0; height: 34px; display: flex; align-items: center; font-size: 12.5px; font-weight: 600; color: #eef0f3; white-space: nowrap; }
+.psub { color: var(--text3); font-size: 11px; font-weight: 400; margin-left: 8px; }
+.pright { position: absolute; right: 8px; top: 0; height: 34px; display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--text3); white-space: nowrap; }
+.card { position: absolute; border-radius: 8px; background: linear-gradient(180deg, color-mix(in srgb, var(--bc, #1c2028) 9%, #1c2028) 0%, #1b1f27 24%, #181b22 100%);
+  border: 1px solid #2a2f39; box-shadow: inset 0 1px 0 rgba(255,255,255,.04); }
+.card.top::before { content: ""; position: absolute; left: 10px; right: 10px; top: -1px; height: 2px; border-radius: 0 0 2px 2px; background: var(--bc); box-shadow: 0 0 8px var(--bc), 0 0 2px var(--bc); }
+.ctitle { position: absolute; left: 10px; top: 0; height: 30px; display: flex; align-items: center; gap: 7px; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.ctitle small { color: var(--text3); font-weight: 400; font-size: 10.5px; }
+.cright { position: absolute; right: 8px; top: 0; height: 30px; display: flex; align-items: center; gap: 4px; }
+.screen { position: absolute; border-radius: 8px; overflow: hidden; background: linear-gradient(180deg, #12151a, #0c0e12); border: 1px solid #20252d; box-shadow: inset 0 1px 3px rgba(0,0,0,.5); }
+.screen::after { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 38%; pointer-events: none; background: linear-gradient(180deg, rgba(255,255,255,.04), rgba(255,255,255,0)); }
+.lcd { position: absolute; border-radius: 8px; background: linear-gradient(180deg, #12151a, #0f1216); border: 1px solid #242932; box-shadow: inset 0 1px 2px rgba(0,0,0,.45); font-variant-numeric: tabular-nums; }
+.lcd .l { position: absolute; left: 9px; top: 6px; font-size: 10px; color: var(--text3); white-space: nowrap; }
+.lcd .v { position: absolute; left: 9px; top: 20px; font-size: 14px; font-weight: 700; white-space: nowrap; }
+.lcd .v small { font-size: 10px; font-weight: 400; color: var(--text3); margin-left: 3px; }
+.bar { position: absolute; height: 3px; border-radius: 2px; background: #0b0d10; overflow: hidden; }
+.bar i { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 2px; }
+.g-or { background: linear-gradient(90deg, #c26a22, #ff9f43 70%, #ffb35c); box-shadow: 0 0 6px rgba(255,159,67,.6); }
+.g-ok { background: linear-gradient(90deg, #2f8f6a, #3ccf91 75%, #f2c23a); box-shadow: 0 0 6px rgba(60,207,145,.6); }
+.g-bl { background: linear-gradient(90deg, #3a6fb0, #4ea1ff); box-shadow: 0 0 6px rgba(78,161,255,.6); }
+
+/* keys */
+.btn { display: inline-flex; align-items: center; justify-content: center; height: 24px; padding: 0 10px; font-size: 11.5px; color: var(--text2); border-radius: 6px; white-space: nowrap;
+  background: linear-gradient(180deg, #20242c, #1b1f26); border: 1px solid #2c313b; box-shadow: inset 0 1px 0 rgba(255,255,255,.04); cursor: default; }
+.btn.on, .seg span.on { color: #fff; font-weight: 600; border-color: #3b6bab; background: linear-gradient(180deg, #31578a, #2b4a73);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.14), 0 0 0 1px rgba(78,161,255,.14), 0 0 10px rgba(78,161,255,.22); }
+.btn.dim { color: #4a515e; }
+.seg { display: inline-flex; padding: 2px; gap: 2px; border-radius: 8px; height: 28px; background: var(--sunk); border: 1px solid #232831; box-shadow: inset 0 1px 2px rgba(0,0,0,.5); }
+.seg span { display: flex; align-items: center; justify-content: center; padding: 0 10px; font-size: 11.5px; color: var(--text2); border-radius: 6px; border: 1px solid transparent; white-space: nowrap; }
+.seg span.act { color: var(--text); background: #1f232b; border-color: #2c313b; }
+.combo { display: inline-flex; align-items: center; justify-content: space-between; height: 26px; padding: 0 10px; font-size: 11.5px; color: var(--text);
+  background: var(--sunk); border: 1px solid #252a33; border-radius: 6px; box-shadow: inset 0 1px 2px rgba(0,0,0,.4); white-space: nowrap; }
+.combo::after { content: ""; width: 6px; height: 6px; margin-left: 8px; margin-top: -3px; border-right: 1.5px solid var(--text3); border-bottom: 1.5px solid var(--text3); transform: rotate(45deg); }
+.sq { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 5px; font-size: 10.5px; font-weight: 700; background: #15181e; border: 1px solid #2c313b; }
+.sq.s { color: color-mix(in srgb, var(--ok) 40%, #6f7786); } .sq.m { color: color-mix(in srgb, var(--bad) 40%, #6f7786); } .sq.a { color: color-mix(in srgb, var(--orange) 40%, #6f7786); }
+.sq:not(.on) { background: #14171c; border-color: #262a32; }
+.sq.s.on { background: var(--ok); border-color: var(--ok); color: #06261a; box-shadow: 0 0 8px rgba(60,207,145,.45); }
+.sq.m.on { background: var(--bad); border-color: var(--bad); color: #2a050b; box-shadow: 0 0 8px rgba(255,84,104,.45); }
+.sq.a.on { background: var(--orange); border-color: var(--orange); color: #2a1500; box-shadow: 0 0 8px rgba(255,159,67,.45); }
+.led { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; background: var(--ok); box-shadow: 0 0 0 2px rgba(60,207,145,.15), 0 0 6px rgba(60,207,145,.5); }
+.led.off { background: #3a404b; box-shadow: none; }
+.dot { width: 8px; height: 8px; border-radius: 2px; display: inline-block; flex: none; }
+.pic { width: 14px; height: 14px; flex: none; margin-right: 7px; }
+.pic * { fill: none; stroke: #8b93a1; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+
+/* knob */
+.knob { position: absolute; display: flex; flex-direction: column; align-items: center; width: 64px; }
+.knob svg { display: block; overflow: visible; }
+.knob .val { font-size: 11.5px; font-weight: 600; margin-top: 3px; line-height: 15px; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.knob .lab { font-size: 10px; line-height: 13px; color: var(--text3); white-space: nowrap; }
+
+/* tiles */
+.tile { position: absolute; top: 0; height: 56px; width: 89px; border-radius: 8px; padding: 7px 7px 7px 8px; cursor: pointer;
+  background: linear-gradient(180deg, #1c2028, #181b22); border: 1px solid #2a2f39; box-shadow: inset 0 1px 0 rgba(255,255,255,.04), 0 4px 10px rgba(0,0,0,.25); }
+.tile:hover { border-color: #3a404b; }
+.tile .n { font-size: 11.5px; font-weight: 600; }
+.tile .v { font-size: 10px; letter-spacing: -.1px; color: var(--text3); margin-top: 3px; white-space: nowrap; overflow: hidden; }
+.tile .v b { color: var(--orange); font-weight: 600; }
+.tile .led { position: absolute; right: 8px; top: 10px; }
+.tile .tb { position: absolute; left: 9px; right: 9px; bottom: 8px; height: 3px; border-radius: 2px; background: #0d0f13; }
+.tile .tb i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; }
+.tile .ic { position: absolute; right: 5px; bottom: 12px; width: 24px; height: 24px; opacity: .1; }
+.tile.sel .ic { opacity: .24; }
+.tile .ic * { fill: none; stroke: #e8eaee; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.tile.sel .ic * { stroke: #8fc2ff; }
+.tile.sel { border-color: #3b6bab; background: linear-gradient(180deg, #1f2a3a, #1a222f); box-shadow: 0 0 0 1px rgba(78,161,255,.25), inset 0 1px 0 rgba(255,255,255,.06); }
+.tile.sel::after { content: ""; position: absolute; left: 50%; bottom: -8px; margin-left: -6px; border: 6px solid transparent; border-top-color: #3b6bab; border-bottom: 0; }
+.tile.off .n { color: var(--text3); } .tile.off .v { color: #4f5664; }
+
+/* tonal rows */
+.tb-row { position: absolute; display: flex; align-items: center; gap: 10px; font-size: 12px; }
+.tb-row .nm { width: 70px; line-height: 1.1; font-weight: 600; flex: none; }
+.tb-row .nm small { display: block; font-size: 10px; color: var(--text3); font-weight: 400; }
+.tb-track { flex: 1; height: 10px; position: relative; border-radius: 5px; background: var(--sunk); border: 1px solid #222731; }
+.tb-track .zone { position: absolute; top: 0; bottom: 0; left: 40%; width: 20%; background: rgba(60,207,145,.09); }
+.tb-track .tk { position: absolute; top: 1px; bottom: 1px; width: 1px; background: rgba(255,255,255,.07); }
+.tb-track .mid { position: absolute; top: -3px; bottom: -3px; left: 50%; width: 2px; margin-left: -1px; border-radius: 1px; background: #cfd4dc; }
+.tb-track .val { position: absolute; top: 2px; height: 4px; border-radius: 2px; box-shadow: 0 0 6px currentColor; }
+.tb-track .cap { position: absolute; top: 50%; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; border: 1.5px solid #0d0f13; box-shadow: 0 0 6px currentColor, 0 0 0 1px currentColor; }
+.tb-num { width: 54px; text-align: right; font-weight: 600; font-size: 12px; font-variant-numeric: tabular-nums; flex: none; }
+.badge { width: 18px; height: 18px; border-radius: 5px; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 800; flex: none; color: #0b0d10; }
+
+/* checks */
+.check { position: absolute; height: 44px; border-radius: 8px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--cc) 10%, transparent), color-mix(in srgb, var(--cc) 3%, transparent) 60%, transparent);
+  border: 1px solid color-mix(in srgb, var(--cc) 16%, transparent); }
+.check::before { content: ""; position: absolute; left: -1px; top: 8px; bottom: 8px; width: 2px; border-radius: 2px; background: var(--cc); box-shadow: 0 0 6px var(--cc); }
+.check .badge { position: absolute; left: 11px; top: 12px; background: var(--cc); box-shadow: 0 0 8px color-mix(in srgb, var(--cc) 60%, transparent); }
+.check .t { position: absolute; left: 38px; top: 6px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.check .d { position: absolute; left: 38px; top: 23px; font-size: 10.5px; color: var(--text3); white-space: nowrap; }
+.check .r { position: absolute; right: 11px; top: 13px; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--cc); }
+
+/* tabs */
+.tab { position: relative; cursor: pointer; }
+.tab.on { color: var(--text); font-weight: 600; }
+.tab.on i { position: absolute; left: -8px; right: -8px; bottom: -9px; height: 2px; border-radius: 1px; background: linear-gradient(90deg, #ff7a2e, #ffb35c);
+  box-shadow: 0 0 8px rgba(255,159,67,.8), 0 -3px 12px rgba(255,159,67,.35); }
+.tab:hover { color: var(--text); }
+
+/* table */
+.tbl { position: absolute; font-size: 11.5px; }
+.tbl .row { position: absolute; left: 0; right: 0; height: 30px; display: flex; align-items: center; border-top: 1px solid #20242c; }
+.tbl .hd { color: var(--text3); font-size: 10.5px; border-top: 0; }
+.chip { display: inline-flex; align-items: center; height: 18px; padding: 0 7px; border-radius: 5px; font-size: 10.5px; font-weight: 700; background: #12151a; border: 1px solid #2a2f39; white-space: nowrap; }
+</style>
+</head>
+<body>
+<div id="tools">
+  <b>MasterMind v38 mockup</b><span>click the tabs, the module tiles and 100 / 125 / 150 % inside the plugin;</span>
+  <span>size:</span><a data-s="1">100%</a><a data-s="1.2">120%</a><a data-s="1.25">125%</a><a data-s="1.5">150%</a><a data-s="0.8">compact 80%</a><span style="margin-left:14px">Inflator faders:</span><a data-fv="a">A console</a><a data-fv="b">B glow capsule (chosen)</a><a data-fv="c">C horizontal</a>
+</div>
+<div id="wrap"><div class="stage" id="stage"><div class="window" id="win"></div></div></div>
+
+<script>
+const q = new URLSearchParams(location.search);
+const TABS = [['master', 'Master'], ['eyes', 'Eyes'], ['lowend', 'Low-End'], ['stereo', 'Stereo'], ['spectrogram', 'Spectrogram'], ['references', 'References']];
+const MODS = [['Pre-Clean', 'Cut <b>−2.5 / −1.8</b>', 0], ['Bus Comp', 'GR <b>−1.2 dB</b>', .2], ['Pultec', 'L <b>4/2</b> H <b>3/5</b>', 0], ['Multiband', 'GR <b>−3.5 dB</b>', .55],
+  ['Saturation', 'Max <b>3.0 dB</b>', .25], ['Low-End', 'Mono 120 Hz', 0], ['Stereo', 'Width 100/120%', 0], ['Inflator', 'Effect <b>30%</b>', .3], ['Limiter', 'GR <b>−2.0 dB</b>', .3]];
+const BC = ['#4ea1ff', '#3ccf91', '#ff9f43', '#b07cff'];
+const SATC = ['#4ea1ff', '#3fd0e0', '#3ccf91', '#ff9f43', '#e35bd8', '#b07cff'];
+const st = { tab: q.get('tab') || 'master', mod: q.has('mod') ? +q.get('mod') : 3, scale: parseFloat(q.get('scale') || '1'), fv: q.get('fv') || 'b' };
+if (q.get('main')) document.getElementById('tools').style.display = 'none';
+const MINUS = '−';
+const f1 = v => (v < 0 ? MINUS : '') + Math.abs(v).toFixed(1);
+
+// ---------------- helpers ----------------
+const ICON = {
+  spec: '<path d="M2 13 V9 M5 13 V5 M8 13 V7 M11 13 V3 M14 13 V8"/>',
+  tonal: '<path d="M3 4 H13 M3 8 H13 M3 12 H13"/><circle cx="6" cy="4" r="1.4"/><circle cx="10" cy="8" r="1.4"/><circle cx="7" cy="12" r="1.4"/>',
+  loud: '<path d="M2 12 V9 M5 12 V6 M8 12 V4 M11 12 V7 M14 12 V10"/><path d="M2 14.5 H14"/>',
+  checks: '<path d="M8 1.8 L13.5 4 V8 C13.5 11 11 13.3 8 14.2 C5 13.3 2.5 11 2.5 8 V4 Z"/><path d="M5.6 8 L7.3 9.7 L10.5 6.4"/>',
+  low: '<path d="M1.5 9 C3.5 3 5.5 3 7.5 9 S11.5 15 14.5 6"/>',
+  stereo: '<circle cx="6" cy="8" r="4.5"/><circle cx="10" cy="8" r="4.5"/>',
+  gram: '<rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M5 11 V8 M8 11 V5 M11 11 V7"/>',
+  refs: '<path d="M3 3 H10 L13 6 V13 H3 Z"/><path d="M6 8 H10 M6 10.5 H10"/>',
+  match: '<circle cx="8" cy="8" r="5.5"/><path d="M8 4.5 V8 L10.5 9.5"/>',
+  wave: '<path d="M1.5 8 C3 3 4.5 3 6 8 S9 13 10.5 8 S13.5 3 14.5 6"/>',
+  mod: '<path d="M2 13 V9 M6 13 V5 M10 13 V7 M14 13 V10"/><path d="M1.5 3 H14.5" stroke-dasharray="1.5 2"/>',
+};
+const ic = k => `<svg class="pic" viewBox="0 0 16 16">${ICON[k]}</svg>`;
+const panel = (x, y, w, h, inner, id = '') => `<div class="panel" ${id ? `id="${id}"` : ''} style="left:${x}px;top:${y}px;width:${w}px;height:${h}px">${inner}</div>`;
+const head = (icon, t, sub = '', right = '') => `<div class="phead"><div class="ptitle">${icon ? ic(icon) : ''}${t}${sub ? `<span class="psub">${sub}</span>` : ''}</div>${right ? `<div class="pright">${right}</div>` : ''}</div>`;
+const card = (x, y, w, h, inner, bc = '', top = false) => `<div class="card ${top ? 'top' : ''}" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;${bc ? `--bc:${bc}` : ''}">${inner}</div>`;
+const scr = (x, y, w, h, inner = '') => `<div class="screen" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px">${inner}</div>`;
+const lcd = (x, y, w, h, l, v, extra = '') => `<div class="lcd" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px"><div class="l">${l}</div><div class="v">${v}</div>${extra}</div>`;
+const seg = (items, on, style = '', act = -1) => `<span class="seg" style="${style}">${items.map((t, i) => `<span class="${i === on ? 'on' : ''} ${i === act ? 'act' : ''}">${t}</span>`).join('')}</span>`;
+const btn = (t, on = false, style = '') => `<span class="btn ${on ? 'on' : ''}" style="${style}">${t}</span>`;
+const combo = (t, w) => `<span class="combo" style="width:${w}px">${t}</span>`;
+const sma = (s = 0, m = 0, a = -1) => `<span class="sq s ${s ? 'on' : ''}">S</span><span class="sq m ${m ? 'on' : ''}">M</span>${a >= 0 ? `<span class="sq a ${a ? 'on' : ''}">A</span>` : ''}`;
+const bar = (x, y, w, pct, cls, h = 3) => `<div class="bar" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px"><i class="${cls}" style="width:${pct}%"></i></div>`;
+
+function arcPath(r, a0, a1, cx = 50, cy = 50) {
+  const p = a => [cx + r * Math.sin(a * Math.PI / 180), cy - r * Math.cos(a * Math.PI / 180)];
+  const [x0, y0] = p(a0), [x1, y1] = p(a1);
+  return `M${x0.toFixed(2)},${y0.toFixed(2)} A${r},${r} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${x1.toFixed(2)},${y1.toFixed(2)}`;
+}
+function knob(x, y, v, val, lab, o = {}) {
+  const d = o.d || 36, c = o.c || '#ff9f43', w = o.w || 64;
+  const ang = -135 + 270 * v, from = o.bi ? 0 : -135;
+  const lo = Math.min(from, ang), hi = Math.max(from, ang), has = hi - lo > 0.5 && !o.idle;
+  let ticks = '';
+  for (let i = 0; i <= 10; i++) {
+    const a = -135 + 27 * i, t = a * Math.PI / 180, lit = has && a >= lo - .5 && a <= hi + .5;
+    const r0 = i % 5 === 0 ? 51 : 52.5;
+    ticks += `<line x1="${(50 + r0 * Math.sin(t)).toFixed(2)}" y1="${(50 - r0 * Math.cos(t)).toFixed(2)}" x2="${(50 + 56 * Math.sin(t)).toFixed(2)}" y2="${(50 - 56 * Math.cos(t)).toFixed(2)}" stroke="${lit ? c : '#363c48'}" stroke-opacity="${lit ? .85 : 1}" stroke-width="${i % 5 === 0 ? 3.2 : 2.4}" stroke-linecap="round"/>`;
+  }
+  const arc = has ? `<path d="${arcPath(42, lo, hi)}" fill="none" stroke="${c}" stroke-width="9" stroke-opacity=".5" stroke-linecap="round" filter="url(#kgl)"/><path d="${arcPath(42, lo, hi)}" fill="none" stroke="${c}" stroke-width="7.5" stroke-linecap="round"/>` : '';
+  const r = ang * Math.PI / 180;
+  return `<div class="knob" style="left:${x}px;top:${y}px;width:${w}px;${o.dim ? 'opacity:.5' : ''}"><svg viewBox="0 0 100 100" width="${d}" height="${d}">${ticks}
+    <path d="${arcPath(42, -135, 135)}" fill="none" stroke="#262b34" stroke-width="7.5" stroke-linecap="round"/>${arc}
+    <circle cx="50" cy="53" r="29.5" fill="rgba(0,0,0,.45)"/><circle cx="50" cy="50" r="28.5" fill="url(#capG)" stroke="rgba(255,255,255,.09)" stroke-width="1"/><circle cx="50" cy="50" r="27.5" fill="url(#capL)"/>
+    <line x1="${(50 + 10 * Math.sin(r)).toFixed(2)}" y1="${(50 - 10 * Math.cos(r)).toFixed(2)}" x2="${(50 + 24 * Math.sin(r)).toFixed(2)}" y2="${(50 - 24 * Math.cos(r)).toFixed(2)}" stroke="#f2f4f7" stroke-width="4.5" stroke-linecap="round"/>
+  </svg><div class="val">${val}</div><div class="lab">${lab}</div></div>`;
+}
+// a row of knobs spread evenly (equal gaps, centred) inside [x, x + w]
+function knobRow(x, y, w, list, o = {}) {
+  const kw = o.w || 64, n = list.length, gap = (w - n * kw) / (n + 1);
+  return list.map((k, i) => knob(x + gap + i * (kw + gap), y, k[0], k[1], k[2], Object.assign({}, o, k[3] || {}))).join('');
+}
+function noise(seed) { let r = seed; return () => { r = (r * 9301 + 49297) % 233280; return r / 233280; }; }
+
+// ---------------- spectrum ----------------
+const SW = 790, SH = 176;
+const fx = f => SW * Math.log(f / 20) / Math.log(1000);
+function specCurve(off, rough, seed, W = SW, fxx = fx) {
+  let p = '', rnd = noise(seed);
+  for (let i = 0; i <= 200; i++) {
+    const f = 20 * Math.pow(1000, i / 200), x = fxx(f), n = (rnd() - .5) * rough;
+    let y = 60 + 18 * Math.exp(-Math.pow(Math.log(f / 55), 2) * 1.2) * -2 + Math.max(0, Math.log(f / 6000)) * 20 + off + n;
+    if (f < 30) y += (30 - f) * 2.2;
+    p += (i ? 'L' : 'M') + x.toFixed(1) + ',' + y.toFixed(1);
+  }
+  return p;
+}
+function spectrumSvg(mod) {
+  let g = `<defs><linearGradient id="fo" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff9f43" stop-opacity=".30"/><stop offset=".6" stop-color="#ff9f43" stop-opacity=".08"/><stop offset="1" stop-color="#ff9f43" stop-opacity="0"/></linearGradient>
+    <filter id="gl" x="-5%" y="-30%" width="110%" height="160%"><feGaussianBlur stdDeviation="3"/></filter></defs>`;
+  [50, 100, 200, 500, 1000, 2000, 5000, 10000].forEach(f => g += `<line x1="${fx(f)}" y1="0" x2="${fx(f)}" y2="${SH}" stroke="#fff" stroke-opacity=".045"/>`);
+  for (let i = 1; i < 6; i++) g += `<line x1="0" y1="${i * SH / 6}" x2="${SW}" y2="${i * SH / 6}" stroke="#fff" stroke-opacity=".05"/>`;
+  const chip = (c, t, hint) => `<rect x="10" y="8" width="${30 + (t.length + hint.length) * 5.6}" height="20" rx="10" fill="#12151a" stroke="#343a46"/><circle cx="22" cy="18" r="3.5" fill="${c}"/><text x="32" y="22" fill="#e9eaee" font-size="10.5" font-weight="600" font-family="Segoe UI">${t} <tspan fill="#8b93a1" font-weight="400">${hint}</tspan></text>`;
+  const handle = (x, y, c, label, below = true) => `<circle cx="${x}" cy="${y}" r="10" fill="${c}" fill-opacity=".14"/><circle cx="${x}" cy="${y}" r="6.5" fill="#1d2129" stroke="${c}" stroke-width="2"/><circle cx="${x}" cy="${y}" r="2.2" fill="${c}"/>` +
+    (label ? `<rect x="${Math.max(4, x - label.length * 3.1 - 8)}" y="${below ? y + 12 : y - 30}" width="${label.length * 6.2 + 16}" height="18" rx="5" fill="#12151a" stroke="#343a46"/><text x="${Math.max(4, x - label.length * 3.1 - 8) + label.length * 3.1 + 8}" y="${below ? y + 25 : y - 17}" fill="#e8eaee" font-size="10.5" font-weight="600" text-anchor="middle" font-family="Segoe UI">${label}</text>` : '');
+  let over = '', tag = '';
+  if (mod === 3) { // Multiband
+    const zones = [[20, 120], [120, 650], [650, 5500], [5500, 20000]];
+    zones.forEach((z, i) => over += `<rect x="${fx(z[0])}" y="0" width="${fx(z[1]) - fx(z[0])}" height="${SH}" fill="${BC[i]}" fill-opacity="${i === 0 ? .06 : .025}"/>`);
+    over += `<rect x="0" y="0" width="${fx(120)}" height="16" fill="#4ea1ff" fill-opacity=".16"/><line x1="0" y1="16" x2="${fx(120)}" y2="16" stroke="#4ea1ff" stroke-width="1.5"/>`;
+    const names = ['Sub', 'Low-mid', 'High-mid', 'Air'], grs = ['GR −3.5 dB', 'GR 0.0 dB', 'GR 0.0 dB', 'GR 0.0 dB'];
+    zones.forEach((z, i) => { const x = (fx(z[0]) + fx(z[1])) / 2; over += `<text x="${x}" y="146" fill="${BC[i]}" font-size="11" font-weight="600" text-anchor="middle" font-family="Segoe UI">${names[i]}</text><text x="${x}" y="160" fill="#8b93a1" font-size="10" text-anchor="middle" font-family="Segoe UI">${grs[i]}</text>`; });
+    [120, 650, 5500].forEach((f, k) => { const x = fx(f); over += `<line x1="${x}" y1="0" x2="${x}" y2="${SH}" stroke="${BC[k + 1]}" stroke-opacity=".55" stroke-dasharray="3 3"/>` + handle(x, 45, BC[k + 1], f >= 1000 ? (f / 1000) + ' kHz' : f + ' Hz'); });
+    tag = chip('#3ccf91', 'Multiband', 'drag a handle to move a crossover');
+  } else if (mod === 0) { // Pre-Clean
+    const zs = [[18, 35, '#4ea1ff', 'SUB'], [130, 450, '#ff9f43', 'MUD'], [2200, 6500, '#b07cff', 'FIZZ']];
+    zs.forEach(([a, b, c, n]) => over += `<rect x="${fx(a)}" y="0" width="${fx(b) - fx(a)}" height="${SH}" fill="${c}" fill-opacity=".07"/><text x="${(fx(a) + fx(b)) / 2}" y="${SH - 10}" fill="${c}" font-size="10.5" font-weight="700" text-anchor="middle" font-family="Segoe UI" letter-spacing="1">${n}</text>`);
+    let eq = '';
+    for (let i = 0; i <= 160; i++) { const f = 20 * Math.pow(1000, i / 160); let db = -2.5 * Math.exp(-Math.pow(Math.log(f / 220) / .35, 2)) - 1.8 * Math.exp(-Math.pow(Math.log(f / 3600) / .3, 2)) - (f < 24 ? (24 - f) * .6 : 0);
+      eq += (i ? 'L' : 'M') + fx(f).toFixed(1) + ',' + (88 - db * 9).toFixed(1); }
+    over += `<line x1="0" y1="88" x2="${SW}" y2="88" stroke="#e8eaee" stroke-opacity=".2" stroke-dasharray="4 3"/><path d="${eq}" fill="none" stroke="#e8eaee" stroke-width="1.8"/>`;
+    over += handle(fx(24), 61, '#4ea1ff', 'Sub 24 Hz') + handle(fx(220), 110, '#ff9f43', 'Mud 220 Hz −2.5 dB', false) + handle(fx(3600), 104, '#b07cff', 'Fizz 3.60 kHz −1.8 dB', false);
+    tag = chip('#e8eaee', 'Pre-Clean', 'drag a dot: each band stays in its zone and only cuts');
+  } else if (mod === 4) { // Saturation
+    const edges = [20, 60, 150, 500, 2000, 6000, 20000], drv = [3, 1.5, 0, 0, .8, 0];
+    for (let b = 0; b < 6; b++) { const x0 = fx(edges[b]), x1 = fx(edges[b + 1]), c = SATC[b];
+      over += `<rect x="${x0 + 2}" y="0" width="${x1 - x0 - 4}" height="${SH}" fill="${c}" fill-opacity=".04"/>`;
+      const y = 150 - drv[b] * 9; over += `<rect x="${x0 + 6}" y="${y}" width="${x1 - x0 - 12}" height="${SH - y}" rx="3" fill="${c}" fill-opacity=".14"/>` + handle((x0 + x1) / 2, y, c, drv[b] ? drv[b].toFixed(1) + ' dB' : '', false); }
+    tag = chip('#ff9f43', 'Saturation', 'drag a dot to set the drive');
+  } else if (mod === 5) { // Low-End
+    over += `<rect x="0" y="0" width="${fx(120)}" height="${SH}" fill="#4ea1ff" fill-opacity=".07"/><line x1="${fx(120)}" y1="0" x2="${fx(120)}" y2="${SH}" stroke="#4ea1ff" stroke-opacity=".7" stroke-dasharray="3 3"/>`;
+    over += `<text x="${fx(120) - 6}" y="${SH - 10}" fill="#4ea1ff" font-size="10.5" font-weight="600" text-anchor="end" font-family="Segoe UI">Mono below 120 Hz</text>`;
+    let ls = ''; for (let i = 0; i <= 120; i++) { const f = 20 * Math.pow(1000, i / 120), db = 2.5 / (1 + Math.pow(f / 110, 2)); ls += (i ? 'L' : 'M') + fx(f).toFixed(1) + ',' + (100 - db * 9).toFixed(1); }
+    over += `<path d="${ls}" fill="none" stroke="#3ccf91" stroke-width="1.8"/>` + handle(fx(110), 100 - 2.5 * 9 / 2, '#3ccf91', 'Lift 110 Hz +2.5 dB', false);
+    tag = chip('#4ea1ff', 'Low-End', 'drag the handles: Lift, Mono');
+  }
+  const out = specCurve(0, 7, 3), inp = specCurve(10, 6, 7), ref = specCurve(-6, 1, 11), peak = specCurve(-7, 3, 5);
+  g += over;
+  g += `<path d="${out} L${SW},${SH} L0,${SH} Z" fill="url(#fo)"/>`;
+  g += `<path d="${inp}" fill="none" stroke="#a4acb9" stroke-opacity=".55" stroke-width="1.1"/>`;
+  g += `<path d="${ref}" fill="none" stroke="#cfd4dc" stroke-opacity=".4" stroke-width="1" stroke-dasharray="2 4"/>`;
+  g += `<path d="${peak}" fill="none" stroke="#ff9f43" stroke-opacity=".55" stroke-width="1.3" stroke-dasharray="1.2 3.2" stroke-linecap="round"/>`;
+  g += `<path d="${out}" fill="none" stroke="#ff9f43" stroke-width="5" stroke-opacity=".45" filter="url(#gl)"/><path d="${out}" fill="none" stroke="#ffb35c" stroke-width="1.7"/>`;
+  if (mod === 3 || mod === 0 || mod === 4 || mod === 5) g = g.replace(over, '') + over.replace(/<rect x="[^"]*" y="0" width="[^"]*" height="176"[^>]*\/>/g, '');
+  g = g.replace('</defs>', '</defs>' + (over.match(/<rect x="[^"]*" y="0" width="[^"]*" height="176"[^>]*\/>/g) || []).join(''));
+  return g + tag;
+}
+
+// ---------------- chrome ----------------
+function chrome() {
+  let h = `<div class="abs" style="left:0;right:0;top:0;height:52px;background:linear-gradient(180deg,#171a20,#131519);border-bottom:1px solid #20242c;box-shadow:0 1px 0 rgba(0,0,0,.5)"></div>
+  <div class="abs" style="left:10px;top:14px;font-size:19px;font-weight:800;letter-spacing:-.7px">
+    <span style="background:linear-gradient(180deg,#ffffff,#c9ced6 55%,#9aa1ad);-webkit-background-clip:text;color:transparent">Master</span><span style="background:linear-gradient(180deg,#ffc27a,#ff9f43 50%,#e8731f);-webkit-background-clip:text;color:transparent;filter:drop-shadow(0 0 6px rgba(255,159,67,.35))">Mind</span></div>
+  <div class="abs" style="left:128px;top:10px;display:flex;gap:4px;align-items:center;padding:3px;border-radius:9px;background:#0f1216;border:1px solid #20252d">
+    ${btn('&#8249;', false, 'width:24px;padding:0')}${btn('&#8250;', false, 'width:24px;padding:0')}<span class="combo" style="width:108px;height:24px">Init *</span></div>
+  <div class="abs" style="left:311px;top:10px;display:flex;gap:4px;padding:3px;border-radius:9px;background:#0f1216;border:1px solid #20252d">${btn('Bypass', false, 'width:60px')}${btn('Match Volume', true, 'width:96px')}</div>
+  <div class="abs" style="left:478px;top:10px;display:flex;gap:3px;align-items:center;padding:3px;border-radius:9px;background:#0f1216;border:1px solid #20252d">
+    ${['1', '2', '3', '4', '5', '6', 'X'].map((t, i) => btn(t, i === 1, 'width:20px;padding:0').replace('btn ', i > 2 && i < 6 ? 'btn dim ' : 'btn ')).join('')}
+    ${seg(['Normal', 'Low buffer'], 0, 'height:24px;margin-left:4px').replace(/padding: 0 10px/g, '')}</div>
+  <div class="lcd" style="left:808px;top:9px;width:226px;height:34px;display:flex;align-items:center;justify-content:space-around;font-size:11px;padding-bottom:3px">
+    <span><span style="color:var(--text3)">M</span> <b style="font-size:14px">−9.5</b></span><span><span style="color:var(--text3)">TP</span> <b style="font-size:14px;color:var(--ok)">−1.1</b></span><span><span style="color:var(--text3)">PLR</span> <b style="font-size:14px;color:var(--ok)">8.3</b></span>
+    <div class="abs" style="left:10px;right:10px;bottom:4px;height:2px;display:flex;gap:10px">
+      <div style="flex:1;position:relative;border-radius:1px;background:#0b0d10;overflow:hidden"><i class="g-ok" style="position:absolute;left:0;top:0;bottom:0;width:62%"></i></div>
+      <div style="flex:1;position:relative;border-radius:1px;background:#0b0d10;overflow:hidden"><i class="g-ok" style="position:absolute;left:0;top:0;bottom:0;width:88%"></i></div>
+      <div style="flex:1;position:relative;border-radius:1px;background:#0b0d10;overflow:hidden"><i class="g-ok" style="position:absolute;left:0;top:0;bottom:0;width:55%"></i></div></div></div>
+  <div class="abs" id="scaleKeys" style="left:1042px;top:10px"><span class="seg" style="height:30px">${[['100%', 1], ['125%', 1.25], ['150%', 1.5]].map(([t, s]) => `<span data-s="${s}" style="width:48px;cursor:pointer" class="${Math.abs(st.scale - s) < .01 ? 'on' : ''}">${t}</span>`).join('')}</span></div>
+  <div class="abs" style="left:1201px;top:10px;display:flex;gap:4px;padding:3px;border-radius:9px;background:#0f1216;border:1px solid #20252d">
+    <span style="width:30px;height:22px;border-radius:3px;border:1px solid var(--blue);box-shadow:0 0 0 1px rgba(78,161,255,.25);background:linear-gradient(#fff 0 33%,#1f4fd1 33% 66%,#d52b1e 66%)"></span>
+    <span style="width:30px;height:22px;border-radius:3px;opacity:.65;background:linear-gradient(90deg,#2a3e8f 0 45%,transparent 45%),repeating-linear-gradient(#c8273a 0 3px,#fff 3px 6px)"></span></div>
+  <div class="abs" style="left:0;right:0;top:53px;height:32px;display:flex;align-items:center;gap:26px;padding-left:22px;font-size:12px;color:var(--text2)">
+    ${TABS.map(([k, t]) => `<span class="tab ${st.tab === k ? 'on' : ''}" data-tab="${k}">${t}<i></i></span>`).join('')}</div>
+  <div class="abs" style="right:10px;top:56px;display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text2)">Analyse ${seg(['In', 'Out', 'Both'], 2)}</div>
+  <div class="abs" style="left:0;right:0;bottom:0;height:34px;border-top:1px solid #1d2128;background:#121418"></div>
+  <div class="abs" style="left:12px;bottom:11px;font-size:11px;color:var(--text3)">MasterMind 0.8.0 (mockup v38)</div>
+  <div class="abs" style="right:46px;bottom:6px;font-size:10.5px;color:var(--text3);text-align:right;line-height:1.35">CPU 7.1% · 48 kHz<br>Latency 5001 samples (104 ms)</div>
+  ${bar(1098, 772, 40, 14, 'g-ok')}
+  <div class="btn" style="position:absolute;right:12px;bottom:5px;width:26px;height:24px;padding:0;color:var(--orange)">&#9881;</div>`;
+  return h;
+}
+
+// ---------------- Master tab ----------------
+function tiles() {
+  const IC = ['<path d="M2 18 C6 18 7 10 10 10 S14 16 17 15 S21 8 24 8"/><path d="M2 21 H24"/>', '<rect x="3" y="6" width="20" height="14" rx="3"/><path d="M7 16 L11 11 L14 14 L19 9"/>',
+    '<path d="M2 16 C6 16 7 7 10 7 C13 7 13 16 16 16 C19 16 20 11 24 11"/>', '<path d="M3 20 V12 M8 20 V7 M13 20 V10 M18 20 V5 M23 20 V13"/><path d="M2 4 H24" stroke-dasharray="2 2.5"/>',
+    '<path d="M2 13 C5 13 6 5 9 5 C12 5 11 13 13 13 S16 21 18 21 C21 21 21 13 24 13"/>', '<path d="M3 13 C5 4 8 4 10 13 C12 22 15 22 17 13 C18.5 7 21 8 23 13"/><path d="M2 23 H24"/>',
+    '<circle cx="9.5" cy="13" r="6.5"/><circle cx="16.5" cy="13" r="6.5"/>', '<path d="M3 20 C8 20 9 6 13 6 S18 20 23 20"/><path d="M13 3 V6"/>', '<path d="M2 17 L8 9 L12 13 L16 6 L24 6"/><path d="M2 6 H24" stroke-dasharray="2 2.5"/>'];
+  return `<div class="abs" style="left:8px;top:358px;width:865px;height:58px">` + MODS.map((m, i) => `<div class="tile ${i === st.mod ? 'sel' : ''}" data-mod="${i}" style="left:${i * 97}px"><svg class="ic" viewBox="0 0 26 26">${IC[i]}</svg>
+    <div class="n">${m[0]}</div><div class="v">${m[1]}</div><span class="led"></span><div class="tb"><i class="g-or" style="width:${m[2] * 100}%"></i></div></div>`).join('') + `</div>`;
+}
+function spectrumPanel() {
+  const ax = [['20', 20], ['50', 50], ['100', 100], ['200', 200], ['500', 500], ['1k', 1000], ['2k', 2000], ['5k', 5000], ['10k', 10000], ['20k', 20000]].map(([t, f]) => `<span class="abs" style="left:${38 + fx(f) - 12}px;width:24px;text-align:center;top:0">${t}</span>`).join('');
+  const tb = [['Sub', 20, 60], ['Bass', 60, 150], ['Low-mid', 150, 500], ['Mid', 500, 2000], ['Presence', 2000, 6000], ['Air', 6000, 16000]].map(([n, lo, hi]) => `<span class="abs" style="left:${38 + fx(lo) + 2}px;width:${fx(hi) - fx(lo) - 4}px;top:14px;height:17px;background:#12151a;border:1px solid #222731;border-radius:5px;display:flex;align-items:center;justify-content:center">${n}</span>`).join('');
+  const yl = ['−3', '−6', '−9'].map((t, i) => `<span class="abs" style="left:12px;top:${40 + (i + 1) * SH / 6 * 1.5 - 6}px;font-size:10px;color:var(--text3)">${t}</span>`).join('') +
+    ['−12', '−24', '−36', '−48', '−60', '−72', '−84'].map((t, i) => `<span class="abs" style="left:838px;top:${40 + i * SH / 7 + 4}px;font-size:10px;color:var(--text3)">${t}</span>`).join('');
+  return panel(8, 92, 865, 258, head('spec', 'Spectrum', '', `${seg(['Real-time', 'Average', 'Peak hold'], 0)}${combo('FFT 8192', 86)}${combo('1/3 oct', 92)}${combo('Tilt 4.5 dB/oct', 112)}${combo('Stereo', 76)}${seg(['Curve', 'Delta'], 0)}`).replace('class="pright"', 'class="pright" style="right:10px;gap:7px"') +
+    `<div class="screen" style="left:32px;top:38px;width:802px;height:180px"></div><svg class="abs" style="left:38px;top:40px" width="${SW}" height="${SH}">${spectrumSvg(st.mod)}</svg>${yl}
+    <div class="abs" style="left:0;right:0;top:220px;height:34px;font-size:10px;color:var(--text3)">${ax}${tb}</div>`);
+}
+function rightColumn() {
+  // Tonal
+  const rows = [['Sub', '20–60 Hz', 9.7], ['Bass', '60–150 Hz', -4.0], ['Low-mid', '150–500 Hz', -2.1], ['Mid', '0.5–2 kHz', -1.2], ['Presence', '2–6 kHz', 2.6], ['Air', '6–16 kHz', -3.2]];
+  let t = '';
+  rows.forEach(([n, r, d], i) => {
+    const k = Math.abs(d) > 3 ? 'bad' : Math.abs(d) > 2 ? 'warn' : 'ok', c = `var(--${k})`, x1 = Math.max(2, Math.min(98, 50 + d * 8.33));
+    t += `<div class="tb-row" style="left:12px;right:12px;top:${42 + i * 29}px;height:26px"><div class="nm">${n}<small>${r}</small></div>
+      <div class="tb-track" style="color:${c}"><div class="zone"></div><i class="tk" style="left:25%"></i><i class="tk" style="left:75%"></i><div class="val" style="left:${Math.min(50, x1)}%;width:${Math.abs(x1 - 50)}%;background:linear-gradient(${d > 0 ? 90 : 270}deg,transparent,${c} 70%)"></div><div class="mid"></div><div class="cap" style="left:${x1}%;background:${c}"></div></div>
+      <div class="tb-num" style="color:${c}">${d > 0 ? '+' : MINUS}${Math.abs(d).toFixed(1)} dB</div><span class="badge" style="background:${c};box-shadow:0 0 8px color-mix(in srgb, ${c} 50%, transparent)">${k === 'ok' ? '✓' : k === 'warn' ? '!' : '✕'}</span></div>`;
+  });
+  let h = panel(881, 92, 391, 226, head('tonal', 'Tonal balance', 'vs Ref 2', seg(['Integrated', '10 s', 'Reset'], 0, '', 2)) + t);
+  // Loudness: ruler instead of the gauge
+  const L = v => 10 + (v + 24) / 24 * 120;
+  const ruler = `<div class="abs" style="left:10px;top:62px;width:120px;height:6px;border-radius:3px;background:linear-gradient(90deg,#2a4f80,#3ccf91 55%,#ff9f43 80%,#ff5468);opacity:.35"></div>
+    <div class="abs" style="left:10px;top:62px;width:${L(-9.4) - 10}px;height:6px;border-radius:3px;background:linear-gradient(90deg,#3a6fb0,#3ccf91 75%,#ff9f43);box-shadow:0 0 8px rgba(255,159,67,.45)"></div>
+    <div class="abs" style="left:${L(-14) - 1}px;top:58px;width:2px;height:14px;border-radius:1px;background:#cfd4dc"></div>
+    <div class="abs" style="left:${L(-9.4) - 5}px;top:59px;width:10px;height:12px;border-radius:3px;background:#f2f4f7;box-shadow:0 0 6px rgba(255,255,255,.4),0 1px 2px rgba(0,0,0,.6)"></div>
+    ${[['−24', -24], ['−14', -14], ['0', 0]].map(([s, v]) => `<span class="abs num" style="left:${L(v) - 12}px;top:73px;width:24px;text-align:center;font-size:9.5px;color:${v === -14 ? '#cfd4dc' : 'var(--text3)'}">${s}</span>`).join('')}`;
+  const cell = (x, y, l, v, c, pct, cls) => lcd(x, y, 112, 41, l, `<span style="color:${c}">${v}</span>`, bar(58, 25, 44, pct, cls));
+  h += panel(881, 324, 391, 138, head('loud', 'Loudness', '', 'open Eyes for history') +
+    `<div class="lcd" style="left:12px;top:42px;width:140px;height:86px"><div class="l">Integrated</div>
+      <div class="abs num" style="left:9px;top:18px;font-size:26px;font-weight:600;letter-spacing:-.5px">−9.4<span style="font-size:10.5px;color:var(--text3);font-weight:400;margin-left:5px">LUFS</span></div>${ruler}</div>` +
+    cell(160, 42, 'Momentary', '−9.5', 'var(--text)', 64, 'g-or') + cell(267, 42, 'True peak · 3 s', '−1.1', 'var(--ok)', 90, 'g-ok') +
+    cell(160, 87, 'PLR', '8.3', 'var(--text)', 55, 'g-bl') + cell(267, 87, 'LRA', '4.2', 'var(--text)', 26, 'g-bl'));
+  // Checks
+  const ck = [['Mono loss', 'Safe on mono phones', '0.0 dB', 'ok'], ['Low-band corr.', 'Bass is mono-safe', '1.00', 'ok'], ['PLR', 'Healthy dynamics', '8.3 LU', 'ok'],
+    ['Harshness', '3–8 kHz near the edge', '+0.4 dB', 'warn'], ['True peak', 'Below ceiling −1.0', '−1.1 dBTP', 'ok']];
+  h += panel(881, 470, 391, 296, head('checks', 'Checks', 'hover for advice') + ck.map(([a, d, v, k], i) =>
+    `<div class="check" style="left:12px;right:12px;top:${42 + i * 50}px;--cc:var(--${k})"><span class="badge">${k === 'ok' ? '✓' : k === 'warn' ? '!' : '✕'}</span><div class="t">${a}</div><div class="d">${d}</div><div class="r">${v}</div></div>`).join(''));
+  return h;
+}
+
+// ---- module editors: the body is x 12..853, y 42..330 of a 865 x 342 panel ----
+const ED = { x: 12, y: 42, w: 841, h: 288 };
+function editor(i) {
+  const f = [edPreClean, edBus, edPultec, edMultiband, edSat, edLowEnd, edStereo, edInflator, edLimiter][i];
+  return panel(8, 424, 865, 342, f());
+}
+const eHead = (t, sub, right = '') => `<div class="phead"><div class="ptitle"><span class="led" style="margin-right:8px"></span>${t}<span class="psub">${sub}</span></div>${right ? `<div class="pright">${right}</div>` : ''}</div>`;
+function tinyGraph(w, h, path, c, fill = true) {
+  return `<svg class="abs" style="left:0;top:0" width="${w}" height="${h}">${[.25, .5, .75].map(p => `<line x1="${w * p}" y1="0" x2="${w * p}" y2="${h}" stroke="#fff" stroke-opacity=".04"/>`).join('')}
+    ${fill ? `<path d="${path} L${w},${h} L0,${h} Z" fill="${c}" fill-opacity=".12"/>` : ''}<path d="${path}" fill="none" stroke="${c}" stroke-width="1.8"/></svg>`;
+}
+function curvePath(w, h, fn, n = 80) { let p = ''; for (let i = 0; i <= n; i++) { const x = i / n; p += (i ? 'L' : 'M') + (x * w).toFixed(1) + ',' + (h * fn(x)).toFixed(1); } return p; }
+
+function edPreClean() {
+  const cw = 205, ow = 190, gap = 8, y = ED.y, ch = 232;
+  const xs = [ED.x, ED.x + cw + gap, ED.x + 2 * (cw + gap)];
+  const bands = [['Sub Clean', 'high-pass, 12 dB/oct', '#4ea1ff', x => .2 + .62 * Math.exp(-x * 9), [[.35, '24 Hz', 'Sub Freq']], 'rumble below the kick goes, the kick stays', 0],
+    ['Mud Control', 'bell, cut only, low-mid boom', '#ff9f43', x => .32 + .22 * Math.exp(-Math.pow((x - .5) / .12, 2)), [[.45, '220 Hz', 'Freq'], [.55, '−2.5 dB', 'Cut']], 'Q 2.5 · narrower as the cut deepens', 56],
+    ['Fizz Tamer', 'bell, cut only, harsh distortion', '#b07cff', x => .32 + .16 * Math.exp(-Math.pow((x - .55) / .1, 2)), [[.4, '3.60 kHz', 'Freq'], [.45, '−1.8 dB', 'Cut']], 'Q 2.6 · narrower as the cut deepens', 45]];
+  let h = eHead('Pre-Clean EQ', 'cleans the mix before compression, cuts only, zero latency');
+  bands.forEach(([n, sub, c, fn, ks, note, cut], i) => {
+    let inner = `<div class="ctitle"><span class="dot" style="background:${c};box-shadow:0 0 6px ${c}"></span>${n}</div><div class="cright">${i ? '<span class="sq s">S</span>' : ''}</div>
+      <div class="abs" style="left:10px;top:26px;font-size:10px;color:var(--text3)">${sub}</div>` + scr(10, 44, cw - 20, 62, tinyGraph(cw - 22, 60, curvePath(cw - 22, 60, fn), c));
+    inner += knobRow(0, 116, cw, ks, { c, d: 38 });
+    inner += cut ? bar(12, 194, cw - 24, cut, i === 1 ? 'g-or' : 'g-bl', 4) + `<div class="abs num" style="left:12px;top:202px;font-size:9.5px;color:var(--text3)">0</div><div class="abs num" style="right:12px;top:202px;font-size:9.5px;color:var(--text3)">max −4.5 dB</div>` : '';
+    inner += `<div class="abs" style="left:12px;right:12px;bottom:${cut ? 4 : 12}px;font-size:10px;color:var(--text3);${cut ? 'display:none' : ''}">${note}</div>`;
+    h += card(xs[i], y, cw, ch, inner, c, true);
+  });
+  const ox = ED.x + 3 * (cw + gap);
+  h += card(ox, y, ED.w - 3 * (cw + gap), ch, `<div class="ctitle"><span class="dot" style="background:var(--cyan);box-shadow:0 0 6px var(--cyan)"></span>Options</div>
+    ${knob(10, 40, .43, '−3.4 dB', 'Trim', { d: 32, c: '#3fd0e0' })}<div class="abs" style="left:82px;top:48px">${btn('🔒 Auto', true, 'width:84px')}</div>
+    <div class="abs" style="left:12px;top:118px;display:flex;align-items:center;gap:9px"><span style="width:34px;height:18px;border-radius:9px;background:#2b6f8a;position:relative;box-shadow:0 0 8px rgba(63,208,224,.3)"><i style="position:absolute;right:2px;top:2px;width:14px;height:14px;border-radius:50%;background:#e8eaee"></i></span>
+      <span style="font-size:11.5px;font-weight:600">Side Low-Cut<br><small style="font-weight:400;font-size:10px;color:var(--text3)">85 Hz · sides only</small></span></div>
+    <div class="abs" style="left:12px;right:12px;top:176px;font-size:10px;color:var(--text3);line-height:1.5">Trim <span style="color:var(--ok)">Auto</span><br>input −12.6 LUFS → −16</div>`, '#3fd0e0', true);
+  const path = [['#e8eaee', 'Trim', 'Auto −3.4 dB'], ['#4ea1ff', 'Sub', '24 Hz'], ['#ff9f43', 'Mud', '−2.5 dB'], ['#b07cff', 'Fizz', '−1.8 dB'], ['#3fd0e0', 'Side LC', '85 Hz']];
+  h += `<div class="abs" style="left:${ED.x}px;top:${y + ch + 12}px;height:26px;display:flex;align-items:center;gap:8px;font-size:10.5px;color:var(--text3)">signal path` +
+    path.map(([c, n, v], i) => `${i ? '<span style="color:#3a404b">→</span>' : ''}<span style="display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px;border-radius:12px;background:#12151a;border:1px solid #2a2f39;color:var(--text)"><span class="led" style="background:${c};box-shadow:0 0 6px ${c};width:7px;height:7px"></span><b style="font-weight:600">${n}</b><span style="color:var(--text2)">${v}</span></span>`).join('') + `</div>`;
+  return h;
+}
+function edBus() {
+  let h = eHead('Bus Comp', 'glue compressor for the whole mix', `${seg(['VCA', 'Punch'], 0)}${btn('Soft knee', true, 'height:26px')}${btn('Auto release', true, 'height:26px')}${btn('Auto makeup', false, 'height:26px')}`);
+  h += knobRow(ED.x, ED.y + 2, ED.w, [[.7, '−12 dB', 'Thresh'], [.3, '2:1', 'Ratio'], [.38, '25 ms', 'Attack'], [.5, 'Auto', 'Release'], [0, '0 dB', 'Makeup'], [.45, '90 Hz', 'SC HPF'], [1, '100%', 'Mix'], [.5, '50%', 'Peak/RMS'], [1, '100%', 'Link']], { d: 36 });
+  const gy = ED.y + 78, gh = ED.h - 78;
+  // transfer curve
+  const tw = 250;
+  let tc = `<svg class="abs" style="left:0;top:0" width="${tw}" height="${gh - 42}">`;
+  for (let i = 1; i < 5; i++) tc += `<line x1="${i * tw / 5}" y1="0" x2="${i * tw / 5}" y2="${gh}" stroke="#fff" stroke-opacity=".05"/><line x1="0" y1="${i * (gh - 42) / 5}" x2="${tw}" y2="${i * (gh - 42) / 5}" stroke="#fff" stroke-opacity=".05"/>`;
+  const th = .75;
+  tc += `<rect x="${tw * th - 10}" y="0" width="20" height="${gh}" fill="#ffd84d" fill-opacity=".07"/><line x1="${tw * th}" y1="0" x2="${tw * th}" y2="${gh}" stroke="#ffd84d" stroke-opacity=".7" stroke-dasharray="3 3"/>`;
+  tc += `<path d="${curvePath(tw, gh - 42, x => 1 - (x < th ? x : th + (x - th) / 2))}" fill="none" stroke="#ff9f43" stroke-width="5" stroke-opacity=".35" filter="url(#gl2)"/><path d="${curvePath(tw, gh - 42, x => 1 - (x < th ? x : th + (x - th) / 2))}" fill="none" stroke="#ffb35c" stroke-width="2"/>`;
+  tc += `<circle cx="${tw * th}" cy="${(gh - 42) * (1 - th)}" r="5" fill="#1d2129" stroke="#ffb35c" stroke-width="2"/></svg>`;
+  h += card(ED.x, gy, tw + 20, gh, `<div class="ctitle">Transfer curve</div><div class="cright" style="font-size:10px;color:var(--text3)">2.0:1 · soft knee</div>` + scr(10, 30, tw, gh - 40, tc));
+  // GR meter
+  const mx = ED.x + tw + 28;
+  h += card(mx, gy, 64, gh, `<div class="ctitle" style="left:0;right:0;justify-content:center">GR</div>${scr(12, 30, 40, gh - 62, `<div class="abs" style="left:6px;right:6px;top:0;height:22%;border-radius:0 0 3px 3px;background:linear-gradient(180deg,#ff9f43,#c26a22);box-shadow:0 0 8px rgba(255,159,67,.6)"></div>`)}
+    <div class="abs num" style="left:0;right:0;bottom:8px;text-align:center;font-size:12px;font-weight:700;color:var(--orange)">−1.2</div>`);
+  // history
+  const hx = mx + 72, hw = ED.x + ED.w - hx;
+  let hs = `<svg class="abs" style="left:0;top:0" width="${hw - 20}" height="${gh - 40}">`;
+  for (let i = 1; i < 5; i++) hs += `<line x1="0" y1="${i * (gh - 40) / 5}" x2="${hw}" y2="${i * (gh - 40) / 5}" stroke="#fff" stroke-opacity=".05"/>`;
+  const W2 = hw - 20, H2 = gh - 40, rnd = noise(4);
+  let lv = '', gr = '';
+  for (let i = 0; i <= 120; i++) { const x = i / 120 * W2, a = .45 + .12 * Math.sin(i / 5) + (rnd() - .5) * .1; lv += (i ? 'L' : 'M') + x.toFixed(1) + ',' + (H2 * a).toFixed(1);
+    gr += (i ? 'L' : 'M') + x.toFixed(1) + ',' + (H2 * (.05 + Math.max(0, .5 - a) * .5)).toFixed(1); }
+  hs += `<line x1="0" y1="${H2 * .42}" x2="${W2}" y2="${H2 * .42}" stroke="#ffd84d" stroke-opacity=".8" stroke-dasharray="4 3"/>`;
+  hs += `<path d="${lv}" fill="none" stroke="#4ea1ff" stroke-width="1.5"/><path d="${gr} L${W2},0 L0,0 Z" fill="#ff9f43" fill-opacity=".18"/><path d="${gr}" fill="none" stroke="#ff9f43" stroke-width="1.5"/></svg>`;
+  h += card(hx, gy, hw, gh, `<div class="ctitle">Level and gain reduction, last 10 s</div><div class="cright" style="gap:10px;font-size:10px;color:var(--text3)"><span><i style="display:inline-block;width:12px;height:2px;background:#4ea1ff;vertical-align:middle"></i> Level</span><span><i style="display:inline-block;width:12px;height:2px;background:#ffd84d;vertical-align:middle"></i> Threshold</span><span><i style="display:inline-block;width:12px;height:2px;background:#ff9f43;vertical-align:middle"></i> GR</span></div>` + scr(10, 30, W2, H2, hs));
+  return h;
+}
+function edPultec() {
+  let h = eHead('Pultec EQ', 'passive program EQ, a model of the EQP-1A circuit', '<span style="color:var(--text2)">Low <b style="color:var(--orange)">+2.8 dB</b> @ 20 Hz</span>');
+  const gw = 300;
+  let g = `<svg class="abs" style="left:0;top:0" width="${gw - 20}" height="${ED.h - 50}">`;
+  const W = gw - 20, H = ED.h - 50;
+  for (let i = 1; i < 6; i++) g += `<line x1="0" y1="${i * H / 6}" x2="${W}" y2="${i * H / 6}" stroke="#fff" stroke-opacity="${i === 3 ? .12 : .05}"/>`;
+  const resp = x => .5 - .14 * Math.exp(-x * 5) + .05 * Math.exp(-Math.pow((x - .82) / .07, 2));
+  g += `<path d="${curvePath(W, H, resp)} L${W},${H / 2} L0,${H / 2} Z" fill="#ffd84d" fill-opacity=".12"/><path d="${curvePath(W, H, resp)}" fill="none" stroke="#ffd84d" stroke-width="5" stroke-opacity=".35" filter="url(#gl2)"/><path d="${curvePath(W, H, resp)}" fill="none" stroke="#ffd84d" stroke-width="2"/>`;
+  g += `<path d="${curvePath(W, H, x => .5 - .17 * Math.exp(-x * 6))}" fill="none" stroke="#ff9f43" stroke-dasharray="3 3"/><path d="${curvePath(W, H, x => .5 + .02 * Math.exp(-x * 6))}" fill="none" stroke="#4ea1ff" stroke-dasharray="3 3"/>`;
+  g += `<path d="${curvePath(W, H, x => .5 - .07 * Math.exp(-Math.pow((x - .82) / .07, 2)))}" fill="none" stroke="#ffd84d" stroke-opacity=".6" stroke-dasharray="3 3"/></svg>`;
+  h += card(ED.x, ED.y, gw, ED.h, `<div class="ctitle">Response</div><div class="cright" style="gap:8px;font-size:10px;color:var(--text3)"><span style="color:#ff9f43">- - Lo boost</span><span style="color:#4ea1ff">- - Lo atten</span><span style="color:#ffd84d">- - Hi boost</span></div>` + scr(10, 32, W, H, g));
+  const cx = ED.x + gw + 8, cw = (ED.w - gw - 16) / 2, ch1 = 156, ch2 = ED.h - ch1 - 8;
+  const C = (x, y, w, hh, t, unit, inner) => card(x, y, w, hh, `<div class="ctitle" style="letter-spacing:.6px;font-size:11px">${t}</div><div class="cright" style="font-size:10px;color:var(--text3)">${unit}</div>` + inner);
+  h += C(cx, ED.y, cw, ch1, 'LOW FREQUENCY', 'cps', `<div class="abs" style="left:10px;right:10px;top:32px">${seg(['20 Hz', '30 Hz', '60 Hz', '100 Hz'], 2, 'width:100%;display:flex').replace(/<span class=/g, '<span style="flex:1" class=').replace('<span style="flex:1" class="seg"', '<span class="seg"')}</div>` +
+    knobRow(0, 70, cw, [[.4, '4', 'Boost'], [.2, '2', 'Atten']], { c: '#ff9f43', d: 36 }).replace(/Atten<\/div>/, 'Atten</div>') +
+    `<div class="abs num" style="left:0;width:${cw / 2}px;top:138px;text-align:center;font-size:10px;color:var(--ok)">≈ +3.1 dB</div><div class="abs num" style="left:${cw / 2}px;width:${cw / 2}px;top:138px;text-align:center;font-size:10px;color:var(--ok)">≈ −0.4 dB</div>`);
+  h += C(cx + cw + 8, ED.y, cw, ch1, 'HIGH FREQUENCY', 'kcs', `<div class="abs" style="left:10px;right:10px;top:32px">${seg(['3k', '4k', '5k', '8k', '10k', '12k', '16k'], 4, 'width:100%;display:flex').replace(/<span class="(on)? ?">/g, (m, a) => `<span style="flex:1;padding:0" class="${a || ''}">`)}</div>` +
+    knobRow(0, 70, cw, [[.3, '3', 'Boost'], [.5, '5', 'Bandwidth']], { c: '#ffd84d', d: 36 }) +
+    `<div class="abs num" style="left:0;width:${cw / 2}px;top:138px;text-align:center;font-size:10px;color:var(--ok)">≈ +1.6 dB</div><div class="abs" style="left:${cw / 2}px;width:${cw / 2}px;top:138px;text-align:center;font-size:10px;color:var(--ok)">sharp ↔ broad</div>`);
+  h += C(cx, ED.y + ch1 + 8, cw, ch2, 'HIGH ATTEN', 'kcs', `<div class="abs" style="left:10px;top:34px">${seg(['5 kHz', '10 kHz', '20 kHz'], 2)}</div>
+    <div class="abs" style="left:10px;top:72px;width:${cw - 100}px;font-size:10px;color:var(--text3);line-height:1.45">Shelf cut above the chosen frequency: tames cymbals and hiss.</div>` + knob(cw - 80, 34, .2, '2', 'Atten', { c: '#e35bd8', d: 36 }));
+  h += C(cx + cw + 8, ED.y + ch1 + 8, cw, ch2, 'OUTPUT', 'dB, cuts after the EQ', knobRow(0, 34, cw, [[.5, '0 dB', 'Output', { bi: 1 }], [0, 'Off', 'Low cut', { idle: 1 }], [1, 'Off', 'High cut', { idle: 1 }]], { d: 34 }));
+  return h;
+}
+function edMultiband() {
+  let h = eHead('Multiband', '4-band dynamics, drag a handle to move a crossover', `${combo('Linear phase', 130)}${btn('Solo off', false, 'height:26px')}`);
+  // crossover bar: every section is [chip][name GR] with the same gaps
+  const edges = [0, 218, 424, 688, 841], parts = [['Sub', '−3.5 dB'], ['Low-mid', '0.0 dB'], ['High-mid', '0.0 dB'], ['Air', '0.0 dB']], chips = ['', '120', '650', '5.5k'];
+  let xb = '';
+  parts.forEach(([n, v], i) => {
+    if (i === 0) xb += `<div class="abs" style="left:0;width:${edges[1]}px;top:0;bottom:0;background:linear-gradient(90deg,rgba(78,161,255,.24),rgba(78,161,255,.05))"></div>`;
+    if (i) xb += `<div class="abs" style="left:${edges[i] - 1}px;top:0;bottom:0;width:2px;background:${BC[i]};box-shadow:0 0 6px ${BC[i]}"></div>`;
+    xb += `<div class="abs" style="left:${edges[i] + 8}px;top:0;bottom:0;display:flex;align-items:center;gap:8px;font-size:11.5px;font-weight:600">${i ? `<span class="chip num" style="color:${BC[i]};min-width:40px;justify-content:center">${chips[i]}</span>` : ''}${n} <span style="color:var(--text3);font-weight:400;margin-left:-4px">${v}</span></div>`;
+  });
+  h += `<div class="screen" style="left:${ED.x}px;top:${ED.y}px;width:${ED.w}px;height:28px">${xb}</div>`;
+  const cw = 204, gap = (ED.w - 4 * cw) / 3, cy = ED.y + 36, ch = ED.h - 36;
+  const ks = [[[.35, '−20 dB', 'Thresh'], [.6, '1.8:1', 'Ratio'], [.5, '0 dB', 'Makeup', { bi: 1 }], [.5, '50 ms', 'Attack'], [.45, 'Auto', 'Release'], [.5, '6 dB', 'Knee'], [1, '100%', 'Mix'], [.5, '0 dB', 'Trim', { bi: 1 }]],
+    [[.35, '−20 dB', 'Thresh'], [.45, '1.5:1', 'Ratio'], [.5, '0 dB', 'Makeup', { bi: 1 }], [.4, '35 ms', 'Attack'], [.5, '150 ms', 'Release'], [.5, '6 dB', 'Knee'], [1, '100%', 'Mix'], [.5, '0 dB', 'Trim', { bi: 1 }]],
+    [[.35, '−20 dB', 'Thresh'], [.38, '1.4:1', 'Ratio'], [.5, '0 dB', 'Makeup', { bi: 1 }], [.3, '20 ms', 'Attack'], [.35, '100 ms', 'Release'], [.5, '6 dB', 'Knee'], [1, '100%', 'Mix'], [.5, '0 dB', 'Trim', { bi: 1 }]],
+    [[.35, '−20 dB', 'Thresh'], [.3, '1.3:1', 'Ratio'], [.5, '0 dB', 'Makeup', { bi: 1 }], [.12, '5 ms', 'Attack'], [.2, '50 ms', 'Release'], [.5, '6 dB', 'Knee'], [1, '100%', 'Mix'], [.5, '0 dB', 'Trim', { bi: 1 }]]];
+  const names = ['Sub', 'Low-mid', 'High-mid', 'Air'], grv = [.62, 0, 0, 0];
+  names.forEach((n, i) => {
+    const kw = 60, kg = (cw - 3 * kw) / 4, rowH = 66, top = 50;
+    let inner = `<div class="ctitle" style="left:9px">${n}</div><div class="cright" style="right:7px;gap:3px">${sma(0, 0, i === 0 ? 1 : 0)}${btn('Auto R', i === 0, 'height:20px;width:50px;padding:0;font-size:11px')}</div>
+      <div class="abs" style="left:9px;right:9px;top:31px;height:12px;display:flex;align-items:center;gap:6px;font-size:10px;color:var(--text3)">GR
+        <div style="position:relative;flex:1;height:4px;border-radius:2px;background:#0b0d10"><i style="position:absolute;right:0;top:0;bottom:0;width:${grv[i] * 40}%;border-radius:2px;background:${BC[i]};box-shadow:0 0 6px ${BC[i]}"></i></div>
+        <span class="num" style="color:${grv[i] ? BC[i] : 'var(--text2)'};font-weight:700;font-size:11px">${grv[i] ? '−3.5' : '0.0'} dB</span></div>`;
+    ks[i].forEach(([v, val, lab, o], k) => inner += knob(kg + (k % 3) * (kw + kg), top + Math.floor(k / 3) * rowH, v, val, lab, Object.assign({ d: 34, c: BC[i], w: kw }, o || {})));
+    h += card(ED.x + i * (cw + gap), cy, cw, ch, inner, BC[i], true);
+  });
+  return h;
+}
+function edSat() {
+  let h = eHead('Saturation', 'six bands like the tonal balance, oversampled, drag a dot on the spectrum to set the drive', 'Oversampling follows Quality');
+  const n = 6, gap = 8, cw = (ED.w - 5 * gap) / 6;
+  const names = [['Sub', '20–60 Hz'], ['Bass', '60–150 Hz'], ['Low-mid', '150–500 Hz'], ['Mid', '0.5–2 kHz'], ['Presence', '2–6 kHz'], ['Air', '6–16 kHz']], drv = ['3.0', '1.5', '0.0', '0.0', '0.8', '0.0'], models = [0, 1, 0, 2, 0, 3];
+  const MI = ['<path d="M7 18 V9 A5 5 0 0 1 17 9 V18 Z"/><path d="M10 18 V12 M14 18 V12"/>', '<circle cx="8" cy="12" r="4"/><circle cx="16" cy="12" r="4"/><path d="M8 16 H16"/>', '<rect x="5" y="6" width="14" height="12" rx="2"/><path d="M9 6 V18 M15 6 V18"/>', '<path d="M4 12 H9 M15 12 H20"/><path d="M9 7 V17 L15 12 Z"/><path d="M15 7 V17"/>'];
+  const MN = ['Tube', 'Tape', 'Transformer', 'Diode'];
+  names.forEach(([nm, r], i) => {
+    const c = SATC[i], x = ED.x + i * (cw + gap);
+    let inner = `<div class="ctitle" style="left:9px">${nm}</div><div class="cright" style="right:7px;gap:3px">${sma()}</div><div class="abs" style="left:9px;top:25px;font-size:10px;color:var(--text3)">${r}</div>`;
+    const gw = cw - 18;
+    inner += scr(9, 44, gw, 58, tinyGraph(gw - 2, 56, curvePath(gw - 2, 56, t => .5 - .42 * Math.tanh((t - .5) * (2 + +drv[i]))), c, false));
+    inner += knob(4, 110, +drv[i] / 24 + .02, drv[i] + ' dB', 'Drive', { c, d: 28, w: cw / 2 - 4 }) + knob(cw / 2, 110, .5, '0 dB', 'Out', { c, d: 28, w: cw / 2 - 4, bi: 1 });
+    inner += knob(4, 172, 0, '0%', 'Asym', { c, d: 28, w: cw / 2 - 4 }) + knob(cw / 2, 172, 1, '100%', 'Mix', { c, d: 28, w: cw / 2 - 4 });
+    inner += `<div class="abs" style="left:0;right:0;top:238px;text-align:center;font-size:10.5px;font-weight:600;color:${c}">${MN[models[i]]}</div><div class="abs" style="left:9px;right:9px;top:255px;height:26px;display:flex;gap:3px;padding:2px;border-radius:7px;background:#0d0f13;border:1px solid #232831">` +
+      MI.map((p, k) => `<span style="flex:1;display:flex;align-items:center;justify-content:center;border-radius:5px;${k === models[i] ? `background:color-mix(in srgb, ${c} 22%, #15181e);border:1px solid ${c};box-shadow:0 0 8px color-mix(in srgb, ${c} 40%, transparent)` : 'border:1px solid transparent'}"><svg viewBox="0 0 24 24" width="16" height="16" style="fill:none;stroke:${k === models[i] ? c : '#6f7786'};stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round">${p}</svg></span>`).join('') + `</div>`;
+    h += card(x, ED.y, cw, ED.h, inner, c, true);
+  });
+  return h;
+}
+function edLowEnd() {
+  let h = eHead('Low-End', 'sub, bass and harmonics; drag the handles on the graph', `${btn('Delta', false, 'height:26px')}${btn('Match low end', false, 'height:26px')}<span style="margin-left:6px;color:var(--text2)">Low <b class="num" style="color:var(--text)">0.0 dB</b> · Peaks <b class="num" style="color:var(--text)">+0.1 dB</b></span>`);
+  const gh = 74, W = ED.w;
+  let g = `<svg class="abs" style="left:0;top:0" width="${W}" height="${gh}">`;
+  const lx = f => W * Math.log(f / 20) / Math.log(15);
+  [30, 40, 50, 60, 80, 100, 150, 200].forEach(f => g += `<line x1="${lx(f)}" y1="0" x2="${lx(f)}" y2="${gh}" stroke="#fff" stroke-opacity=".05"/>`);
+  g += `<rect x="0" y="0" width="${lx(120)}" height="${gh}" fill="#4ea1ff" fill-opacity=".06"/><line x1="${lx(120)}" y1="0" x2="${lx(120)}" y2="${gh}" stroke="#4ea1ff" stroke-width="1.5"/>`;
+  const rnd = noise(8); let p = '';
+  for (let i = 0; i <= 160; i++) { const f = 20 * Math.pow(15, i / 160); let y = 42 + (rnd() - .5) * 4 - (f > 42 && f < 50 ? 24 : 0); p += (i ? 'L' : 'M') + lx(f).toFixed(1) + ',' + y.toFixed(1); }
+  g += `<path d="${p} L${W},${gh} L0,${gh} Z" fill="#ff9f43" fill-opacity=".12"/><path d="${p}" fill="none" stroke="#ff9f43" stroke-width="4" stroke-opacity=".35" filter="url(#gl2)"/><path d="${p}" fill="none" stroke="#ffb35c" stroke-width="1.6"/></svg>`;
+  g += `<span class="chip" style="position:absolute;left:${lx(120) - 92}px;top:${gh - 26}px;color:#fff;background:#2b4a73;border-color:#3b6bab">Mono 120 Hz</span><span class="chip" style="position:absolute;left:${lx(120) + 8}px;top:${gh - 26}px;color:var(--ok);border-color:rgba(60,207,145,.5)">Solo</span>`;
+  h += scr(ED.x, ED.y, W, gh, g);
+  const gap = 8, cw = (ED.w - 2 * gap) / 3, ch = (ED.h - gh - 8 - gap) / 2, y0 = ED.y + gh + 8;
+  const S = (i, j, t, color, on, right, inner) => card(ED.x + j * (cw + gap), y0 + i * (ch + gap), cw, ch, `<div class="ctitle" style="letter-spacing:.6px;font-size:11px"><span class="led ${on ? '' : 'off'}" style="${on ? `background:${color};box-shadow:0 0 0 2px color-mix(in srgb, ${color} 20%, transparent),0 0 6px ${color}` : ''}"></span>${t}</div><div class="cright">${right}<span class="sq s">S</span></div>` + inner, on ? color : '', on);
+  const ky = 34, kd = 30;
+  h += S(0, 0, 'SUB SYNTH', '#4ea1ff', 0, seg(['Kick', 'Follow'], 0, 'height:22px'), knobRow(0, ky, cw - 90, [[0, '0%', 'Amount'], [.25, '45 Hz', 'Tune'], [.32, '220 ms', 'Decay']], { d: kd, w: 54, idle: 0, c: '#4ea1ff' }) + `<div class="abs" style="right:10px;top:38px;width:80px;display:flex;flex-direction:column;gap:6px">${btn('Auto tune', false, 'height:22px')}<span class="combo" style="height:22px;width:80px">Free</span></div>`);
+  h += S(0, 1, 'BASS LIFT', '#3ccf91', 1, '', knobRow(0, ky, cw - 100, [[0, '0 dB', 'Lift'], [.36, '110 Hz', 'Freq']], { d: kd, c: '#3ccf91' }) + `<div class="abs" style="right:12px;top:42px;width:86px;font-size:10px;color:var(--text3)"><b class="num" style="font-size:13px;color:var(--text)">0.0 dB</b><br>lift now</div>` + bar(cw - 98, 84, 86, 0, 'g-ok', 4));
+  h += S(0, 2, 'HARMONICS', '#3fd0e0', 0, seg(['∿', '⌇', '⊓', '♾'], 0, 'height:22px'), knobRow(0, ky, cw - 90, [[0, '0%', 'Amount'], [.5, '0%', 'Tone', { bi: 1 }], [.5, '50%', '2nd/3rd']], { d: kd, w: 54, c: '#3fd0e0' }) + `<div class="abs" style="right:12px;top:42px;width:70px;font-size:10px;color:var(--text3)"><b style="font-size:13px;color:var(--text)">–</b><br>Clean</div>`);
+  h += S(1, 0, 'MONO', '#4ea1ff', 1, '', knobRow(0, ky, cw - 90, [[.3, '120 Hz', 'Freq'], [.5, '24 dB/oct', 'Slope'], [1, '100%', 'Amount']], { d: kd, w: 54, c: '#4ea1ff' }) + `<div class="abs" style="right:12px;top:42px;width:78px;font-size:10px;color:var(--text3)"><b class="num" style="font-size:13px;color:var(--blue)">1.00</b><br>low corr.</div>` + bar(cw - 90, 84, 78, 100, 'g-bl', 4));
+  h += S(1, 1, 'TIGHTEN', '#ff9f43', 1, '', knobRow(0, ky, cw - 100, [[0, '0%', 'Amount'], [.5, '50%', 'Speed']], { d: kd, c: '#ff9f43' }) + `<div class="abs" style="right:12px;top:42px;width:86px;font-size:10px;color:var(--text3)"><b class="num" style="font-size:13px;color:var(--text)">0.0 dB</b><br>reduction</div>` + bar(cw - 98, 84, 86, 0, 'g-or', 4));
+  h += S(1, 2, 'PHASE', '#b07cff', 0, '', knobRow(0, ky, cw - 96, [[.3, '80 Hz', 'Freq'], [0, '0°', 'Rotate']], { d: kd, c: '#b07cff' }) + scr(cw - 92, 34, 80, ch - 44, `<svg width="80" height="${ch - 44}" class="abs">${(() => { let a = '', b = '', r = noise(3); for (let i = 0; i <= 60; i++) { const x = i / 60 * 78; a += (i ? 'L' : 'M') + x + ',' + (14 + Math.sin(i * 1.3) * 7 * (0.6 + r() * .4)); b += (i ? 'L' : 'M') + x + ',' + (ch - 44 - 14 + Math.sin(i * 1.3) * 6 * (0.6 + r() * .4)); } return `<path d="${a}" fill="none" stroke="#a4acb9" stroke-width="1"/><path d="${b}" fill="none" stroke="#b07cff" stroke-width="1.2"/>`; })()}</svg>`));
+  return h;
+}
+function vectorscope(w, h, n = 380) {
+  const cx = w / 2, cy = h / 2, r = Math.min(w, h) / 2 - 8; let s = `<svg class="abs" style="left:0;top:0" width="${w}" height="${h}"><circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="#262b34"/><circle cx="${cx}" cy="${cy}" r="${r / 2}" fill="none" stroke="#1f232b"/>`;
+  s += `<line x1="${cx}" y1="${cy - r}" x2="${cx}" y2="${cy + r}" stroke="#262b34"/><line x1="${cx - r}" y1="${cy}" x2="${cx + r}" y2="${cy}" stroke="#262b34"/>`;
+  s += `<line x1="${cx - r * .707}" y1="${cy - r * .707}" x2="${cx + r * .707}" y2="${cy + r * .707}" stroke="#20242c"/><line x1="${cx + r * .707}" y1="${cy - r * .707}" x2="${cx - r * .707}" y2="${cy + r * .707}" stroke="#20242c"/>`;
+  const rnd = noise(17);
+  for (let i = 0; i < n; i++) { const m = (rnd() - .5) * 2 * r * .9 * Math.pow(rnd(), .5) * (rnd() > .5 ? 1 : -1), sd = (rnd() - .5) * r * .16; s += `<circle cx="${(cx + sd).toFixed(1)}" cy="${(cy - m).toFixed(1)}" r="1" fill="#ff9f43" fill-opacity="${(.25 + rnd() * .6).toFixed(2)}"/>`; }
+  [['M', cx, cy - r - 2], ['L', cx - r * .74 - 6, cy - r * .74], ['R', cx + r * .74 + 6, cy - r * .74], ['−S', cx - r + 10, cy + 4], ['+S', cx + r - 10, cy + 4]].forEach(([t, x, y]) => s += `<text x="${x}" y="${y}" fill="#6f7786" font-size="10" text-anchor="middle" font-family="Segoe UI">${t}</text>`);
+  return s + `<circle cx="${cx}" cy="${cy}" r="${r}" fill="url(#vsg)"/></svg>`;
+}
+function corrBar(x, y, w, v) {
+  return `<div class="abs" style="left:${x}px;top:${y}px;width:${w}px;height:12px;border-radius:6px;background:linear-gradient(90deg,rgba(255,84,104,.35),rgba(242,194,58,.25) 50%,rgba(60,207,145,.4));border:1px solid #2a2f39"></div>
+    <div class="abs" style="left:${x + (v + 1) / 2 * w - 2}px;top:${y - 4}px;width:4px;height:20px;border-radius:2px;background:#fff;box-shadow:0 0 8px rgba(255,255,255,.6)"></div>
+    <div class="abs num" style="left:${x}px;top:${y + 16}px;font-size:9.5px;color:var(--text3)">−1</div><div class="abs" style="left:${x + w / 2 - 3}px;top:${y + 16}px;font-size:9.5px;color:var(--text3)">0</div><div class="abs" style="left:${x + w - 12}px;top:${y + 16}px;font-size:9.5px;color:var(--text3)">+1</div>`;
+}
+function edStereo() {
+  let h = eHead('Stereo', 'width per band, Low untouched, Guard keeps the mono compatibility', `<span class="btn" style="height:26px;gap:8px"><span class="led off"></span>Guard · off</span>`);
+  const gw = 560, gh = 186, W = gw - 20, H = gh - 48;
+  const wx = f => W * Math.log(f / 20) / Math.log(1000);
+  let g = `<svg class="abs" style="left:0;top:0" width="${W}" height="${H}">`;
+  [50, 100, 200, 500, 1000, 2000, 5000, 10000].forEach(f => g += `<line x1="${wx(f)}" y1="0" x2="${wx(f)}" y2="${H}" stroke="#fff" stroke-opacity=".045"/>`);
+  g += `<rect x="0" y="0" width="${wx(150)}" height="${H}" fill="url(#hatch)"/><text x="${wx(150) / 2}" y="${H / 2 - 4}" fill="#6f7786" font-size="11" text-anchor="middle" font-family="Segoe UI">Low</text><text x="${wx(150) / 2}" y="${H / 2 + 10}" fill="#4f5664" font-size="9.5" text-anchor="middle" font-family="Segoe UI">untouched</text>`;
+  const ym = H * .5, yh = H * .4;
+  g += `<rect x="${wx(150)}" y="${ym}" width="${wx(4000) - wx(150)}" height="${H - ym}" fill="#3fd0e0" fill-opacity=".1"/><line x1="${wx(150)}" y1="${ym}" x2="${wx(4000)}" y2="${ym}" stroke="#3fd0e0" stroke-width="2"/>`;
+  g += `<rect x="${wx(4000)}" y="${yh}" width="${W - wx(4000)}" height="${H - yh}" fill="#b07cff" fill-opacity=".1"/><line x1="${wx(4000)}" y1="${yh}" x2="${W}" y2="${yh}" stroke="#b07cff" stroke-width="2"/>`;
+  g += `<line x1="${wx(4000)}" y1="0" x2="${wx(4000)}" y2="${H}" stroke="#ffd84d" stroke-width="1.5"/><line x1="${wx(150)}" y1="${ym + 3}" x2="${W}" y2="${ym + 3}" stroke="#a4acb9" stroke-opacity=".6" stroke-dasharray="4 3"/>`;
+  const hd = (x, y, c, t) => `<circle cx="${x}" cy="${y}" r="10" fill="${c}" fill-opacity=".14"/><circle cx="${x}" cy="${y}" r="6" fill="#1d2129" stroke="${c}" stroke-width="2"/><circle cx="${x}" cy="${y}" r="2" fill="${c}"/><rect x="${x - 34}" y="${y - 30}" width="68" height="18" rx="5" fill="#12151a" stroke="#343a46"/><text x="${x}" y="${y - 17}" fill="#e8eaee" font-size="10.5" font-weight="600" text-anchor="middle" font-family="Segoe UI">${t}</text>`;
+  g += hd((wx(150) + wx(4000)) / 2, ym, '#3fd0e0', 'Mid 100 %') + hd((wx(4000) + W) / 2, yh, '#b07cff', 'High 120 %');
+  g += `<rect x="${wx(4000) - 24}" y="${H - 20}" width="48" height="16" rx="4" fill="#3a3210" stroke="#ffd84d" stroke-opacity=".6"/><text x="${wx(4000)}" y="${H - 8}" fill="#ffd84d" font-size="10" font-weight="700" text-anchor="middle" font-family="Segoe UI">4.00 kHz</text></svg>`;
+  h += card(ED.x, ED.y, gw, gh, `<div class="ctitle">Width per band</div><div class="cright" style="gap:10px;font-size:10px;color:var(--text3)"><span style="color:#3fd0e0">— module</span><span>— your mix</span><span>- - reference</span></div>` + scr(10, 30, W, H, g) +
+    `<div class="abs" style="left:10px;width:${W}px;top:${gh - 14}px;height:6px;display:flex;gap:8px"><div style="flex:${wx(4000) - wx(150)};margin-left:${wx(150)}px;position:relative;height:4px;border-radius:2px;background:#0b0d10"><i class="g-ok" style="position:absolute;right:0;top:0;bottom:0;width:60%;border-radius:2px"></i></div><div style="flex:${W - wx(4000)};position:relative;height:4px;border-radius:2px;background:#0b0d10"><i class="g-ok" style="position:absolute;right:0;top:0;bottom:0;width:70%;border-radius:2px"></i></div></div>`);
+  const vx = ED.x + gw + 8, vw = ED.w - gw - 8;
+  h += card(vx, ED.y, vw, gh, `<div class="ctitle">Vectorscope</div><div class="cright num" style="font-size:11px;font-weight:700;color:var(--ok)">+1.00</div>` + scr(10, 30, vw - 20, gh - 70, vectorscope(vw - 22, gh - 72, 220)) + corrBar(16, gh - 32, vw - 32, .98));
+  const by = ED.y + gh + 8, bh = ED.h - gh - 8, gap = 8, w1 = 230, w2 = 200, w3 = ED.w - w1 - w2 - 2 * gap;
+  h += card(ED.x, by, w1, bh, `<div class="ctitle">Width</div>` + knobRow(0, 28, w1, [[.5, '100%', 'Mid width', { c: '#3fd0e0' }], [.6, '120%', 'High width', { c: '#b07cff' }], [.45, '4.00 kHz', 'Split', { c: '#ffd84d' }]], { d: 30, w: 62 }));
+  h += card(ED.x + w1 + gap, by, w2, bh, `<div class="ctitle">Balance</div>` + knobRow(0, 28, w2, [[.5, '0.0 dB', 'M/S', { bi: 1 }], [.5, '0.0 dB', 'L/R', { bi: 1 }]], { d: 30, c: '#4ea1ff' }));
+  h += card(ED.x + w1 + w2 + 2 * gap, by, w3, bh, `<div class="ctitle">Guard <small>correlation threshold</small></div>` + knob(12, 28, .5, '0.0', 'Threshold', { d: 30, bi: 1, idle: 1 }) +
+    `<div class="abs" style="left:96px;top:40px;font-size:11px;color:var(--text3);line-height:1.5"><b style="color:var(--text2)">off</b><br>turn it on to keep the width mono-safe</div>`);
+  return h;
+}
+// ---- Inflator fader variants (A console, B glow capsule, C horizontal rows) ----
+const INF_F = [
+  { n: 'INPUT', sub: 'gain in', v: '0.0 dB', p: .72, meter: .62, scale: ['+6', '0', '−6', '−12', '−18'] },
+  { n: 'EFFECT', sub: 'amount', v: '30%', p: .3, hot: 1, scale: ['100', '75', '50', '25', '0'] },
+  { n: 'CURVE', sub: 'shape', v: '0', p: .5, bi: 1, scale: ['+50', '', '0', '', '−50'] },
+  { n: 'OUTPUT', sub: 'gain out', v: '0.0 dB', p: .72, meter: .7, scale: ['+6', '0', '−6', '−12', '−18'] }];
+function ledMeter(x, top, H, w, lvl, n = 22) {
+  const sh = (H - (n - 1) * 2) / n, lit = Math.round(lvl * n); let s = '';
+  for (let k = 0; k < n; k++) { const on = k < lit, col = k >= n - 2 ? '#ff5468' : k >= n - 6 ? '#f2c23a' : '#3ccf91';
+    s += `<div class="abs" style="left:${x}px;top:${top + H - (k + 1) * sh - k * 2}px;width:${w}px;height:${sh}px;border-radius:1px;background:${on ? col : '#15181e'};${on ? `box-shadow:0 0 4px ${col}` : ''}"></div>`; }
+  return s;
+}
+function fadersA(fw, C) { // console channel strip
+  const colW = (fw - 20) / 4, T = 58, H = 154; let s = '';
+  INF_F.forEach((f, i) => {
+    const cx = 10 + colW * (i + .5) + 4, capY = T + H * (1 - f.p);
+    s += `<div class="abs" style="left:${cx - 38}px;width:76px;top:32px;height:16px;display:flex;align-items:center;justify-content:center;gap:5px;font-size:10.5px;font-weight:600;letter-spacing:.6px;color:var(--text2)"><span style="width:6px;height:6px;border-radius:50%;background:${C};box-shadow:0 0 6px ${C}"></span>${f.n}</div>`;
+    f.scale.forEach((t, k) => { const y = T + 8 + (H - 16) * k / 4; s += `<div class="abs num" style="left:${cx - 36}px;width:20px;top:${y - 6}px;text-align:right;font-size:8.5px;color:var(--text3)">${t}</div><div class="abs" style="left:${cx - 13}px;top:${y}px;width:6px;height:1px;background:#3a404c"></div>`; });
+    s += `<div class="abs" style="left:${cx - 3}px;top:${T}px;width:6px;height:${H}px;border-radius:3px;background:#050608;box-shadow:inset 0 1px 3px rgba(0,0,0,.9),0 1px 0 rgba(255,255,255,.05)"></div>`;
+    if (f.meter != null) s += `<div class="abs" style="left:${cx + 9}px;top:${T - 2}px;width:12px;height:${H + 4}px;border-radius:3px;background:#0b0d10;border:1px solid #20242c"></div>` + ledMeter(cx + 12, T + 1, H - 2, 6, f.meter);
+    // tall rubber cap with ridges
+    s += `<div class="abs" style="left:${cx - 13}px;top:${capY - 17}px;width:26px;height:34px;border-radius:4px;background:linear-gradient(90deg,#1a1d23,#3a404b 30%,#2a2f38 70%,#15181d);box-shadow:0 4px 8px rgba(0,0,0,.7),0 0 0 1px #08090b,inset 0 1px 0 rgba(255,255,255,.12)">
+      ${[5, 9, 13, 21, 25, 29].map(y => `<i style="position:absolute;left:3px;right:3px;top:${y}px;height:1px;background:rgba(0,0,0,.55);box-shadow:0 1px 0 rgba(255,255,255,.06)"></i>`).join('')}
+      <i style="position:absolute;left:0;right:0;top:16px;height:2px;background:${f.hot ? C : '#e8eaee'};box-shadow:0 0 6px ${f.hot ? C : 'rgba(255,255,255,.5)'}"></i></div>`;
+    s += `<div class="lcd" style="left:${cx - 30}px;top:218px;width:60px;height:22px"><div class="abs num" style="left:0;right:0;top:0;bottom:0;display:flex;align-items:center;justify-content:center;font-size:11.5px;font-weight:700;color:${f.hot ? C : 'var(--text)'}">${f.v}</div></div>`;
+  });
+  return s;
+}
+function fadersB(fw, C) { // glow capsule with a round handle
+  const colW = (fw - 20) / 4, T = 58, H = 156; let s = '';
+  INF_F.forEach((f, i) => {
+    const cx = 10 + colW * (i + .5), hy = T + 11 + (H - 22) * (1 - f.p), mid = T + H / 2;
+    s += `<div class="abs num" style="left:${cx - 38}px;width:76px;top:30px;text-align:center;font-size:15px;font-weight:700;letter-spacing:-.3px;color:${f.hot ? C : 'var(--text)'};${f.hot ? `text-shadow:0 0 10px ${C}` : ''}">${f.v}</div>`;
+    for (let k = 0; k <= 10; k++) { const y = T + 11 + (H - 22) * k / 10; s += `<div class="abs" style="left:${cx - 22}px;top:${y - 1}px;width:${k % 5 ? 2 : 4}px;height:${k % 5 ? 2 : 2}px;border-radius:1px;background:${k % 5 ? '#30353f' : '#555c69'}"></div>`; }
+    s += `<div class="abs" style="left:${cx - 11}px;top:${T}px;width:22px;height:${H}px;border-radius:11px;background:linear-gradient(90deg,#090b0e,#111419 50%,#090b0e);border:1px solid #242932;box-shadow:inset 0 2px 5px rgba(0,0,0,.7)"></div>`;
+    const a = f.bi ? Math.min(hy, mid) : hy, b = f.bi ? Math.max(hy, mid) : T + H - 3;
+    if (b - a > 1) s += `<div class="abs" style="left:${cx - 8}px;top:${a}px;width:16px;height:${b - a}px;border-radius:8px;background:linear-gradient(180deg,${C},color-mix(in srgb, ${C} 30%, #0b0d10));box-shadow:0 0 12px color-mix(in srgb, ${C} 70%, transparent);opacity:${f.bi ? .5 : .85}"></div>`;
+    if (f.bi) s += `<div class="abs" style="left:${cx - 15}px;top:${mid}px;width:30px;height:1px;background:#6f7786"></div>`;
+    if (f.meter != null) { const mh = (H - 8) * f.meter; s += `<div class="abs" style="left:${cx + 16}px;top:${T + 4}px;width:3px;height:${H - 8}px;border-radius:2px;background:#0b0d10"></div><div class="abs" style="left:${cx + 16}px;top:${T + H - 4 - mh}px;width:3px;height:${mh}px;border-radius:2px;background:linear-gradient(180deg,#ff5468,#f2c23a 15%,#3ccf91 40%,#2f8f6a);box-shadow:0 0 5px rgba(60,207,145,.6)"></div>`; }
+    s += `<div class="abs" style="left:${cx - 14}px;top:${hy - 14}px;width:28px;height:28px;border-radius:50%;background:color-mix(in srgb, ${C} 18%, transparent)"></div>
+      <div class="abs" style="left:${cx - 10}px;top:${hy - 10}px;width:20px;height:20px;border-radius:50%;box-sizing:border-box;background:radial-gradient(circle at 50% 30%,#3a404b,#1a1d23);border:2px solid ${C};box-shadow:0 3px 6px rgba(0,0,0,.6),0 0 10px color-mix(in srgb, ${C} 60%, transparent)"><i style="position:absolute;left:5px;top:5px;width:6px;height:6px;border-radius:50%;background:${C}"></i></div>`;
+    s += `<div class="abs" style="left:${cx - 38}px;width:76px;top:${T + H + 8}px;height:14px;display:flex;align-items:center;justify-content:center;font-size:10.5px;font-weight:600;letter-spacing:.6px;color:var(--text2)">${f.n}</div>`;
+  });
+  return s;
+}
+function fadersC(fw, C) { // horizontal rows like Tonal balance
+  let s = ''; const tx = 92, tw = fw - tx - 84;
+  INF_F.forEach((f, i) => {
+    const y = 38 + i * 51, hx = tx + tw * f.p, mx = tx + tw / 2;
+    s += `<div class="abs" style="left:14px;top:${y}px;width:76px"><div style="display:flex;align-items:center;gap:5px;font-size:10.5px;font-weight:600;letter-spacing:.6px;color:var(--text)"><span style="width:6px;height:6px;border-radius:50%;background:${C};box-shadow:0 0 6px ${C}"></span>${f.n}</div><div style="margin:2px 0 0 11px;font-size:9.5px;color:var(--text3)">${f.sub}</div></div>`;
+    s += `<div class="abs" style="left:${tx}px;top:${y + 4}px;width:${tw}px;height:12px;border-radius:6px;background:#0b0d10;border:1px solid #232831;box-shadow:inset 0 1px 3px rgba(0,0,0,.6)"></div>`;
+    [.25, .5, .75].forEach(p => s += `<div class="abs" style="left:${tx + tw * p}px;top:${y + 6}px;width:1px;height:8px;background:#2c313b"></div>`);
+    const a = f.bi ? Math.min(hx, mx) : tx + 2, b = f.bi ? Math.max(hx, mx) : hx;
+    if (b - a > 1) s += `<div class="abs" style="left:${a}px;top:${y + 7}px;width:${b - a}px;height:6px;border-radius:3px;background:linear-gradient(90deg,color-mix(in srgb, ${C} 25%, transparent),${C});box-shadow:0 0 8px color-mix(in srgb, ${C} 60%, transparent)"></div>`;
+    if (f.bi) s += `<div class="abs" style="left:${mx}px;top:${y + 1}px;width:1px;height:18px;background:#6f7786"></div>`;
+    s += `<div class="abs" style="left:${hx - 8}px;top:${y + 2}px;width:16px;height:16px;border-radius:50%;box-sizing:border-box;background:radial-gradient(circle at 50% 30%,#f0f2f5,#9aa2ae);border:2px solid ${C};box-shadow:0 2px 5px rgba(0,0,0,.6),0 0 8px color-mix(in srgb, ${C} 60%, transparent)"></div>`;
+    if (f.meter != null) { const n = 24, sw = (tw - (n - 1) * 2) / n, lit = Math.round(f.meter * n); for (let k = 0; k < n; k++) { const on = k < lit, col = k >= n - 2 ? '#ff5468' : k >= n - 6 ? '#f2c23a' : '#3ccf91'; s += `<div class="abs" style="left:${tx + k * (sw + 2)}px;top:${y + 24}px;width:${sw}px;height:4px;border-radius:1px;background:${on ? col : '#15181e'};${on ? `box-shadow:0 0 3px ${col}` : ''}"></div>`; } }
+    s += `<div class="lcd" style="left:${fw - 76}px;top:${y}px;width:62px;height:22px"><div class="abs num" style="left:0;right:0;top:0;bottom:0;display:flex;align-items:center;justify-content:center;font-size:11.5px;font-weight:700;color:${f.hot ? C : 'var(--text)'}">${f.v}</div></div>`;
+  });
+  return s;
+}
+function edInflator() {
+  let h = eHead('Inflator', 'raises the quiet parts of the wave more than the peaks, denser and louder before the limiter', '<span style="color:var(--text2)">Inflate <b class="num" style="color:var(--ok)">+0.9 dB</b></span>');
+  const C = '#e35bd8', fw = 330, T = 66, H = 150;
+  // fader: value window on top, recessed slot with a scale, LED meter, metal cap, label
+  const fader = (cx, label, val, pos, o = {}) => {
+    const c = o.c || C, capY = T + H * (1 - pos);
+    let s = `<div class="lcd" style="left:${cx - 31}px;top:34px;width:62px;height:24px"><div class="abs num" style="left:0;right:0;top:0;bottom:0;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;color:${o.vc || 'var(--text)'}">${val}</div></div>`;
+    for (let i = 0; i <= 8; i++) { const y = T + 6 + (H - 12) * i / 8, major = i % 4 === 0; s += `<div class="abs" style="left:${cx - (major ? 27 : 23)}px;top:${y}px;width:${major ? 9 : 5}px;height:1px;background:${major ? '#4a5160' : '#30353f'}"></div>`; }
+    s += `<div class="abs" style="left:${cx - 8}px;top:${T}px;width:16px;height:${H}px;border-radius:8px;background:linear-gradient(90deg,#090b0e,#0f1216 50%,#090b0e);border:1px solid #232831;box-shadow:inset 0 2px 4px rgba(0,0,0,.6)"></div>`;
+    const f0 = o.bi ? Math.min(capY, T + H / 2) : capY, f1 = o.bi ? Math.max(capY, T + H / 2) : T + H - 4;
+    if (f1 - f0 > 1) s += `<div class="abs" style="left:${cx - 2}px;top:${f0}px;width:4px;height:${f1 - f0}px;border-radius:2px;background:linear-gradient(180deg,${c},color-mix(in srgb, ${c} 35%, #0b0d10));box-shadow:0 0 8px ${c}"></div>`;
+    if (o.bi) s += `<div class="abs" style="left:${cx - 12}px;top:${T + H / 2}px;width:24px;height:1px;background:#6f7786"></div>`;
+    if (o.meter != null) {
+      const n = 20, sh = (H - 8 - (n - 1) * 2) / n, lit = Math.round(o.meter * n);
+      for (let k = 0; k < n; k++) { const on = k < lit, col = k >= 18 ? '#ff5468' : k >= 14 ? '#f2c23a' : '#3ccf91';
+        s += `<div class="abs" style="left:${cx + 13}px;top:${T + H - 4 - (k + 1) * sh - k * 2}px;width:6px;height:${sh}px;border-radius:1px;background:${on ? col : '#15181e'};${on ? `box-shadow:0 0 4px ${col}` : ''}"></div>`; }
+    }
+    s += `<div class="abs" style="left:${cx - 18}px;top:${capY - 9}px;width:36px;height:18px;border-radius:4px;background:linear-gradient(180deg,#f0f2f5,#b4bbc6 40%,#7c8492 60%,#cfd4db);box-shadow:0 3px 6px rgba(0,0,0,.65),0 0 0 1px #0b0d10">
+      <i style="position:absolute;left:5px;right:5px;top:4px;height:1px;background:rgba(0,0,0,.35)"></i><i style="position:absolute;left:4px;right:4px;top:8px;height:2px;background:${c};box-shadow:0 0 5px ${c}"></i><i style="position:absolute;left:5px;right:5px;top:13px;height:1px;background:rgba(0,0,0,.35)"></i></div>`;
+    s += `<div class="abs" style="left:${cx - 38}px;width:76px;top:${T + H + 8}px;height:14px;display:flex;align-items:center;justify-content:center;gap:5px;font-size:10.5px;font-weight:600;letter-spacing:.6px;color:var(--text2)"><span style="width:6px;height:6px;border-radius:50%;background:${c};box-shadow:0 0 6px ${c}"></span>${label}</div>`;
+    return s;
+  };
+  const colW = (fw - 20) / 4, cx = i => 10 + colW * (i + .5);
+  let f = `<div class="ctitle">Faders</div><div class="cright" style="font-size:10px;color:var(--text3)">drag, double-click resets</div>`;
+  f += st.fv === 'b' ? fadersB(fw, C) : st.fv === 'c' ? fadersC(fw, C) : fadersA(fw, C);
+  const tog = (x, t, sub, on) => `<div class="abs" style="left:${x}px;top:254px;display:flex;align-items:center;gap:8px"><span style="width:34px;height:18px;border-radius:9px;position:relative;${on ? `background:color-mix(in srgb, ${C} 45%, #15181e);box-shadow:0 0 8px rgba(227,91,216,.35)` : 'background:#15181e;border:1px solid #2c313b;box-sizing:border-box'}"><i style="position:absolute;${on ? 'right:2px' : 'left:2px'};top:${on ? 2 : 1}px;width:14px;height:14px;border-radius:50%;background:${on ? '#e8eaee' : '#6f7786'}"></i></span><span style="font-size:11.5px;font-weight:600;line-height:1.15;${on ? '' : 'color:var(--text2)'}">${t}<br><small style="font-weight:400;font-size:10px;color:var(--text3)">${sub}</small></span></div>`;
+  f += `<div class="abs" style="left:12px;right:12px;top:246px;height:1px;background:#262b34"></div>` + tog(14, 'Clip 0 dB', 'hard limit at 0 dBFS', true) + tog(fw / 2 + 6, 'Band split', 'three bands', false);
+  h += card(ED.x, ED.y, fw, ED.h, f, C, true);
+  // wave: before and after envelopes
+  const rx = ED.x + fw + 8, rw = ED.w - fw - 8, wh = 128, W = rw - 20, WH = wh - 40, mid = WH / 2, A = mid - 7;
+  const rnd = noise(21), N = 240; let up1 = [], up2 = [];
+  for (let i = 0; i <= N; i++) { const x = i / N * W, e = Math.min(1, .18 + .6 * Math.pow(Math.abs(Math.sin(i / 34)), 1.6) + (rnd() - .5) * .22 + (i % 23 === 0 ? .3 : 0)); up1.push([x, e * .86]); up2.push([x, Math.pow(e * .86, .72) * .97]); }
+  const env = (pts, k) => pts.map(([x, a], i) => (i ? 'L' : 'M') + x.toFixed(1) + ',' + (mid - a * A * k).toFixed(1)).join('') + pts.slice().reverse().map(([x, a]) => 'L' + x.toFixed(1) + ',' + (mid + a * A * k).toFixed(1)).join('') + 'Z';
+  let w = `<svg class="abs" width="${W}" height="${WH}"><line x1="0" y1="${mid}" x2="${W}" y2="${mid}" stroke="#fff" stroke-opacity=".08"/>`;
+  w += `<line x1="0" y1="${mid - A}" x2="${W}" y2="${mid - A}" stroke="#ff9f43" stroke-opacity=".6" stroke-dasharray="4 3"/><line x1="0" y1="${mid + A}" x2="${W}" y2="${mid + A}" stroke="#ff9f43" stroke-opacity=".6" stroke-dasharray="4 3"/>`;
+  w += `<path d="${env(up2, 1)}" fill="${C}" fill-opacity=".22" stroke="${C}" stroke-width="1" stroke-opacity=".9"/><path d="${env(up1, 1)}" fill="#a4acb9" fill-opacity=".28" stroke="#c9ced6" stroke-width=".8" stroke-opacity=".6"/>`;
+  w += `<text x="${W - 6}" y="${mid - A + 11}" fill="#ff9f43" font-size="9.5" text-anchor="end" font-family="Segoe UI">0 dBFS</text></svg>`;
+  h += card(rx, ED.y, rw, wh, `<div class="ctitle">Wave <small>last 4 s</small></div><div class="cright" style="gap:6px"><span class="chip" style="color:#c9ced6"><i style="width:8px;height:8px;border-radius:2px;background:#a4acb9;margin-right:5px;opacity:.7"></i>before</span><span class="chip" style="color:${C};border-color:color-mix(in srgb, ${C} 45%, #2a2f39)"><i style="width:8px;height:8px;border-radius:2px;background:${C};margin-right:5px"></i>after Inflator</span></div>` + scr(10, 30, W, WH, w));
+  // bottom row: curve, result, harmonics
+  const by = ED.y + wh + 8, bh = ED.h - wh - 8, gap = 8, c1 = 150, c2 = 180, c3 = rw - c1 - c2 - 2 * gap;
+  const gw = c1 - 20, gh2 = bh - 42, k = .5;
+  const cv = curvePath(gw, gh2, t => 1 - Math.sin(t * Math.PI / 2) * .95);
+  h += card(rx, by, c1, bh, `<div class="ctitle">Curve <small>in → out</small></div>` + scr(10, 30, gw, bh - 40, `<svg class="abs" width="${gw}" height="${gh2}">${[1, 2, 3].map(i => `<line x1="${i * gw / 4}" y1="0" x2="${i * gw / 4}" y2="${gh2}" stroke="#fff" stroke-opacity=".05"/><line x1="0" y1="${i * gh2 / 4}" x2="${gw}" y2="${i * gh2 / 4}" stroke="#fff" stroke-opacity=".05"/>`).join('')}<line x1="0" y1="${gh2}" x2="${gw}" y2="0" stroke="#fff" stroke-opacity=".15" stroke-dasharray="3 3"/><path d="${cv}" fill="none" stroke="${C}" stroke-width="5" stroke-opacity=".35" filter="url(#gl2)"/><path d="${cv}" fill="none" stroke="${C}" stroke-width="1.8"/><circle cx="${gw * k}" cy="${gh2 * (1 - Math.sin(k * Math.PI / 2) * .95)}" r="5" fill="#1d2129" stroke="${C}" stroke-width="2"/></svg>`));
+  const cw2 = (c2 - 20 - 6) / 2, chh = (bh - 30 - 10 - 6) / 2;
+  const res = [['Inflate', '+0.9', 'dB', 'var(--ok)', 'g-ok', 30], ['Quiet parts', '+1.1', 'dB', 'var(--text)', 'g-bl', 36], ['Peaks', '+0.1', 'dB', 'var(--text)', 'g-bl', 4], ['Clipped', '0.0', '%', 'var(--ok)', 'g-ok', 0]];
+  h += card(rx + c1 + gap, by, c2, bh, `<div class="ctitle">Result <small>vs bypass</small></div>` + res.map(([l, v, u, c, cls, p], i) => lcd(10 + (i % 2) * (cw2 + 6), 30 + Math.floor(i / 2) * (chh + 6), cw2, chh, l, `<span style="color:${c}">${v}</span><small>${u}</small>`, bar(9, chh - 10, cw2 - 18, p, cls, 2))).join(''));
+  const hs = [['3rd', '−36', .55], ['5th', '−79', .06], ['7th', '−82', .04], ['9th', '−88', .03]], bw = 22, gb = (c3 - 24 - hs.length * bw) / (hs.length - 1), H2 = bh - 74;
+  let hb = '';
+  hs.forEach(([n, v, p], i) => { const x = 12 + i * (bw + gb); hb += `<div class="abs" style="left:${x}px;top:30px;width:${bw}px;height:${H2}px;border-radius:5px;background:#0b0d10;border:1px solid #232831"></div>
+    <div class="abs" style="left:${x + 3}px;top:${30 + H2 * (1 - p) + 2}px;width:${bw - 6}px;height:${Math.max(3, H2 * p - 4)}px;border-radius:3px;background:linear-gradient(180deg,${C},color-mix(in srgb, ${C} 40%, #0b0d10));box-shadow:0 0 8px color-mix(in srgb, ${C} 60%, transparent)"></div>
+    <div class="abs num" style="left:${x - 8}px;width:${bw + 16}px;top:${36 + H2}px;text-align:center;font-size:11px;font-weight:700">${v}</div><div class="abs" style="left:${x - 8}px;width:${bw + 16}px;top:${51 + H2}px;text-align:center;font-size:9.5px;color:var(--text3)">${n}</div>`; });
+  h += card(rx + c1 + c2 + 2 * gap, by, c3, bh, `<div class="ctitle">Harmonics <small>dB</small></div>` + hb);
+  return h;
+}
+function edLimiter() {
+  let h = eHead('Limiter', 'spectral limiter, bands like the ear hears, each band is limited on its own', '<span style="color:var(--text2)">GR <b class="num" style="color:var(--orange)">−2.0 dB</b></span>');
+  const th = 84, gap = 8, w1 = 300, w3 = 200, w2 = ED.w - w1 - w3 - 2 * gap, G = (w, hh, inner) => scr(10, 30, w - 20, hh - 40, inner);
+  const rnd = noise(9); let gr = '';
+  for (let i = 0; i <= 100; i++) gr += (i ? 'L' : 'M') + (i / 100 * (w1 - 22)).toFixed(1) + ',' + (10 + (i > 60 ? 8 + rnd() * 6 : rnd() * 3)).toFixed(1);
+  h += card(ED.x, ED.y, w1, th, `<div class="ctitle">Gain reduction <small>last 6 s</small></div>` + G(w1, th, `<svg class="abs" width="${w1 - 22}" height="${th - 42}"><path d="${gr} L${w1 - 22},0 L0,0 Z" fill="#ff9f43" fill-opacity=".16"/><path d="${gr}" fill="none" stroke="#ff9f43" stroke-width="1.6"/><line x1="0" y1="${th - 58}" x2="${w1}" y2="${th - 58}" stroke="#e35bd8" stroke-dasharray="4 3"/><text x="${w1 - 30}" y="${th - 46}" fill="#e35bd8" font-size="9.5" text-anchor="end" font-family="Segoe UI">Ceiling −1.0 dBTP</text></svg>`));
+  let bands = ''; const bw = (w2 - 22) / 26;
+  for (let i = 0; i < 26; i++) { const v = Math.max(0, Math.sin(i / 4) * .5 + .3 + (rnd() - .5) * .3); bands += `<rect x="${i * bw + 1}" y="22" width="${bw - 2}" height="${v * 26}" rx="1.5" fill="#ff9f43" fill-opacity=".85"/>`; }
+  h += card(ED.x + w1 + gap, ED.y, w2, th, `<div class="ctitle">GR per band <small>26 bands</small></div>` + G(w2, th, `<svg class="abs" width="${w2 - 22}" height="${th - 42}"><line x1="0" y1="22" x2="${w2}" y2="22" stroke="#fff" stroke-opacity=".15"/>${bands}</svg>`));
+  const modes = [['Transparent', 0], ['Balanced', 1], ['Aggressive', 0]];
+  h += card(ED.x + w1 + w2 + 2 * gap, ED.y, w3, th, modes.map(([m, on], i) => `<div class="abs" style="left:8px;right:8px;top:${6 + i * 25}px;height:22px;border-radius:6px;display:flex;align-items:center;gap:8px;padding:0 8px;font-size:11.5px;${on ? 'background:linear-gradient(180deg,#3a2140,#2b1a31);border:1px solid #e35bd8;box-shadow:0 0 10px rgba(227,91,216,.25);color:#fff;font-weight:600' : 'border:1px solid transparent;color:var(--text2)'}"><span style="color:${on ? '#e35bd8' : '#ff9f43'}">⟋</span>${m}</div>`).join(''));
+  const y2 = ED.y + th + gap, rh = (ED.h - th - 2 * gap) / 2;
+  const step = (x, y, w, n, t, sub, inner, right = '') => card(x, y, w, rh, `<div class="ctitle"><span style="width:18px;height:18px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:10.5px;background:#2a2f39;color:#e8eaee">${n}</span><span style="letter-spacing:.6px;font-size:11px">${t}</span><small>${sub}</small></div>${right ? `<div class="cright">${right}</div>` : ''}` + inner);
+  const C = '#e35bd8', kd = 28;
+  const a1 = 250, a2 = 270, a3 = ED.w - a1 - a2 - 2 * gap;
+  h += step(ED.x, y2, a1, 1, 'CEILING', 'the peak limit', knobRow(0, 30, a1, [[.67, '−1.0 dBTP', 'Ceiling'], [.16, '2 ms', 'Lookahead']], { c: C, d: kd, w: 72 }));
+  h += step(ED.x + a1 + gap, y2, a2, 2, 'DRIVE', 'how loud', knob(14, 30, .17, '4 dB', 'Drive', { c: C, d: kd }) + `<div class="abs num" style="left:96px;top:38px;font-size:20px;font-weight:700;color:var(--orange);text-shadow:0 0 12px rgba(255,159,67,.35)">−2.0 dB</div><div class="abs" style="left:96px;top:66px;font-size:10px;color:var(--text3)">GR now; aim at 2–4 dB on hits</div>`);
+  h += step(ED.x + a1 + a2 + 2 * gap, y2, a3, 3, 'RELEASE', 'how it recovers', knobRow(0, 30, a3 - 130, [[.4, 'Auto', 'Release'], [1, '100%', 'Link']], { c: C, d: kd }), btn('Auto release', true, 'height:22px'));
+  const y3 = y2 + rh + gap, b1 = 400, b2 = 270, b3 = ED.w - b1 - b2 - 2 * gap;
+  h += step(ED.x, y3, b1, 4, 'BANDS', 'each band on its own', knobRow(0, 30, b1, [[.25, '3 dB', 'Adapt gain'], [.7, '70%', 'Adapt speed'], [.5, '50%', 'Adapt trans'], [0, '0%', 'Soften'], [0, '0%', 'Transients']], { c: C, d: kd, w: 70 }), combo('26', 70).replace('height: 26px', '') );
+  h += step(ED.x + b1 + gap, y3, b2, 5, 'LOUDNESS', 'optional', knobRow(0, 30, b2, [[0, '0 dB', 'Clip'], [0, '0%', 'Leveler'], [0, '0%', 'Density'], [0, '0 dB', 'Out Clip']], { c: C, d: kd, w: 58 }));
+  h += step(ED.x + b1 + b2 + 2 * gap, y3, b3, 6, 'LAST STAND', '', knobRow(0, 30, b3, [[.5, '0 dB', 'Last Stand', { bi: 1 }]], { c: C, d: kd, w: 70 }));
+  return h;
+}
+
+function masterTab() { return spectrumPanel() + tiles() + editor(st.mod) + rightColumn(); }
+
+// ---------------- Eyes ----------------
+function eyesTab() {
+  let h = panel(8, 92, 1264, 40, `<div class="abs" style="left:12px;top:0;height:40px;display:flex;align-items:center;font-size:11.5px;color:var(--text2)">${ic('refs')}Reference <b style="color:var(--text);margin:0 6px">2 · Darko US – Distant World</b> <span style="color:var(--text3)">whole song · −5.1 LUFS</span></div>
+    <div class="abs" style="right:8px;top:0;height:40px;display:flex;align-items:center;gap:8px;font-size:11px;color:var(--text3)">Play the part that matches the reference (chorus to chorus), then press:
+    <span class="btn" style="height:28px;width:140px;color:#fff;font-weight:600;border-color:#b07cff;background:linear-gradient(180deg,#5a3d8f,#43306b);box-shadow:0 0 12px rgba(176,124,255,.35),inset 0 1px 0 rgba(255,255,255,.15)">${ic('match').replace('class="pic"', 'class="pic" style="margin-right:6px"').replace(/#8b93a1/g, '#fff')}Auto match</span>${btn('Undo', false, 'height:28px')}</div>`);
+  // tonal big
+  const rows = [['Sub', '20–60 Hz', 9.7], ['Bass', '60–150 Hz', -4.0], ['Low-mid', '150–500 Hz', -2.1], ['Mid', '0.5–2 kHz', -1.2], ['Presence', '2–6 kHz', 2.6], ['Air', '6–16 kHz', -3.2]];
+  let t = `<div class="abs num" style="left:96px;right:96px;top:42px;height:14px;font-size:10px;color:var(--text3)">${[['−6 dB', 0], ['−3', 25], ['target', 50], ['+3', 75], ['+6 dB', 100]].map(([s, p]) => `<span class="abs" style="left:${p}%;transform:translateX(-50%);white-space:nowrap">${s}</span>`).join('')}</div>`;
+  rows.forEach(([n, r, d], i) => {
+    const k = Math.abs(d) > 3 ? 'bad' : Math.abs(d) > 2 ? 'warn' : 'ok', c = `var(--${k})`, x1 = Math.max(2, Math.min(98, 50 + d * 8.33));
+    t += `<div class="tb-row" style="left:14px;right:14px;top:${64 + i * 38}px;height:30px"><div class="nm" style="width:72px">${n}<small>${r}</small></div>
+      <div class="tb-track" style="height:14px;border-radius:7px;color:${c}"><div class="zone"></div><i class="tk" style="left:25%"></i><i class="tk" style="left:75%"></i><div class="val" style="top:4px;left:${Math.min(50, x1)}%;width:${Math.abs(x1 - 50)}%;background:linear-gradient(${d > 0 ? 90 : 270}deg,transparent,${c} 70%)"></div><div class="mid"></div><div class="cap" style="left:${x1}%;background:${c};width:10px;height:10px;margin:-5px 0 0 -5px"></div></div>
+      <div class="tb-num" style="color:${c};font-size:13px;width:62px">${d > 0 ? '+' : MINUS}${Math.abs(d).toFixed(1)} dB</div><span class="badge" style="background:${c};box-shadow:0 0 8px color-mix(in srgb, ${c} 50%, transparent)">${k === 'ok' ? '✓' : k === 'warn' ? '!' : '✕'}</span></div>`;
+  });
+  t += `<div class="lcd" style="left:14px;right:14px;top:294px;height:30px;display:flex;align-items:center;padding:0 10px;font-size:11.5px;color:var(--text)">Too much sub (+9.7 dB) · thin bass (−4.0 dB) · dull air (−3.2 dB)</div>`;
+  h += panel(8, 140, 472, 338, head('tonal', 'Tonal balance', 'vs Ref 2', seg(['Integrated', 'Last 10 s', 'Reset'], 0, '', 2)) + t);
+  // loudness big
+  const big = (x, w, l, v, main) => `<div class="lcd" style="left:${x}px;top:42px;width:${w}px;height:70px"><div class="l">${l}</div><div class="abs num" style="left:10px;top:${main ? 18 : 24}px;font-size:${main ? 30 : 22}px;font-weight:600;letter-spacing:-.5px">${v}</div><div class="abs" style="right:10px;bottom:8px;font-size:10px;color:var(--text3)">LUFS</div>${main ? '' : ''}</div>`;
+  let lo = big(12, 170, 'Integrated', '−9.4', 1) + big(190, 128, 'Short-term', '−9.1') + big(326, 136, 'Momentary', '−9.5');
+  const sm = [['LRA', '4.2', 'LU', 'g-bl', 26], ['True peak', '−1.1', 'dBTP', 'g-ok', 90], ['PLR', '8.3', 'LU', 'g-bl', 55], ['PSR', '7.4', 'LU', 'g-bl', 50], ['Sample peak', '−1.2', 'dBFS', 'g-ok', 88], ['Crest', '6.2', 'dB', 'g-bl', 40], ['Overs', '0', '', 'g-ok', 0], ['TP overs', '0', '', 'g-ok', 0]];
+  const cw = (450 - 3 * 8) / 4;
+  sm.forEach(([l, v, u, cls, p], i) => lo += lcd(12 + (i % 4) * (cw + 8), 120 + Math.floor(i / 4) * 54, cw, 48, l, `${v}<small>${u}</small>`, bar(9, 40, cw - 18, p, cls, 2)));
+  // history
+  const hw = 450, hh = 96; let hp = '', rnd = noise(5);
+  for (let i = 0; i <= 150; i++) { const x = i / 150 * (hw - 44), y = i < 40 ? hh - 8 : 18 + (rnd() - .5) * 6; hp += (i ? 'L' : 'M') + x.toFixed(1) + ',' + y.toFixed(1); }
+  lo += scr(12, 230, hw, hh, `<svg class="abs" width="${hw - 44}" height="${hh}">${[1, 2, 3].map(i => `<line x1="0" y1="${i * hh / 4}" x2="${hw}" y2="${i * hh / 4}" stroke="#fff" stroke-opacity=".05"/>`).join('')}<line x1="0" y1="${hh * .45}" x2="${hw}" y2="${hh * .45}" stroke="#4ea1ff" stroke-dasharray="4 3" stroke-opacity=".8"/><text x="6" y="${hh * .45 - 5}" fill="#4ea1ff" font-size="9.5" font-family="Segoe UI">−14 LUFS reference (info only)</text><path d="${hp}" fill="none" stroke="#ff9f43" stroke-width="4" stroke-opacity=".35" filter="url(#gl2)"/><path d="${hp}" fill="none" stroke="#ffb35c" stroke-width="1.6"/></svg>` +
+    [['−8', 18], ['−14', hh * .45], ['−20', hh * .7], ['−26', hh - 10]].map(([s, y]) => `<span class="abs num" style="right:8px;top:${y - 6}px;font-size:9.5px;color:var(--text3)">${s}</span>`).join(''));
+  h += panel(488, 140, 474, 338, head('loud', 'Loudness', 'BS.1770 / EBU R128', 'Short-term history, 60 s') + lo);
+  // checks full
+  const ck = [['Sub', 'Above target', '+9.7 dB', 'bad'], ['Bass', 'Below target', '−4.0 dB', 'bad'], ['Low-mid', 'Near the edge', '−2.1 dB', 'warn'], ['Mid', 'Within target', '−1.2 dB', 'ok'], ['Presence', 'Near the edge', '+2.6 dB', 'warn'], ['Air', 'Below target', '−3.2 dB', 'bad'],
+    ['Mono loss', 'Safe on mono phones', '0.0 dB', 'ok'], ['Low-band corr.', 'Bass is mono-safe', '1.00', 'ok'], ['PLR', 'Healthy dynamics', '8.3 LU', 'ok'], ['Harshness', '3–8 kHz near the edge', '+0.4 dB', 'warn'], ['True peak', 'Below ceiling −1.0', '−1.1 dBTP', 'ok']];
+  h += panel(970, 140, 302, 626, head('checks', 'Checks', 'independent, hover for advice') + ck.map(([a, d, v, k], i) =>
+    `<div class="check" style="left:10px;right:10px;top:${42 + i * 52.5}px;--cc:var(--${k})"><span class="badge">${k === 'ok' ? '✓' : k === 'warn' ? '!' : '✕'}</span><div class="t">${a}</div><div class="d">${d}</div><div class="r">${v}</div></div>`).join(''));
+  // low end small
+  h += panel(8, 486, 472, 280, head('low', 'Low end', '20–200 Hz, 1/12 oct', btn('Open Low-End tab', false, 'height:24px')) + lowGraph(12, 42, 448, 130, true) +
+    scr(12, 180, 448, 38, waveSvg(446, 36, '#4ea1ff')) + [['Correlation <120', '1.00', 'var(--ok)'], ['Mono loss <120', '0.0 dB', 'var(--ok)'], ['Sub / Bass', '+18.4 dB', 'var(--text)'], ['Peak asymmetry', '−1 %', 'var(--text)']].map(([l, v, c], i) => lcd(12 + i * 114, 226, 106, 42, l, `<span style="color:${c}">${v}</span>`)).join(''));
+  // stereo small
+  h += panel(488, 486, 474, 280, head('stereo', 'Stereo', '', 'Balance L/R <b class="num" style="color:var(--text2)">0.1 dB L</b>') + scr(12, 42, 186, 226, vectorscope(184, 224, 260)) +
+    `<div class="abs" style="left:212px;top:44px;font-size:10.5px;color:var(--text3)">Correlation</div><div class="abs num" style="right:14px;top:44px;font-size:12px;font-weight:700;color:var(--ok)">+1.00</div>` + corrBar(212, 64, 248, .98) + bandTable(212, 104, 248, 160, false));
+  return h;
+}
+function waveSvg(w, h, c) { let p = '', rnd = noise(12); for (let i = 0; i <= 220; i++) { const x = i / 220 * w, a = Math.sin(i * .9) * (h / 2 - 3) * (.65 + rnd() * .35); p += (i ? 'L' : 'M') + x.toFixed(1) + ',' + (h / 2 + a).toFixed(1); }
+  return `<svg class="abs" width="${w}" height="${h}"><path d="${p}" fill="none" stroke="${c}" stroke-width="3" stroke-opacity=".3" filter="url(#gl2)"/><path d="${p}" fill="none" stroke="${c}" stroke-width="1.1"/></svg>`; }
+function lowGraph(x, y, w, h, small) {
+  const lx = f => w * Math.log(f / 20) / Math.log(10);
+  let g = `<svg class="abs" width="${w}" height="${h}">`;
+  [30, 40, 50, 60, 80, 100, 150].forEach(f => g += `<line x1="${lx(f)}" y1="0" x2="${lx(f)}" y2="${h}" stroke="#fff" stroke-opacity=".05"/>`);
+  g += `<rect x="0" y="0" width="${lx(120)}" height="${h}" fill="#4ea1ff" fill-opacity=".04"/><line x1="${lx(120)}" y1="0" x2="${lx(120)}" y2="${h}" stroke="#4ea1ff" stroke-dasharray="3 3"/><text x="${lx(120) + 5}" y="14" fill="#4ea1ff" font-size="10" font-family="Segoe UI">mono below 120 Hz</text>`;
+  let p = ''; for (let i = 0; i <= 200; i++) { const f = 20 * Math.pow(10, i / 200); const v = .92 * Math.exp(-Math.pow(Math.log(f / 46) / .09, 2)) + .3 * Math.exp(-Math.pow(Math.log(f / 37) / .12, 2)) + .14 * Math.exp(-Math.pow(Math.log(f / 63) / .08, 2)) + .06 * Math.exp(-Math.pow(Math.log(f / 22) / .05, 2)); p += (i ? 'L' : 'M') + lx(f).toFixed(1) + ',' + (h - 4 - v * (h - 24)).toFixed(1); }
+  g += `<path d="${p} L${w},${h} L0,${h} Z" fill="#ff9f43" fill-opacity=".14"/><path d="${p}" fill="none" stroke="#ff9f43" stroke-width="4" stroke-opacity=".35" filter="url(#gl2)"/><path d="${p}" fill="none" stroke="#ffb35c" stroke-width="1.6"/>`;
+  [[46, .92, 'F#1 46 Hz'], [37, .36, 'D1 37 Hz'], [63, .15, 'B1 63 Hz']].forEach(([f, v, t]) => { const X = lx(f), Y = h - 4 - v * (h - 24); g += `<circle cx="${X}" cy="${Y}" r="3" fill="#fff"/><text x="${X}" y="${Y - 7}" fill="#e8eaee" font-size="10" font-weight="600" text-anchor="middle" font-family="Segoe UI">${t}</text>`; });
+  return scr(x, y, w, h, g + '</svg>');
+}
+function bandTable(x, y, w, h, wide) {
+  const rows = [['< 150 Hz', '+1.00', '0%', '0.0 dB'], ['150–500', '+0.99', '0%', '0.0 dB'], ['0.5–4 kHz', '+1.00', '1%', '−0.1 dB'], ['> 4 kHz', '+1.00', '1%', '−0.1 dB']];
+  const cols = wide ? [0, .55, .7, .85] : [0, .36, .56, .74];
+  let s = `<div class="tbl" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px"><div class="row hd" style="top:0">${['Band', 'Corr', 'Width', 'Mono loss'].map((c, i) => `<span class="abs" style="left:${cols[i] * 100}%;${i ? 'width:' + ((cols[i + 1] || 1) - cols[i]) * 100 + '%;text-align:right' : ''}">${c}</span>`).join('')}</div>`;
+  rows.forEach((r, j) => s += `<div class="row num" style="top:${22 + j * 30}px">${r.map((c, i) => `<span class="abs" style="left:${cols[i] * 100}%;${i ? 'width:' + ((cols[i + 1] || 1) - cols[i]) * 100 + '%;text-align:right;' : 'font-weight:600;'}${i === 1 || i === 3 ? 'color:var(--ok);font-weight:700' : ''}">${c}</span>`).join('')}</div>`);
+  return s + `</div>`;
+}
+
+// ---------------- Low-End tab ----------------
+function lowTab() {
+  let h = panel(8, 92, 872, 674, head('low', 'Low end', '20–200 Hz, 1/12 oct', seg(['L', 'R', 'Mid', 'Side'], 2)) + lowGraph(12, 42, 848, 360) +
+    `<div class="abs" style="left:14px;top:412px;font-size:10.5px;color:var(--text3)">Low band 20–150 Hz, last 2 s</div>` + scr(12, 430, 848, 140, waveSvg(846, 138, '#4ea1ff')) +
+    [['Correlation <120', '1.00', 'var(--ok)', 'g-ok', 100], ['Mono loss <120', '0.0 dB', 'var(--ok)', 'g-ok', 2], ['Sub / Bass', '+18.4 dB', 'var(--text)', 'g-bl', 80], ['Peak asymmetry', '−1 %', 'var(--text)', 'g-bl', 6]]
+      .map(([l, v, c, cls, p], i) => lcd(12 + i * 214, 580, 206, 82, l, `<span style="color:${c};font-size:20px">${v}</span>`, bar(9, 64, 188, p, cls, 3))).join(''));
+  const crest = [['Sub', '4.6', '#4ea1ff'], ['Bass', '7.0', '#3fd0e0'], ['Low-mid', '13.0', '#3ccf91'], ['Mid', '17.0', '#ff9f43'], ['Presence', '16.5', '#e35bd8'], ['Air', '15.4', '#b07cff']];
+  h += panel(888, 92, 384, 674, head('wave', 'Low-band listen') + [['Full band', 1], ['Sub', 0], ['Bass', 0]].map(([t, on], i) => `<div class="abs" style="left:12px;right:12px;top:${44 + i * 34}px">${btn(t, on, 'width:100%;height:28px')}</div>`).join('') +
+    `<div class="abs" style="left:12px;right:12px;top:156px;height:1px;background:#262b34"></div><div class="abs" style="left:12px;top:168px;font-size:12px;font-weight:600">Crest per band <span class="psub">dB, peak to loudness</span></div>` +
+    crest.map(([n, v, c], i) => `<div class="abs" style="left:12px;right:12px;top:${196 + i * 40}px;height:32px"><div class="abs" style="left:0;top:8px;font-size:11.5px;font-weight:600;color:${c}">${n}</div>
+      <div class="abs" style="left:78px;right:58px;top:13px;height:6px;border-radius:3px;background:#0b0d10"><i style="position:absolute;left:0;top:0;bottom:0;width:${v / 20 * 100}%;border-radius:3px;background:${c};box-shadow:0 0 8px ${c}"></i></div>
+      <div class="abs num" style="right:0;top:8px;font-size:12px;font-weight:700">${v} dB</div></div>`).join('') +
+    `<div class="abs" style="left:12px;right:12px;top:446px;font-size:10.5px;color:var(--text3);line-height:1.5">Lower crest than the reference means the band is more compressed (flatter drums or bass).</div>`);
+  return h;
+}
+// ---------------- Stereo tab ----------------
+function stereoTab() {
+  let h = panel(8, 92, 1264, 404, head('stereo', 'Stereo', '', 'Balance L/R <b class="num" style="color:var(--text2)">0.1 dB L</b>') + scr(12, 42, 352, 350, vectorscope(350, 348, 700)) +
+    `<div class="abs" style="left:380px;top:46px;font-size:11px;color:var(--text3)">Correlation, whole band</div><div class="abs num" style="right:16px;top:44px;font-size:13px;font-weight:700;color:var(--ok)">+1.00</div>` + corrBar(380, 70, 868, .98) + bandTable(380, 112, 868, 160, true));
+  const bands = [['< 150 Hz', 0, '0.0 dB', 1.0], ['150–500 Hz', 0, '0.0 dB', .99], ['0.5–4 kHz', 1, '−0.1 dB', 1.0], ['> 4 kHz', 1, '−0.1 dB', 1.0]], cw = (1240 - 3 * 8) / 4;
+  h += panel(8, 504, 1264, 262, head('stereo', 'Width and mono compatibility per band') + bands.map(([n, wd, ml, c], i) => card(12 + i * (cw + 8), 42, cw, 208,
+    `<div class="ctitle">${n}</div>` + [['Width (side/mid)', wd + '%', wd, 'g-bl'], ['Mono loss', ml, 2, 'g-ok'], ['Correlation', '+' + c.toFixed(2), c * 100, 'g-ok']].map(([l, v, p, cls], k) =>
+      `<div class="abs" style="left:12px;top:${38 + k * 56}px;font-size:10.5px;color:var(--text3)">${l}</div><div class="abs num" style="right:12px;top:${36 + k * 56}px;font-size:12px;font-weight:700;color:${k ? 'var(--ok)' : 'var(--text)'}">${v}</div>` + bar(12, 58 + k * 56, cw - 24, p, cls, 6)).join(''), BC[i], true)).join(''));
+  return h;
+}
+// ---------------- Spectrogram tab ----------------
+function gramTab() {
+  let h = panel(8, 92, 1264, 410, head('gram', 'Spectrogram', 'mid signal, log frequency', `${seg(['In', 'Out'], 1)}${combo('Window 20 s', 110)}${btn('Freeze', false, 'height:26px')}`) +
+    `<div class="screen" style="left:44px;top:42px;width:1208px;height:356px"><canvas id="gram" width="1206" height="354" style="position:absolute;left:0;top:0"></canvas></div>` +
+    [['10k', .08], ['5k', .2], ['2k', .36], ['1k', .47], ['500', .58], ['200', .72], ['100', .83], ['50', .94]].map(([t, p]) => `<span class="abs num" style="left:10px;width:28px;text-align:right;top:${42 + p * 356 - 6}px;font-size:10px;color:var(--text3)">${t}</span>`).join(''));
+  const w3 = (1264 - 16) / 3;
+  let hp = '', rnd = noise(6);
+  for (let i = 0; i <= 120; i++) hp += (i ? 'L' : 'M') + (i / 120 * (w3 - 24)).toFixed(1) + ',' + (40 + 8 * Math.sin(i / 9) + (rnd() - .5) * 6).toFixed(1);
+  h += panel(8, 510, w3, 256, head('', 'Harshness', '3–8 kHz vs 0.5–2 kHz') + `<div class="abs num" style="left:14px;top:42px;font-size:22px;font-weight:700;color:var(--bad);text-shadow:0 0 12px rgba(255,84,104,.35)">+4.5 dB</div><div class="abs" style="left:14px;top:72px;font-size:10.5px;color:var(--text3)">vs default target</div>` +
+    scr(12, 96, w3 - 24, 148, `<svg class="abs" width="${w3 - 24}" height="148"><line x1="0" y1="100" x2="${w3}" y2="100" stroke="#3ccf91" stroke-dasharray="4 3" stroke-opacity=".7"/><path d="${hp}" fill="none" stroke="#ff5468" stroke-width="4" stroke-opacity=".35" filter="url(#gl2)"/><path d="${hp}" fill="none" stroke="#ff7a8a" stroke-width="1.6"/></svg><span class="abs" style="left:8px;bottom:6px;font-size:9.5px;color:var(--text3)">30 s history</span>`));
+  const db = [['Sub', 4.6, '#4ea1ff'], ['Bass', 7.0, '#3fd0e0'], ['Low-mid', 13.0, '#3ccf91'], ['Mid', 17.1, '#ff9f43'], ['Presence', 16.5, '#e35bd8'], ['Air', 15.4, '#b07cff']];
+  const bw = (w3 - 24 - 5 * 10) / 6;
+  h += panel(16 + w3, 510, w3, 256, head('', 'Dynamics per band', 'crest factor, dB') + db.map(([n, v, c], i) => `<div class="abs" style="left:${12 + i * (bw + 10)}px;top:${42 + 160 * (1 - v / 18)}px;width:${bw}px;height:${160 * v / 18}px;border-radius:5px 5px 2px 2px;background:linear-gradient(180deg,${c},color-mix(in srgb, ${c} 35%, #0b0d10));box-shadow:0 0 10px color-mix(in srgb, ${c} 45%, transparent)"></div>
+    <div class="abs num" style="left:${12 + i * (bw + 10)}px;width:${bw}px;top:208px;text-align:center;font-size:11.5px;font-weight:700">${v.toFixed(1)}</div><div class="abs" style="left:${12 + i * (bw + 10) - 6}px;width:${bw + 12}px;top:225px;text-align:center;font-size:10px;color:var(--text3)">${n}</div>`).join(''));
+  let hist = ''; [0, 1, 2, 3, 9, 14, 12, 8, 5, 3, 2, 1, 0].forEach((v, i) => hist += `<div class="abs" style="left:${14 + i * 13}px;top:${236 - v * 5}px;width:10px;height:${v * 5}px;border-radius:2px;background:linear-gradient(180deg,#ffb35c,#c26a22);box-shadow:0 0 6px rgba(255,159,67,.45)"></div>`);
+  h += panel(24 + 2 * w3, 510, w3, 256, head('', 'Overs and limiter damage') + `<div class="abs" style="left:14px;right:14px;top:44px;font-size:11px;color:var(--text2);line-height:1.7">Before limiter: sample overs <b>0</b>, inter-sample overs <b>0</b><br>Inflator clip: <b>&gt; 3 dB 0.0%</b>, <b>&gt; 6 dB 0.0%</b><br>Limiter: <b style="color:var(--orange)">&gt; 3 dB 0.5%</b>, <b>&gt; 6 dB 0.0%</b></div>` + hist +
+    `<div class="abs" style="left:14px;top:240px;width:170px;height:1px;background:#2a2f39"></div><div class="abs" style="left:200px;right:14px;top:150px;font-size:10.5px;color:var(--text3);line-height:1.5">GR of the limiter, last 60 s: most hits 1–3 dB, safe.</div>`);
+  return h;
+}
+function drawGram() {
+  const c = document.getElementById('gram'); if (!c) return;
+  const g = c.getContext('2d'), W = c.width, H = c.height, img = g.createImageData(W, H), rnd = noise(31);
+  const cmap = t => { t = Math.max(0, Math.min(1, t)); const s = [[11, 12, 18], [58, 22, 82], [150, 40, 110], [225, 80, 85], [252, 160, 80], [252, 236, 160]]; const k = t * 5, i = Math.min(4, Math.floor(k)), f = k - i; return s[i].map((v, j) => v + (s[i + 1][j] - v) * f); };
+  const col = []; for (let x = 0; x < W; x++) col.push(.85 + .15 * Math.sin(x / 9) + (rnd() - .5) * .2);
+  for (let y = 0; y < H; y++) { const fy = y / H; for (let x = 0; x < W; x++) {
+    let v = (.42 + .22 * fy + (fy > .88 && fy < .95 ? .35 : 0) - (fy < .06 ? .15 : 0)) * col[x] + (rnd() - .5) * .14;
+    const [r, gg, b] = cmap(v), o = (y * W + x) * 4; img.data[o] = r; img.data[o + 1] = gg; img.data[o + 2] = b; img.data[o + 3] = 255; } }
+  g.putImageData(img, 0, 0);
+}
+// ---------------- References tab ----------------
+function refsTab() {
+  const songs = [['01 - The Tony Danza Tapdance Extravaganza - Say When', '4:11', '−8.8', 1], ['02 - Darko US, Storm Strope - Distant World', '4:27', '−5.1', 2], ['02 - Glass Cloud - If He Dies, He Dies', '3:59', '−5.8', 3], ['04 - Loathe - Two-Way Mirror', '5:00', '−8.3', 0], ['08 - Northlane - impulse.exe', '3:35', '−5.9', 0]];
+  let t = `<div class="abs" style="left:12px;top:44px;height:28px;display:flex;align-items:center;gap:8px;right:12px;font-size:11px;color:var(--text3)">Folder <span class="combo" style="flex:1;height:28px">C:\\Users\\…\\Documents\\MasterMind References</span>${btn('Change…', false, 'height:28px')}${btn('Open folder', false, 'height:28px')}</div>`;
+  const cols = [[44, 'Name'], [396, 'Length'], [450, 'LUFS-I'], [512, 'Analysis'], [594, 'Metrics'], [676, 'Assign to slot']];
+  t += `<div class="tbl" style="left:12px;right:12px;top:84px;height:200px"><div class="row hd" style="top:0">${cols.map(([x, c]) => `<span class="abs" style="left:${x}px">${c}</span>`).join('')}</div>`;
+  songs.forEach(([n, l, lu, slot], j) => t += `<div class="row" style="top:${24 + j * 36}px;height:36px;${slot === 2 ? 'background:linear-gradient(90deg,rgba(78,161,255,.10),transparent);border-radius:6px' : ''}">
+    <span class="abs" style="left:8px;width:26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:#20242c;border:1px solid #2c313b;font-size:10px;color:#e8eaee">▶</span>
+    <span class="abs" style="left:44px;width:336px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-weight:600">${n}.mp3</span><span class="abs num" style="left:396px">${l}</span><span class="abs num" style="left:450px;font-weight:700">${lu}</span>
+    <span class="abs" style="left:512px;display:flex;align-items:center;gap:6px"><span class="led"></span>ready</span><span class="abs" style="left:594px;color:var(--text3)">whole song</span>
+    <span class="abs" style="left:676px;display:flex;gap:3px">${[1, 2, 3, 4, 5, 6].map(k => btn(k, k === slot, 'width:20px;height:20px;padding:0;font-size:10.5px')).join('')}<span style="margin-left:8px;color:var(--text3)">✕</span></span></div>`);
+  t += `</div><div class="abs" style="left:12px;right:12px;bottom:12px;height:84px;border-radius:10px;border:1.5px dashed #343a46;background:repeating-linear-gradient(135deg,rgba(255,255,255,.012) 0 8px,transparent 8px 16px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:12px;font-weight:600">
+    <span style="font-size:18px;color:var(--text3)">⇩</span>Drop WAV, FLAC, MP3, OGG or AIFF files here<span style="font-size:10.5px;color:var(--text3);font-weight:400">The plugin copies them into the library folder and analyzes the whole file.</span></div>`;
+  let h = panel(8, 92, 882, 674, head('refs', 'Reference library', '5 files · click a number to put a song into a slot', btn('Add files…', false, 'height:26px')) + t);
+  // radar
+  const cx = 186, cy = 250, R = 130, ax = ['Sub', 'Bass', 'Low-mid', 'Mid', 'Presence', 'Air'];
+  const P = (i, r) => [cx + r * Math.sin(i * Math.PI / 3), cy - r * Math.cos(i * Math.PI / 3)];
+  let s = `<svg class="abs" style="left:0;top:0" width="372" height="460">`;
+  [1, .66, .33].forEach(k => s += `<polygon points="${ax.map((_, i) => P(i, R * k).join(',')).join(' ')}" fill="none" stroke="#262b34"/>`);
+  ax.forEach((a, i) => { const [x, y] = P(i, R), [lx, ly] = P(i, R + 20); s += `<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" stroke="#20242c"/><text x="${lx}" y="${ly + 4}" fill="#a4acb9" font-size="10.5" text-anchor="middle" font-family="Segoe UI">${a}</text>`; });
+  const poly = (vals, c, o) => `<polygon points="${vals.map((v, i) => P(i, R * (.5 + v / 12)).join(',')).join(' ')}" fill="${c}" fill-opacity="${o}" stroke="${c}" stroke-width="1.8"/>`;
+  s += poly([1, 2, 0, -1, 1.5, 0], '#4ea1ff', .12) + poly([3, -2, -1.5, -1.6, 3.6, -2.2], '#3ccf91', .08) + poly([5.2, -1.5, -2.4, -1.2, 1.8, -3.5], '#ff9f43', .16) + '</svg>';
+  h += panel(898, 92, 374, 674, head('tonal', 'Tonal balance of the references') + s +
+    `<div class="abs" style="left:12px;right:12px;top:440px;display:flex;gap:6px">${[1, 2, 3, 4, 5, 6].map(k => btn(k, k === 2, 'flex:1;height:30px').replace('btn ', k > 3 ? 'btn dim ' : 'btn ')).join('')}</div>
+    <div class="abs" style="left:12px;right:12px;top:480px">${btn('Average of all references', false, 'width:100%;height:30px')}</div>
+    <div class="abs" style="left:14px;right:14px;top:524px;font-size:11px;line-height:2;color:var(--text2)">` +
+    [['#4ea1ff', '1 · Say When', '−8.8'], ['#3ccf91', '2 · Distant World', '−5.1'], ['#b07cff', '3 · If He Dies, He Dies', '−5.8'], ['#ff9f43', 'your mix', '−9.4']].map(([c, n, v]) => `<div style="display:flex;align-items:center;gap:8px"><i style="width:14px;height:3px;border-radius:2px;background:${c};box-shadow:0 0 6px ${c}"></i>${n}<span class="num" style="margin-left:auto;color:var(--text3)">${v} LUFS</span></div>`).join('') + `</div>`);
+  return h;
+}
+
+// ---------------- render ----------------
+function render() {
+  const view = { master: masterTab, eyes: eyesTab, lowend: lowTab, stereo: stereoTab, spectrogram: gramTab, references: refsTab }[st.tab]();
+  document.getElementById('win').innerHTML = `<svg width="0" height="0" style="position:absolute"><defs>
+    <linearGradient id="capG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#353b47"/><stop offset="1" stop-color="#191c23"/></linearGradient>
+    <radialGradient id="capL" cx=".5" cy=".18" r=".6"><stop offset="0" stop-color="#fff" stop-opacity=".16"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+    <radialGradient id="vsg" cx=".5" cy=".5" r=".5"><stop offset=".7" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".35"/></radialGradient>
+    <pattern id="hatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="7" height="7" fill="#12151a"/><line x1="0" y1="0" x2="0" y2="7" stroke="#20242c" stroke-width="3"/></pattern>
+    <filter id="kgl" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3.2"/></filter>
+    <filter id="gl2" x="-10%" y="-30%" width="120%" height="160%"><feGaussianBlur stdDeviation="2.5"/></filter></defs></svg>` + chrome() + view;
+  drawGram();
+  const s = st.scale, stage = document.getElementById('stage'), wrap = document.getElementById('wrap');
+  stage.style.transform = s !== 1 ? `scale(${s})` : ''; wrap.style.width = 1280 * s + 'px'; wrap.style.height = 800 * s + 'px'; wrap.style.overflow = 'hidden';
+  document.querySelectorAll('#tools a[data-s]').forEach(a => a.classList.toggle('on', Math.abs(+a.dataset.s - s) < .01));
+  document.querySelectorAll('#tools a[data-fv]').forEach(a => a.classList.toggle('on', a.dataset.fv === st.fv));
+}
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-tab]'), m = e.target.closest('[data-mod]'), s = e.target.closest('[data-s]'), fv = e.target.closest('[data-fv]');
+  if (fv) { st.fv = fv.dataset.fv; st.tab = 'master'; st.mod = 7; } else if (t) st.tab = t.dataset.tab; else if (m) st.mod = +m.dataset.mod; else if (s) st.scale = +s.dataset.s; else return;
+  render();
+});
+render();
+</script>
+</body>
+</html>

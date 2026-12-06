@@ -20,45 +20,36 @@ juce::Colour lightColour (int kind)
 
 void drawLight (juce::Graphics& g, juce::Rectangle<float> r, int kind)
 {
+    // mockup v38 (D-066): a rounded square badge with a soft glow and a dark glyph (still told apart by the glyph)
     const auto c = lightColour (kind);
     r = r.withSizeKeepingCentre (std::min (r.getWidth(), r.getHeight()), std::min (r.getWidth(), r.getHeight()));
-    g.setColour (c);
-    juce::String glyph;
-    switch (kind)
+    if (kind > 2)
     {
-        case 0:
-            g.fillEllipse (r);
-            glyph = juce::String (juce::CharPointer_UTF8 ("\xe2\x9c\x93"));
-            break;
-        case 1:
-        {
-            juce::Path p;
-            p.addTriangle (r.getCentreX(), r.getY(), r.getRight(), r.getBottom(), r.getX(), r.getBottom());
-            g.fillPath (p);
-            glyph = "!";
-            break;
-        }
-        case 2:
-            g.fillRoundedRectangle (r, 2.5f);
-            glyph = juce::String (juce::CharPointer_UTF8 ("\xe2\x9c\x95"));
-            break;
-        default:
-            g.drawEllipse (r.reduced (0.75f), 1.5f);
-            g.setFont (font (r.getHeight() * 0.7f, true));
-            g.drawText ("i", r, juce::Justification::centred);
-            return;
+        g.setColour (c);
+        g.drawEllipse (r.reduced (0.75f), 1.5f);
+        g.setFont (font (r.getHeight() * 0.7f, true));
+        g.drawText ("i", r, juce::Justification::centred);
+        return;
     }
-    g.setColour (juce::Colour (0xff111317));
-    g.setFont (font (r.getHeight() * 0.68f, true));
-    g.drawText (glyph, r.translated (0.0f, kind == 1 ? r.getHeight() * 0.1f : 0.0f), juce::Justification::centred);
+    const float rad = r.getWidth() * 0.28f;
+    g.setColour (c.withAlpha (0.12f));
+    g.fillRoundedRectangle (r.expanded (2.5f), rad + 2.5f);
+    g.setColour (c.withAlpha (0.2f));
+    g.fillRoundedRectangle (r.expanded (1.2f), rad + 1.2f);
+    g.setColour (c);
+    g.fillRoundedRectangle (r, rad);
+    const juce::String glyph = kind == 0 ? juce::String (juce::CharPointer_UTF8 ("\xe2\x9c\x93")) : kind == 1 ? juce::String ("!") : juce::String (juce::CharPointer_UTF8 ("\xe2\x9c\x95"));
+    g.setColour (juce::Colour (0xff0b0d10));
+    g.setFont (font (r.getHeight() * 0.66f, true));
+    g.drawText (glyph, r, juce::Justification::centred);
 }
 
 // ---- Look and feel -------------------------------------------------------------------------------
 MasterLookAndFeel::MasterLookAndFeel()
 {
-    setColour (juce::ComboBox::backgroundColourId, col::panel2);
+    setColour (juce::ComboBox::backgroundColourId, col::sunk);
     setColour (juce::ComboBox::textColourId, col::text);
-    setColour (juce::ComboBox::outlineColourId, col::line2);
+    setColour (juce::ComboBox::outlineColourId, juce::Colour (0xff252a33));
     setColour (juce::ComboBox::arrowColourId, col::text3);
     setColour (juce::PopupMenu::backgroundColourId, col::tipBg);
     setColour (juce::PopupMenu::textColourId, col::tipText);
@@ -85,14 +76,19 @@ MasterLookAndFeel::MasterLookAndFeel()
 
 void MasterLookAndFeel::drawComboBox (juce::Graphics& g, int w, int h, bool, int, int, int, int, juce::ComboBox& box)
 {
+    // mockup v36: a sunk field with radius 6 and a thin chevron
     const auto r = juce::Rectangle<float> (0, 0, (float) w, (float) h).reduced (0.5f);
     g.setColour (box.findColour (juce::ComboBox::backgroundColourId));
-    g.fillRoundedRectangle (r, 5.0f);
+    g.fillRoundedRectangle (r, 6.0f);
     g.setColour (box.findColour (juce::ComboBox::outlineColourId));
-    g.drawRoundedRectangle (r, 5.0f, 1.0f);
-    g.setColour (box.findColour (juce::ComboBox::arrowColourId));
-    g.setFont (font (10.0f));
-    g.drawText (juce::String (juce::CharPointer_UTF8 ("\xe2\x96\xbe")), juce::Rectangle<int> (w - 16, 0, 12, h), juce::Justification::centred);
+    g.drawRoundedRectangle (r, 6.0f, 1.0f);
+    g.setColour (box.findColour (juce::ComboBox::arrowColourId).withMultipliedAlpha (box.isEnabled() ? 1.0f : 0.5f));
+    const float ax = (float) w - 11.0f, ay = (float) h * 0.5f;
+    juce::Path chevron;
+    chevron.startNewSubPath (ax - 3.5f, ay - 1.8f);
+    chevron.lineTo (ax, ay + 1.8f);
+    chevron.lineTo (ax + 3.5f, ay - 1.8f);
+    g.strokePath (chevron, juce::PathStrokeType (1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 }
 
 void MasterLookAndFeel::positionComboBoxText (juce::ComboBox& box, juce::Label& label)
@@ -104,23 +100,49 @@ void MasterLookAndFeel::positionComboBoxText (juce::ComboBox& box, juce::Label& 
 
 void MasterLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce::Colour&, bool over, bool down)
 {
+    // mockup v36: radius 6, a soft vertical gradient and a faint top light; on = the selection blue with a crisp edge
     const auto r = b.getLocalBounds().toFloat().reduced (0.5f);
     const bool on = b.getToggleState();
     const auto* mb = dynamic_cast<Btn*> (&b);
-    juce::Colour fill = col::panel2;
     const bool tinted = mb != nullptr && ! mb->onColour.isTransparent();
-    if (on)
-        fill = tinted ? mb->onColour : col::selBlue;
-    if (b.getProperties().contains ("monitor") && on)
-        fill = col::mon;
+    const bool monitor = b.getProperties().contains ("monitor") && on;
+    juce::Colour top (0xff20242c), bottom (0xff1b1f26), edge (0xff2c313b);
+    if (on && ! tinted && ! monitor)
+    {
+        top = juce::Colour (0xff31578a);
+        bottom = col::selBlue;
+        edge = juce::Colour (0xff3b6bab);
+    }
+    else if (on)
+    {
+        const auto c = monitor ? col::mon : mb->onColour;
+        top = c.brighter (0.12f);
+        bottom = c;
+        edge = c.brighter (0.3f);
+    }
+    else if (tinted)
+    {
+        // mockup v38 (D-066): an unpressed S / M / A button is grey, only its letter keeps a hint of the colour
+        top = juce::Colour (0xff15181d);
+        bottom = juce::Colour (0xff13161b);
+        edge = juce::Colour (0xff262a32);
+    }
     if (over && ! on)
-        fill = fill.brighter (0.08f);
+    {
+        top = top.brighter (0.1f);
+        bottom = bottom.brighter (0.1f);
+    }
     if (down)
-        fill = fill.brighter (0.15f);
-    g.setColour (fill);
-    g.fillRoundedRectangle (r, 5.0f);
-    g.setColour (on ? fill.brighter (0.25f) : (tinted ? mb->onColour.withAlpha (0.45f) : col::line2));
-    g.drawRoundedRectangle (r, 5.0f, 1.0f);
+    {
+        top = top.brighter (0.15f);
+        bottom = bottom.brighter (0.15f);
+    }
+    g.setGradientFill (juce::ColourGradient (top, 0.0f, r.getY(), bottom, 0.0f, r.getBottom(), false));
+    g.fillRoundedRectangle (r, 6.0f);
+    g.setColour (edge);
+    g.drawRoundedRectangle (r, 6.0f, 1.0f);
+    g.setColour (juce::Colours::white.withAlpha (on ? 0.12f : 0.04f));
+    g.drawHorizontalLine (juce::roundToInt (r.getY() + 1.0f), r.getX() + 5.0f, r.getRight() - 5.0f);
 }
 
 void MasterLookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& b, bool, bool)
@@ -129,13 +151,14 @@ void MasterLookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& b, 
     if (mb != nullptr && ! mb->onColour.isTransparent())
     {
         // D-064: dark text on the coloured fill, the colour itself when off
-        g.setColour (b.getToggleState() ? juce::Colour (0xff0d0f13) : mb->onColour.withAlpha (b.isEnabled() ? 0.95f : 0.45f));
+        g.setColour (b.getToggleState() ? juce::Colour (0xff0d0f13)
+                                        : mb->onColour.interpolatedWith (col::text3, 0.6f).withAlpha (b.isEnabled() ? 1.0f : 0.45f));
         g.setFont (font (13.0f, true));
         g.drawFittedText (b.getButtonText(), b.getLocalBounds().reduced (2, 0), juce::Justification::centred, 1);
         return;
     }
-    g.setColour (b.getToggleState() ? juce::Colours::white : (b.isEnabled() ? col::text : col::text3));
-    g.setFont (font (13.0f, b.getToggleState()));
+    g.setColour (b.getToggleState() ? juce::Colours::white : (b.isEnabled() ? col::text2.brighter (0.2f) : col::text3));
+    g.setFont (b.getToggleState() ? semibold (13.0f) : font (13.0f));
     g.drawFittedText (b.getButtonText(), b.getLocalBounds().reduced (4, 0), juce::Justification::centred, 1);
 }
 
@@ -149,10 +172,10 @@ void MasterLookAndFeel::drawPopupMenuBackground (juce::Graphics& g, int w, int h
 void MasterLookAndFeel::drawTickBox (juce::Graphics& g, juce::Component&, float x, float y, float w, float h, bool ticked, bool, bool, bool)
 {
     const juce::Rectangle<float> r (x, y, w, h);
-    g.setColour (ticked ? col::selBlue : col::panel2);
-    g.fillRoundedRectangle (r.reduced (1.0f), 3.0f);
-    g.setColour (col::line2);
-    g.drawRoundedRectangle (r.reduced (1.0f), 3.0f, 1.0f);
+    g.setColour (ticked ? col::selBlue : col::sunk);
+    g.fillRoundedRectangle (r.reduced (1.0f), 4.0f);
+    g.setColour (ticked ? juce::Colour (0xff3b6bab) : juce::Colour (0xff2c313b));
+    g.drawRoundedRectangle (r.reduced (1.0f), 4.0f, 1.0f);
     if (ticked)
     {
         g.setColour (juce::Colours::white);
@@ -259,7 +282,7 @@ void Knob::paint (juce::Graphics& g)
     // with a signal ring the dial is drawn smaller so that the ring fits the same footprint
     const float s = ring ? dial - 5.0f : dial;
     const float cx = b.getCentreX(), cy = 2.0f + dial / 2;
-    const float r = s / 2 - 3;
+    float r = s / 2 - 3;
     const float v = valueNorm();
     const float a = juce::degreesToRadians (-135.0f + 270.0f * v);
     const float a0 = juce::degreesToRadians (-135.0f), a1 = juce::degreesToRadians (135.0f), aMid = 0.0f;
@@ -297,26 +320,57 @@ void Knob::paint (juce::Graphics& g)
         g.drawLine (cx + (rr - mw / 2 - 1) * std::sin (a), cy - (rr - mw / 2 - 1) * std::cos (a), cx + (rr + mw / 2 + 1) * std::sin (a), cy - (rr + mw / 2 + 1) * std::cos (a), 1.5f);
     }
 
+    // mockup v38 (D-066): eleven ticks around the dial (lit in the knob colour inside the value arc), a thick track
+    // with round ends, the value arc with a soft glow, a soft cap and a white pointer
+    const float rArc = ring ? r : (s / 2.0f + 1.0f) / 1.33f;
+    const float sw = std::max (3.0f, rArc * 0.18f);
+    const float from = bipolar ? aMid : a0, lo = std::min (from, a), hi = std::max (from, a);
+    const bool hasArc = hi - lo > 0.01f;
+    const auto kc = isEnabled() ? colour : colour.withAlpha (0.4f);
+    if (! ring)
+        for (int i = 0; i <= 10; ++i)
+        {
+            const float ta = a0 + (a1 - a0) * (float) i / 10.0f;
+            const bool lit = hasArc && ta >= lo - 0.01f && ta <= hi + 0.01f;
+            const bool major = i % 5 == 0;
+            const float t0 = rArc * (major ? 1.21f : 1.25f), t1 = rArc * 1.33f;
+            g.setColour (lit ? kc.withAlpha (0.85f) : juce::Colour (0xff363c48));
+            g.drawLine (cx + t0 * std::sin (ta), cy - t0 * std::cos (ta), cx + t1 * std::sin (ta), cy - t1 * std::cos (ta), major ? 1.5f : 1.1f);
+        }
     juce::Path track;
-    track.addCentredArc (cx, cy, r, r, 0.0f, a0, a1, true);
-    g.setColour (juce::Colour (0xff2b313b));
-    g.strokePath (track, juce::PathStrokeType (3.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    track.addCentredArc (cx, cy, rArc, rArc, 0.0f, a0, a1, true);
+    g.setColour (juce::Colour (0xff262b34));
+    g.strokePath (track, juce::PathStrokeType (sw, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    if (hasArc)
+    {
+        juce::Path arc;
+        arc.addCentredArc (cx, cy, rArc, rArc, 0.0f, lo, hi, true);
+        if (isEnabled())
+        {
+            g.setColour (kc.withAlpha (0.12f));
+            g.strokePath (arc, juce::PathStrokeType (sw + 5.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            g.setColour (kc.withAlpha (0.22f));
+            g.strokePath (arc, juce::PathStrokeType (sw + 2.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
+        g.setColour (kc);
+        g.strokePath (arc, juce::PathStrokeType (sw, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
+    r = rArc;
 
-    juce::Path arc;
-    if (bipolar)
-        arc.addCentredArc (cx, cy, r, r, 0.0f, std::min (aMid, a), std::max (aMid, a), true);
-    else
-        arc.addCentredArc (cx, cy, r, r, 0.0f, a0, a, true);
-    g.setColour (isEnabled() ? colour : colour.withAlpha (0.4f));
-    if (std::abs (a - (bipolar ? aMid : a0)) > 0.01f)
-        g.strokePath (arc, juce::PathStrokeType (3.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-
-    g.setColour (juce::Colour (0xff2a2f39));
-    g.fillEllipse (juce::Rectangle<float> (r * 2 - 12, r * 2 - 12).withCentre ({ cx, cy }));
-    g.setColour (juce::Colour (0xff3a414d));
-    g.drawEllipse (juce::Rectangle<float> (r * 2 - 12, r * 2 - 12).withCentre ({ cx, cy }), 1.0f);
-    g.setColour (col::text);
-    g.drawLine (cx, cy, cx + (r - 7) * std::sin (a), cy - (r - 7) * std::cos (a), 2.0f);
+    const float capR = r * 0.68f;
+    const auto cap = juce::Rectangle<float> (capR * 2, capR * 2).withCentre ({ cx, cy });
+    g.setColour (juce::Colours::black.withAlpha (0.35f));
+    g.fillEllipse (cap.translated (0.0f, 1.5f).expanded (0.5f));
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff323844), 0.0f, cap.getY(), juce::Colour (0xff1a1e25), 0.0f, cap.getBottom(), false));
+    g.fillEllipse (cap);
+    g.setColour (juce::Colours::white.withAlpha (0.08f));
+    g.drawEllipse (cap.reduced (0.5f), 1.0f);
+    const float p0 = r * 0.24f, p1 = r * 0.58f;
+    juce::Path pointer;
+    pointer.startNewSubPath (cx + p0 * std::sin (a), cy - p0 * std::cos (a));
+    pointer.lineTo (cx + p1 * std::sin (a), cy - p1 * std::cos (a));
+    g.setColour (isEnabled() ? juce::Colours::white : col::text3);
+    g.strokePath (pointer, juce::PathStrokeType (std::max (2.0f, r * 0.11f), juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
     const auto text = textOverride ? textOverride() : valueText();
     g.setFont (semibold (12.5f));
@@ -700,12 +754,23 @@ int Segmented::preferredWidth (float px) const
 
 void Segmented::paint (juce::Graphics& g)
 {
+    // mockup v36: a sunk tray (radius 8) with raised cells (radius 6) inside a 2 px padding
     const auto r = getLocalBounds().toFloat().reduced (0.5f);
+    const float rad = std::min (8.0f, r.getHeight() * 0.5f);
     g.setColour (col::sunk);
-    g.fillRoundedRectangle (r, 5.0f);
-    g.setColour (col::line2);
-    g.drawRoundedRectangle (r, 5.0f, 1.0f);
+    g.fillRoundedRectangle (r, rad);
+    g.setColour (juce::Colour (0xff232831));
+    g.drawRoundedRectangle (r, rad, 1.0f);
     const auto f = font (13.0f);
+    const auto onCell = [&g] (juce::Rectangle<float> c)
+    {
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff31578a), 0.0f, c.getY(), col::selBlue, 0.0f, c.getBottom(), false));
+        g.fillRoundedRectangle (c, 6.0f);
+        g.setColour (juce::Colour (0xff3b6bab));
+        g.drawRoundedRectangle (c.reduced (0.5f), 6.0f, 1.0f);
+        g.setColour (juce::Colours::white.withAlpha (0.12f));
+        g.drawHorizontalLine (juce::roundToInt (c.getY() + 1.0f), c.getX() + 5.0f, c.getRight() - 5.0f);
+    };
     const auto all = cells();
     float total = 0.0f;
     std::vector<float> widths;
@@ -723,24 +788,26 @@ void Segmented::paint (juce::Graphics& g)
         const bool action = i >= options.size();
         if (action)
         {
-            // the joined action cell: a little lighter, pressed while the mouse is down
-            g.setColour (actionDown ? col::selBlue : col::panel2);
-            g.fillRoundedRectangle (cell.reduced (1.0f), 4.0f);
-            g.setColour (col::line2);
-            g.fillRect (x - 0.5f, r.getY(), 1.0f, r.getHeight());
+            // the joined action cell: a raised key, pressed (blue) while the mouse is down
+            if (actionDown)
+                onCell (cell.reduced (2.0f));
+            else
+            {
+                g.setColour (juce::Colour (0xff1f232b));
+                g.fillRoundedRectangle (cell.reduced (2.0f), 6.0f);
+                g.setColour (juce::Colour (0xff2c313b));
+                g.drawRoundedRectangle (cell.reduced (2.5f), 6.0f, 1.0f);
+            }
         }
         else if (i == selected)
+            onCell (cell.reduced (2.0f));
+        if (i > 0 && ! action && i != selected && i - 1 != selected)
         {
-            g.setColour (col::selBlue);
-            g.fillRoundedRectangle (cell.reduced (1.0f), 4.0f);
-        }
-        if (i > 0 && ! action)
-        {
-            g.setColour (col::line2);
-            g.drawVerticalLine ((int) x, r.getY() + 3, r.getBottom() - 3);
+            g.setColour (juce::Colour (0xff232831));
+            g.drawVerticalLine ((int) x, r.getY() + 6, r.getBottom() - 6);
         }
         g.setColour (action ? (isEnabled() ? col::text : col::text3) : (i == selected ? juce::Colours::white : (isEnabled() ? col::text2 : col::text3)));
-        g.setFont (f);
+        g.setFont (i == selected && ! action ? semibold (13.0f) : f);
         g.drawText (all[i], cell, juce::Justification::centred, false);
         x += w;
     }
@@ -808,24 +875,69 @@ void Led::paint (juce::Graphics& g)
 {
     const auto c = getLocalBounds().toFloat().getCentre();
     const juce::Rectangle<float> r (c.x - 3.5f, c.y - 3.5f, 7.0f, 7.0f);
+    // mockup v36: a soft glow and a thin ring when on
     if (on)
     {
-        g.setColour (col::ok.withAlpha (0.35f));
-        g.fillEllipse (r.expanded (3.0f));
+        g.setColour (col::ok.withAlpha (0.18f));
+        g.fillEllipse (r.expanded (4.0f));
+        g.setColour (col::ok.withAlpha (0.2f));
+        g.drawEllipse (r.expanded (2.0f), 1.5f);
     }
     g.setColour (on ? col::ok : juce::Colour (0xff3a404b));
     g.fillEllipse (r);
+    if (on)
+    {
+        g.setColour (juce::Colours::white.withAlpha (0.35f));
+        g.fillEllipse (r.reduced (2.2f).translated (-0.6f, -0.8f));
+    }
 }
 
 void Led::mouseDown (const juce::MouseEvent&) { attachment->setValueAsCompleteGesture (on ? 0.0f : 1.0f); }
 
-juce::Rectangle<int> paintPanelHeader (juce::Graphics& g, juce::Rectangle<int> panel, const juce::String& title, const juce::String& sub, int reserveRight)
+void drawIcon (juce::Graphics& g, Icon icon, juce::Rectangle<float> box, juce::Colour colour)
+{
+    // the paths of the mockup (viewBox 16 x 16, stroke 1.6, round caps)
+    juce::Path p;
+    const auto line = [&p] (float x0, float y0, float x1, float y1) { p.startNewSubPath (x0, y0); p.lineTo (x1, y1); };
+    const auto circle = [&p] (float cx, float cy, float r) { p.addEllipse (cx - r, cy - r, 2 * r, 2 * r); };
+    switch (icon)
+    {
+        case Icon::spectrum: line (2, 13, 2, 9); line (5, 13, 5, 5); line (8, 13, 8, 7); line (11, 13, 11, 3); line (14, 13, 14, 8); break;
+        case Icon::tonal: line (3, 4, 13, 4); line (3, 8, 13, 8); line (3, 12, 13, 12); circle (6, 4, 1.4f); circle (10, 8, 1.4f); circle (7, 12, 1.4f); break;
+        case Icon::loudness: line (2, 12, 2, 9); line (5, 12, 5, 6); line (8, 12, 8, 4); line (11, 12, 11, 7); line (14, 12, 14, 10); line (2, 14.5f, 14, 14.5f); break;
+        case Icon::checks:
+            p.startNewSubPath (8, 1.8f); p.lineTo (13.5f, 4); p.lineTo (13.5f, 8); p.cubicTo (13.5f, 11, 11, 13.3f, 8, 14.2f); p.cubicTo (5, 13.3f, 2.5f, 11, 2.5f, 8);
+            p.lineTo (2.5f, 4); p.closeSubPath(); p.startNewSubPath (5.6f, 8); p.lineTo (7.3f, 9.7f); p.lineTo (10.5f, 6.4f); break;
+        case Icon::lowEnd: p.startNewSubPath (1.5f, 9); p.cubicTo (3.5f, 3, 5.5f, 3, 7.5f, 9); p.cubicTo (9.5f, 15, 11.5f, 15, 14.5f, 6); break;
+        case Icon::stereo: circle (6, 8, 4.5f); circle (10, 8, 4.5f); break;
+        case Icon::spectrogram: p.addRoundedRectangle (2.0f, 2.5f, 12.0f, 11.0f, 2.0f); line (5, 11, 5, 8); line (8, 11, 8, 5); line (11, 11, 11, 7); break;
+        case Icon::references: p.startNewSubPath (3, 3); p.lineTo (10, 3); p.lineTo (13, 6); p.lineTo (13, 13); p.lineTo (3, 13); p.closeSubPath(); line (6, 8, 10, 8); line (6, 10.5f, 10, 10.5f); break;
+        case Icon::wave: p.startNewSubPath (1.5f, 8); p.cubicTo (3, 3, 4.5f, 3, 6, 8); p.cubicTo (7.5f, 13, 9, 13, 10.5f, 8); p.cubicTo (12, 3, 13.5f, 3, 14.5f, 6); break;
+        case Icon::match: circle (8, 8, 5.5f); line (8, 4.5f, 8, 8); p.lineTo (10.5f, 9.5f); break;
+        case Icon::none: return;
+    }
+    p.applyTransform (juce::AffineTransform::scale (box.getWidth() / 16.0f, box.getHeight() / 16.0f).translated (box.getX(), box.getY()));
+    g.setColour (colour);
+    g.strokePath (p, juce::PathStrokeType (1.6f * box.getWidth() / 16.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+}
+
+juce::Rectangle<int> paintPanelHeader (juce::Graphics& g, juce::Rectangle<int> panel, const juce::String& title, const juce::String& sub, int reserveRight, Icon icon)
 {
     auto head = panel.removeFromTop (32);
-    g.setColour (col::line);
-    g.drawHorizontalLine (head.getBottom() - 1, (float) head.getX() + 1, (float) head.getRight() - 1);
+    // mockup v36: the divider under the title fades out at both ends
+    const float y0 = (float) head.getBottom() - 1.0f, x0 = (float) head.getX() + 1.0f, x1 = (float) head.getRight() - 1.0f;
+    juce::ColourGradient fade (col::line.withAlpha (0.0f), x0, y0, col::line.withAlpha (0.0f), x1, y0, false);
+    fade.addColour (0.06, col::line);
+    fade.addColour (0.94, col::line);
+    g.setGradientFill (fade);
+    g.fillRect (x0, y0, x1 - x0, 1.0f);
     auto t = head.reduced (12, 0);
-    g.setColour (col::text);
+    if (icon != Icon::none)
+    {
+        drawIcon (g, icon, juce::Rectangle<float> (14.0f, 14.0f).withCentre ({ (float) t.getX() + 7.0f, (float) t.getCentreY() }), juce::Colour (0xff8b93a1));
+        t.removeFromLeft (21);
+    }
+    g.setColour (juce::Colour (0xffeef0f3));
     g.setFont (semibold (14.0f));
     const int tw = juce::roundToInt (juce::GlyphArrangement::getStringWidth (semibold (14.0f), title)) + 8;
     g.drawText (title, t.removeFromLeft (tw), juce::Justification::centredLeft, false);

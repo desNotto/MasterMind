@@ -56,7 +56,24 @@ mm::window::Size primaryWorkArea()
 class MasterMindEditor::Root final : public juce::Component
 {
 public:
-    void paint (juce::Graphics& g) override { g.fillAll (col::bg); }
+    void paint (juce::Graphics& g) override
+    {
+        g.fillAll (col::bg);
+        // D-065 (mockup v36): a soft drop shadow under every panel; the panels are drawn on top of it
+        std::function<void (juce::Component&)> walk = [&] (juce::Component& c)
+        {
+            for (auto* child : c.getChildren())
+            {
+                if (! child->isVisible())
+                    continue;
+                if (child->getProperties().contains ("mmPanel"))
+                    drawPanelShadow (g, getLocalArea (child, child->getLocalBounds()).toFloat());
+                else
+                    walk (*child);
+            }
+        };
+        walk (*this);
+    }
 };
 
 // ---- Tab bar ---------------------------------------------------------------------------------------------
@@ -225,7 +242,7 @@ public:
         const bool small = getHeight() < 34;
         const float fsz = small ? 10.5f : 12.0f;
         g.fillAll (col::bg);
-        g.setColour (col::line);
+        g.setColour (juce::Colour (0xff1d2128)); // mockup v36
         g.drawHorizontalLine (0, 0.0f, (float) getWidth());
         auto r = getLocalBounds().reduced (small ? 8 : 12, 0).withTrimmedRight (26 + 18);
 

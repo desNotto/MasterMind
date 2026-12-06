@@ -12,6 +12,9 @@
 #include "ui/PluginEditor.h"
 #include "ui/TooltipText.h"
 #include "ui/Widgets.h"
+#include "state/GlobalSettings.h"
+#include "state/WindowSizing.h"
+#include <optional>
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -590,6 +593,19 @@ int main (int argc, char** argv)
 {
     std::setvbuf (stdout, nullptr, _IONBF, 0); // progress stays visible if a step crashes
     juce::ScopedJuceInitialiser_GUI gui;
+    // the harness opens many editors: keep the stored window size of the user and put it back at the end
+    const mm::GlobalSettings userSettings (mm::GlobalSettings::defaultFile());
+    const auto userSize = userSettings.loadWindowSize();
+    struct RestoreSize
+    {
+        const mm::GlobalSettings& settings;
+        std::optional<mm::window::Size> size;
+        ~RestoreSize()
+        {
+            if (size.has_value())
+                settings.saveWindowSize (*size);
+        }
+    } restoreSize { userSettings, userSize };
     if (juce::SystemStats::getEnvironmentVariable ("MM_RTBENCH", {}).isNotEmpty())
         return runRtBench();
     if (juce::SystemStats::getEnvironmentVariable ("MM_CRACKLE", {}).isNotEmpty())
@@ -599,6 +615,35 @@ int main (int argc, char** argv)
 
     const juce::File outDir = argc > 1 ? juce::File (juce::String (argv[1])) : juce::File::getCurrentWorkingDirectory().getChildFile ("ui-snapshots");
     outDir.createDirectory();
+
+
+    // D-065: the window size survives closing and opening the editor (a resize, then the scale presets)
+    {
+        MasterMindProcessor wp;
+        juce::Rectangle<int> area;
+        if (const auto* d = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
+            area = d->userBounds.toNearestIntEdges();
+        bool sizeOk = true;
+        for (const mm::window::Size want : { mm::window::Size { 1111, 707 }, mm::window::Size { 1280, 800 }, mm::window::Size { 1024, 640 } })
+        {
+            {
+                std::unique_ptr<juce::AudioProcessorEditor> e (wp.createEditor());
+                e->setSize (want.width, want.height);
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (60);
+            } // closed: the destructor stores the size
+            std::unique_ptr<juce::AudioProcessorEditor> e (wp.createEditor());
+            const auto expect = mm::window::clampToWorkArea (want, { area.getWidth(), area.getHeight() });
+            if (e->getWidth() != expect.width || e->getHeight() != expect.height)
+            {
+                std::printf ("window size: closed at %dx%d, opened at %dx%d (expected %dx%d)\n", want.width, want.height, e->getWidth(), e->getHeight(), expect.width,
+                             expect.height);
+                sizeOk = false;
+            }
+        }
+        std::printf (sizeOk ? "window size memory: ok\n" : "window size memory: FAILED\n");
+        if (! sizeOk)
+            return 1;
+    }
 
     // like pluginval's Editor test: open and close the editor before any audio was prepared
     {

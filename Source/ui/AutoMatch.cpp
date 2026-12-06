@@ -420,6 +420,7 @@ void AutoMatchStrip::resized()
 
 void AutoMatchStrip::paint (juce::Graphics& g)
 {
+    markPanel (*this);
     drawPanel (g, getLocalBounds().toFloat());
     const auto ref = referenceText();
     auto r = refArea;

@@ -26,19 +26,24 @@ juce::String noteName (double f)
     return juce::String (names[((r % 12) + 12) % 12]) + juce::String (r / 12 - 1);
 }
 
-void drawStatBox (juce::Graphics& g, juce::Rectangle<float> r, const juce::String& label, const juce::String& value, const juce::String& unit, juce::Colour c = col::text)
+void drawStatBox (juce::Graphics& g, juce::Rectangle<float> r, const juce::String& label, const juce::String& value, const juce::String& unit, juce::Colour c = col::text,
+                  float barFrac = -1.0f, BarStyle barStyle = BarStyle::blue)
 {
-    g.setColour (col::panel2);
-    g.fillRoundedRectangle (r, 6.0f);
-    g.setColour (col::line);
-    g.drawRoundedRectangle (r.reduced (0.5f), 6.0f, 1.0f);
+    drawScreen (g, r); // mockup v36
     auto in = r.reduced (8.0f, 4.0f);
+    if (barFrac >= 0.0f && in.getHeight() >= 40.0f)
+    {
+        // mockup v38: a thin glowing bar along the bottom of the cell
+        drawMiniBar (g, in.removeFromBottom (7.0f).withSizeKeepingCentre (in.getWidth(), 3.0f), barFrac, barStyle);
+        in.removeFromBottom (2.0f);
+    }
     g.setColour (col::text3);
     g.setFont (font (12.0f));
     g.drawText (label, in.removeFromTop (16), juce::Justification::left);
+    const float vs = in.getHeight() >= 30.0f ? 20.0f : 15.0f;
     g.setColour (c);
-    g.setFont (font (15.0f, true));
-    const float vw = juce::GlyphArrangement::getStringWidth (font (15.0f, true), value) + 4;
+    g.setFont (font (vs, true));
+    const float vw = juce::GlyphArrangement::getStringWidth (font (vs, true), value) + 4;
     g.drawText (value, in.withWidth (vw), juce::Justification::left);
     g.setColour (col::text3);
     g.setFont (font (12.0f));
@@ -146,12 +151,13 @@ void TonalPanel::resized()
 
 void TonalPanel::paint (juce::Graphics& g)
 {
+    markPanel (*this);
     drawPanel (g, getLocalBounds().toFloat());
     const auto& tg = ctx.snap.targets;
     const bool hasRef = tg.referenceCount > 0;
     // D-056: the target is the selected reference or the average; its name stands in the header
     paintPanelHeader (g, getLocalBounds(), tr ("Tonal balance"), hasRef ? (compact ? juce::String ("vs ") + tg.name.upToFirstOccurrenceOf (":", false, false) : "vs " + tg.name) : juce::String(),
-                      compact ? 182 : 222);
+                      compact ? 182 : 222, Icon::tonal);
     basis.setOptions ({ tr ("Integrated##tonal"), compact ? tr ("10 s") : tr ("Last 10 s") });
     const auto& tap = viewTap (ctx);
     // without a reference nothing is measured against anything: no numbers, no lights
@@ -194,29 +200,50 @@ void TonalPanel::paint (juce::Graphics& g)
 
         auto lightR = row.removeFromRight (lightW);
         auto valR = row.removeFromRight (valW);
-        const float th = compact ? 18.0f : 20.0f;
+        // mockup v38 (D-066): a thin sunk track, the corridor of the reference as a soft green zone, ticks at +-3 dB,
+        // the deviation as a glowing bar from the target that ends in a round cap
+        const float th = compact ? 10.0f : 14.0f;
         const auto tr = juce::Rectangle<float> ((float) track.getX(), row.getCentreY() - th / 2, (float) track.getWidth(), th);
         g.setColour (col::sunk);
-        g.fillRoundedRectangle (tr, 4.0f);
-        g.setColour (col::line);
-        g.drawRoundedRectangle (tr, 4.0f, 1.0f);
+        g.fillRoundedRectangle (tr, th / 2);
+        g.setColour (juce::Colour (0xff222731));
+        g.drawRoundedRectangle (tr, th / 2, 1.0f);
         const double cor = hasRef ? tg.corridor[(size_t) b] : 0.0;
-        g.setColour (col::blue.withAlpha (0.18f));
+        g.setColour (col::ok.withAlpha (0.09f));
         g.fillRect (juce::Rectangle<float> (xOf (-cor), tr.getY() + 1, xOf (cor) - xOf (-cor), tr.getHeight() - 2));
-        g.setColour (col::text.withAlpha (0.9f));
-        g.fillRect (xOf (0) - 1, tr.getY() - 2, 2.0f, tr.getHeight() + 4);
+        g.setColour (juce::Colours::white.withAlpha (0.07f));
+        for (double tk : { -3.0, 3.0 })
+            g.fillRect (xOf (tk), tr.getY() + 1, 1.0f, tr.getHeight() - 2);
         if (t.hasSignal)
         {
-            const float a = xOf (std::min (0.0, juce::jlimit (-range, range, dev))), bb = xOf (std::max (0.0, juce::jlimit (-range, range, dev)));
-            g.setColour (c.withAlpha (0.55f));
-            g.fillRect (juce::Rectangle<float> (a, tr.getY() + 6, bb - a, tr.getHeight() - 12));
+            const float x0 = xOf (0), x1 = xOf (juce::jlimit (-range, range, dev));
+            const auto bar = juce::Rectangle<float> (std::min (x0, x1), tr.getCentreY() - th * 0.2f, std::abs (x1 - x0), th * 0.4f);
+            if (bar.getWidth() > 1.0f)
+            {
+                g.setGradientFill (juce::ColourGradient (c.withAlpha (0.0f), x0, 0.0f, c.withAlpha (0.3f), x1, 0.0f, false));
+                g.fillRoundedRectangle (bar.expanded (0.0f, 2.5f), 3.0f);
+                juce::ColourGradient grad (c.withAlpha (0.0f), x0, 0.0f, c, x1, 0.0f, false);
+                grad.addColour (0.7, c);
+                g.setGradientFill (grad);
+                g.fillRoundedRectangle (bar, bar.getHeight() / 2);
+            }
+        }
+        g.setColour (juce::Colour (0xffcfd4dc));
+        g.fillRoundedRectangle (xOf (0) - 1, tr.getY() - 3, 2.0f, tr.getHeight() + 6, 1.0f);
+        if (t.hasSignal)
+        {
+            const float x1 = xOf (juce::jlimit (-range, range, dev)), cr = compact ? 4.5f : 5.5f;
+            g.setColour (c.withAlpha (0.25f));
+            g.fillEllipse (x1 - cr - 2.5f, tr.getCentreY() - cr - 2.5f, 2 * cr + 5, 2 * cr + 5);
             g.setColour (c);
-            g.fillRoundedRectangle (xOf (juce::jlimit (-range, range, dev)) - 2, tr.getY() + 3, 4.0f, tr.getHeight() - 6, 2.0f);
+            g.fillEllipse (x1 - cr, tr.getCentreY() - cr, 2 * cr, 2 * cr);
+            g.setColour (juce::Colour (0xff0d0f13));
+            g.drawEllipse (x1 - cr + 1.2f, tr.getCentreY() - cr + 1.2f, 2 * cr - 2.4f, 2 * cr - 2.4f, 1.4f);
         }
         g.setColour (c);
         g.setFont (font (compact ? 13.0f : 14.0f, true));
         g.drawText (t.hasSignal ? fmtSigned (dev) + " dB" : juce::String (juce::CharPointer_UTF8 ("\xe2\x80\x93")), valR, juce::Justification::centredRight);
-        drawLight (g, lightR.toFloat().withSizeKeepingCentre (17, 17).translated (4, 0), kind);
+        drawLight (g, lightR.toFloat().withSizeKeepingCentre (18, 18).translated (4, 0), kind);
         if (t.hasSignal && std::abs (dev) > green)
             sentence.add (analysis::tonalLabel (b, dev));
     }
@@ -224,8 +251,7 @@ void TonalPanel::paint (juce::Graphics& g)
         return;
     r.removeFromTop (6);
     auto sbox = r.removeFromTop (30).toFloat();
-    g.setColour (col::panel2);
-    g.fillRoundedRectangle (sbox, 6.0f);
+    drawScreen (g, sbox);
     g.setColour (col::text);
     g.setFont (font (12.5f));
     g.drawFittedText (! hasRef ? tr ("Choose a reference: the buttons 1-6 at the top or the References tab.")
@@ -277,8 +303,9 @@ void LoudnessPanel::resized()
 
 void LoudnessPanel::paint (juce::Graphics& g)
 {
+    markPanel (*this);
     drawPanel (g, getLocalBounds().toFloat());
-    paintPanelHeader (g, getLocalBounds(), tr ("Loudness"), "BS.1770 / EBU R128", 0);
+    paintPanelHeader (g, getLocalBounds(), tr ("Loudness"), "BS.1770 / EBU R128", 0, Icon::loudness);
     const auto& t = viewTap (ctx);
     const double tgt = ctx.snap.targets.integratedLufs;
     juce::ignoreUnused (tgt);
@@ -288,8 +315,7 @@ void LoudnessPanel::paint (juce::Graphics& g)
     auto top = r.removeFromTop (70);
     const auto big = [&] (juce::Rectangle<int> cell, const juce::String& label, double v, bool main)
     {
-        g.setColour (col::panel2);
-        g.fillRoundedRectangle (cell.toFloat().reduced (2), 6.0f);
+        drawScreen (g, cell.toFloat().reduced (2)); // mockup v36
         g.setColour (col::text3);
         g.setFont (font (12.0f));
         g.drawText (label, cell.reduced (10, 4).removeFromTop (16), juce::Justification::left);
@@ -378,8 +404,9 @@ ChecksPanel::ChecksPanel (Context& c, bool comp, bool skip) : ctx (c), compact (
 
 void ChecksPanel::paint (juce::Graphics& g)
 {
+    markPanel (*this);
     drawPanel (g, getLocalBounds().toFloat());
-    paintPanelHeader (g, getLocalBounds(), tr ("Checks"), compact ? juce::String() : (skipTonal ? tr ("hover for advice") : tr ("independent checks, hover for advice")));
+    paintPanelHeader (g, getLocalBounds(), tr ("Checks"), compact ? juce::String() : (skipTonal ? tr ("hover for advice") : tr ("independent checks, hover for advice")), 0, Icon::checks);
     listArea = getLocalBounds().withTrimmedTop (34).reduced (6, 2);
     const auto& checks = ctx.snap.checks;
     const size_t first = skipTonal ? (size_t) analysis::numTonalBands : 0;
@@ -394,31 +421,38 @@ void ChecksPanel::paint (juce::Graphics& g)
         const auto& c = checks[i];
         auto row = r.removeFromTop (rowH);
         const int kind = lightKind (c.light);
-        if ((int) i == hover)
+        // mockup v38 (D-066): every check is a small card tinted by its light, with a glowing accent on the left edge
+        const auto cc = lightColour (kind);
+        const auto card = row.toFloat().reduced (2.0f, details ? 2.5f : 1.0f);
         {
-            g.setColour (juce::Colour (0xff2a1f25));
-            g.fillRoundedRectangle (row.toFloat(), 6.0f);
+            juce::ColourGradient tint (cc.withAlpha ((int) i == hover ? 0.18f : 0.10f), card.getX(), 0.0f, cc.withAlpha (0.0f), card.getRight(), 0.0f, false);
+            tint.addColour (0.6, cc.withAlpha (0.03f));
+            g.setGradientFill (tint);
+            g.fillRoundedRectangle (card, 7.0f);
+            g.setColour (cc.withAlpha (0.16f));
+            g.drawRoundedRectangle (card.reduced (0.5f), 7.0f, 1.0f);
+            const auto accent = juce::Rectangle<float> (card.getX() - 0.5f, card.getY() + card.getHeight() * 0.2f, 2.0f, card.getHeight() * 0.6f);
+            g.setColour (cc.withAlpha (0.3f));
+            g.fillRoundedRectangle (accent.expanded (1.5f), 2.0f);
+            g.setColour (cc);
+            g.fillRoundedRectangle (accent, 1.0f);
         }
-        if (details && i + 1 < checks.size())
-        {
-            g.setColour (col::line);
-            g.drawHorizontalLine (row.getBottom() - 1, (float) row.getX() + 4, (float) row.getRight() - 4);
-        }
-        auto in = row.reduced (6, 1);
-        drawLight (g, in.removeFromLeft (details ? 20 : 16).toFloat().withSizeKeepingCentre (details ? 18.0f : 15.0f, details ? 18.0f : 15.0f).withY ((float) in.getY() + (details ? 4.0f : 1.0f)), kind);
-        in.removeFromLeft (8);
-        g.setColour (lightColour (kind));
+        auto in = card.toNearestInt().reduced (9, 1);
+        const float bs = details ? 18.0f : 14.0f;
+        drawLight (g, in.removeFromLeft ((int) bs + 2).toFloat().withSizeKeepingCentre (bs, bs), kind);
+        in.removeFromLeft (9);
+        g.setColour (cc);
         g.setFont (font (13.0f, true));
         auto top = details ? in.removeFromTop (in.getHeight() / 2 + 1) : in;
-        g.drawText (c.value, top, juce::Justification::centredRight);
+        g.drawText (c.value, details ? in.withTop (top.getY()) : top, juce::Justification::centredRight);
         g.setColour (col::text);
         g.setFont (semibold (13.0f));
-        g.drawText (tr (c.title + "##check"), top, juce::Justification::centredLeft);
+        g.drawText (tr (c.title + "##check"), top, juce::Justification::bottomLeft);
         if (details)
         {
-            g.setColour (col::text2);
+            g.setColour (col::text3);
             g.setFont (font (12.0f));
-            g.drawText (trDetail (c.detail), in, juce::Justification::centredLeft);
+            g.drawText (trDetail (c.detail), in, juce::Justification::topLeft);
         }
     }
 }
@@ -489,20 +523,20 @@ void LowEndPanel::resized()
 
 void LowEndPanel::paint (juce::Graphics& g)
 {
+    markPanel (*this);
     drawPanel (g, getLocalBounds().toFloat());
     const float mono = ctx.param ("lem_mono_freq");
-    paintPanelHeader (g, getLocalBounds(), tr ("Low end"), juce::String (juce::CharPointer_UTF8 ("20\xe2\x80\x93" "200 Hz, 1/12 oct")));
+    paintPanelHeader (g, getLocalBounds(), tr ("Low end"), juce::String (juce::CharPointer_UTF8 ("20\xe2\x80\x93" "200 Hz, 1/12 oct")), 0, Icon::lowEnd);
     open.setButtonText (tr ("Open Low-End tab"));
     const auto& t = viewTap (ctx);
     auto r = getLocalBounds().withTrimmedTop (36).reduced (10, 4);
-    auto stats = r.removeFromBottom (large ? 56 : 50);
+    auto stats = r.removeFromBottom (large ? 82 : 50);
     auto wave = r.removeFromBottom (large ? std::max (60, r.getHeight() / 3) : 52);
     r.removeFromBottom (6);
 
     // spectrum 20-200 Hz: Mid and Side (or the selected channel in the large view)
     auto plot = r.toFloat().withTrimmedRight (36).withTrimmedBottom (16);
-    g.setColour (col::sunk);
-    g.fillRoundedRectangle (plot, 6.0f);
+    drawScreen (g, plot, 6.0f); // mockup v38
     const auto xOf = [&] (double f) { return plot.getX() + (float) (std::log (f / 20.0) / std::log (10.0)) * plot.getWidth(); };
     // vertical range from the data
     float top = -12.0f;
@@ -549,11 +583,14 @@ void LowEndPanel::paint (juce::Graphics& g)
             f.lineTo (plot.getRight(), plot.getBottom());
             f.lineTo (plot.getX(), plot.getBottom());
             f.closeSubPath();
-            g.setColour (c.withAlpha (0.12f));
+            g.setGradientFill (juce::ColourGradient (c.withAlpha (0.22f), 0.0f, plot.getY(), c.withAlpha (0.02f), 0.0f, plot.getBottom(), false));
             g.fillPath (f);
         }
+        // mockup v38: the curve glows
+        g.setColour (c.withAlpha (0.18f));
+        g.strokePath (p, juce::PathStrokeType (5.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         g.setColour (c);
-        g.strokePath (p, juce::PathStrokeType (1.6f));
+        g.strokePath (p, juce::PathStrokeType (1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     };
     if (large)
         draw (t.lowSpec, col::orange, true);
@@ -595,8 +632,7 @@ void LowEndPanel::paint (juce::Graphics& g)
     g.setColour (col::text3);
     g.setFont (font (12.0f));
     g.drawText (juce::String (juce::CharPointer_UTF8 ("Low band 20\xe2\x80\x93" "150 Hz, last 2 s")), wr.removeFromTop (15), juce::Justification::left);
-    g.setColour (col::sunk);
-    g.fillRoundedRectangle (wr, 6.0f);
+    drawScreen (g, wr, 6.0f);
     if (! t.lowWave.empty())
     {
         float peak = 1.0e-4f;
@@ -623,13 +659,17 @@ void LowEndPanel::paint (juce::Graphics& g)
     const double subRef = ctx.refs.target().count > 0 ? ctx.refs.target().subToBass : std::numeric_limits<double>::quiet_NaN();
     const float w = (stats.getWidth() - 18.0f) / 4.0f;
     auto s = stats.toFloat().withTrimmedTop (6);
-    drawStatBox (g, s.removeFromLeft (w), tr ("Correlation") + " <" + juce::String (juce::roundToInt (mono)), juce::String (lm.correlation, 2), "", lm.correlation >= 0.8 ? col::ok : (lm.correlation >= 0.5 ? col::warn : col::bad));
+    const auto bar = [this] (float f) { return large ? f : -1.0f; }; // the bars only in the big view (mockup v38)
+    drawStatBox (g, s.removeFromLeft (w), tr ("Correlation") + " <" + juce::String (juce::roundToInt (mono)), juce::String (lm.correlation, 2), "", lm.correlation >= 0.8 ? col::ok : (lm.correlation >= 0.5 ? col::warn : col::bad),
+                 bar ((float) (lm.correlation + 1.0) * 0.5f), BarStyle::ok);
     s.removeFromLeft (6);
-    drawStatBox (g, s.removeFromLeft (w), tr ("Mono loss") + " <" + juce::String (juce::roundToInt (mono)), fmtMinus (lm.monoLossDb), "dB", lm.monoLossDb >= -1 ? col::ok : col::warn);
+    drawStatBox (g, s.removeFromLeft (w), tr ("Mono loss") + " <" + juce::String (juce::roundToInt (mono)), fmtMinus (lm.monoLossDb), "dB", lm.monoLossDb >= -1 ? col::ok : col::warn,
+                 bar ((float) -lm.monoLossDb / 6.0f), BarStyle::ok);
     s.removeFromLeft (6);
-    drawStatBox (g, s.removeFromLeft (w), "Sub / Bass", fmtSigned (std::isnan (subRef) ? t.subToBass : t.subToBass - subRef), std::isnan (subRef) ? "dB" : "dB vs ref", std::isnan (subRef) ? col::text : col::warn);
+    drawStatBox (g, s.removeFromLeft (w), "Sub / Bass", fmtSigned (std::isnan (subRef) ? t.subToBass : t.subToBass - subRef), std::isnan (subRef) ? "dB" : "dB vs ref", std::isnan (subRef) ? col::text : col::warn,
+                 bar ((float) (t.subToBass + 6.0) / 30.0f), BarStyle::blue);
     s.removeFromLeft (6);
-    drawStatBox (g, s, tr ("Peak asymmetry"), fmtSigned (t.asymmetry, 0), "%");
+    drawStatBox (g, s, tr ("Peak asymmetry"), fmtSigned (t.asymmetry, 0), "%", col::text, bar ((float) std::abs (t.asymmetry) / 20.0f), BarStyle::blue);
 }
 
 // ---- Stereo ---------------------------------------------------------------------------------------------
@@ -637,9 +677,10 @@ StereoPanel::StereoPanel (Context& c, bool lg) : ctx (c), large (lg) {}
 
 void StereoPanel::paint (juce::Graphics& g)
 {
+    markPanel (*this);
     drawPanel (g, getLocalBounds().toFloat());
     const auto& t = viewTap (ctx);
-    paintPanelHeader (g, getLocalBounds(), tr ("Stereo##panel"));
+    paintPanelHeader (g, getLocalBounds(), tr ("Stereo##panel"), {}, 0, Icon::stereo);
     g.setColour (col::text3);
     g.setFont (font (12.5f));
     const auto bal = t.balanceDb;
@@ -652,21 +693,26 @@ void StereoPanel::paint (juce::Graphics& g)
 
     g.setColour (col::text3);
     g.setFont (font (12.0f));
-    auto corrHead = r.removeFromTop (16);
-    g.drawText (tr ("Correlation"), corrHead, juce::Justification::left);
-    g.setColour (col::text);
-    g.setFont (font (13.0f, true));
-    g.drawText (fmtSigned (t.broadShort.correlation, 2), corrHead, juce::Justification::right);
-    drawCorrelation (g, r.removeFromTop (16).toFloat(), t.broadShort.correlation);
+    if (large)
+        r.removeFromTop (4);
+    auto corrHead = r.removeFromTop (large ? 20 : 16);
+    g.drawText (large ? tr ("Correlation, whole band") : tr ("Correlation"), corrHead, juce::Justification::left);
+    const double bc = t.broadShort.correlation;
+    g.setColour (large ? (bc >= 0.5 ? col::ok : (bc >= 0.0 ? col::warn : col::bad)) : col::text);
+    g.setFont (font (large ? 14.0f : 13.0f, true));
+    g.drawText (fmtSigned (bc, 2), corrHead, juce::Justification::right);
+    if (large)
+        r.removeFromTop (4);
+    drawCorrelation (g, r.removeFromTop (16).toFloat(), bc);
     g.setColour (col::text3);
     g.setFont (font (12.0f));
     auto scale = r.removeFromTop (14);
     g.drawText (fmtMinus (-1, 0), scale, juce::Justification::left);
     g.drawText ("0", scale, juce::Justification::centred);
     g.drawText ("+1", scale, juce::Justification::right);
-    r.removeFromTop (6);
+    r.removeFromTop (large ? 18 : 6);
 
-    // per-band table
+    // per-band table (mockup v38: larger numbers in the big view)
     static const char* names[] = { "< 150 Hz", "150\xe2\x80\x93" "500", "0.5\xe2\x80\x93" "4 kHz", "> 4 kHz" };
     const int colW[] = { r.getWidth() - 52 - 56 - 72, 52, 56, 72 };
     auto head = r.removeFromTop (20);
@@ -676,13 +722,13 @@ void StereoPanel::paint (juce::Graphics& g)
         g.drawText (tr (heads[c]), head.removeFromLeft (colW[c]), c == 0 ? juce::Justification::left : juce::Justification::right);
     g.setColour (col::line);
     g.drawHorizontalLine (head.getBottom(), (float) r.getX(), (float) r.getRight());
-    const int rowH = std::max (20, std::min (28, r.getHeight() / 4));
+    const int rowH = std::max (20, std::min (large ? 32 : 28, r.getHeight() / 4));
     for (int b = 0; b < analysis::numStereoBands; ++b)
     {
         const auto& s = t.bandsShort[(size_t) b];
         auto row = r.removeFromTop (rowH);
         g.setColour (col::text);
-        g.setFont (font (12.5f, true));
+        g.setFont (font (large ? 13.5f : 12.5f, true));
         g.drawText (juce::String (juce::CharPointer_UTF8 (names[b])), row.removeFromLeft (colW[0]), juce::Justification::left);
         g.setColour (s.correlation >= 0.5 ? col::ok : (s.correlation >= 0.0 ? col::warn : col::bad));
         g.drawText (fmtSigned (s.correlation, 2), row.removeFromLeft (colW[1]), juce::Justification::right);
@@ -691,7 +737,7 @@ void StereoPanel::paint (juce::Graphics& g)
         g.setColour (s.monoLossDb >= -1.0 ? col::ok : (s.monoLossDb >= -3.0 ? col::warn : col::bad));
         g.drawText (fmtMinus (s.monoLossDb) + " dB", row.removeFromLeft (colW[3]), juce::Justification::right);
         g.setColour (col::line);
-        g.drawHorizontalLine (row.getBottom(), (float) getX(), (float) getRight());
+        g.drawHorizontalLine (row.getBottom(), (float) r.getX(), (float) r.getRight());
     }
 }
 

@@ -354,8 +354,9 @@ public:
 
     void paint (juce::Graphics& g) override
     {
+        markPanel (*this);
         drawPanel (g, getLocalBounds().toFloat());
-        paintPanelHeader (g, getLocalBounds(), tr ("Tonal balance of the references"), {});
+        paintPanelHeader (g, getLocalBounds(), tr ("Tonal balance of the references"), {}, 0, Icon::tonal);
         const auto& refs = owner.ctx.refs;
         const auto h = hexArea();
         // grid: rings at -8, -4, 0 (neutral slope), +4, +8 dB
@@ -808,7 +809,7 @@ void ReferencesView::paint (juce::Graphics& g)
     drawPanel (g, libPanel.toFloat());
     paintPanelHeader (g, libPanel, tr ("Reference library"),
                       juce::String ((int) list.size()) + " " + tr ("files") + juce::String (juce::CharPointer_UTF8 (" \xc2\xb7 ")) + tr ("click a number to put a song into a slot"),
-                      add.getWidth() + (compact ? change.getWidth() + 6 : 0) + 16);
+                      add.getWidth() + (compact ? change.getWidth() + 6 : 0) + 16, Icon::references);
     if (! pathArea.isEmpty())
     {
         g.setColour (col::text3);

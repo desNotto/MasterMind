@@ -104,9 +104,10 @@ public:
         {
             const bool on = owner.ctx.refs.isAverage() && anyReady();
             auto r = getLocalBounds().toFloat().reduced (0.5f);
-            g.setColour (on ? col::magenta : col::panel2);
+            // mockup v38 (D-066): the chosen slot uses the selection blue
+            g.setColour (on ? col::selBlue : col::panel2);
             g.fillRoundedRectangle (r, 5.0f);
-            g.setColour (on ? col::magenta.brighter (0.3f) : col::line2);
+            g.setColour (on ? juce::Colour (0xff3b6bab) : col::line2);
             g.drawRoundedRectangle (r, 5.0f, 1.0f);
             g.setColour (on ? juce::Colours::white : (anyReady() ? col::text : col::text3));
             g.setFont (font (13.0f, on));
@@ -118,8 +119,10 @@ public:
         auto r = getLocalBounds().toFloat().reduced (0.5f);
         if (selected && slot.state == reference::ReferenceLibrary::State::ready)
         {
-            g.setColour (col::magenta);
+            g.setGradientFill (juce::ColourGradient (juce::Colour (0xff31578a), 0.0f, r.getY(), col::selBlue, 0.0f, r.getBottom(), false));
             g.fillRoundedRectangle (r, 5.0f);
+            g.setColour (juce::Colour (0xff3b6bab));
+            g.drawRoundedRectangle (r, 5.0f, 1.0f);
         }
         else
         {
@@ -325,9 +328,12 @@ void TopBar::paint (juce::Graphics& g)
         const auto tpCol = o.truePeak <= ceiling ? col::ok : (o.truePeak <= ceiling + 0.5 ? col::warn : col::bad);
         const auto plrCol = o.plr >= 8.0 ? col::ok : (o.plr >= 6.0 ? col::warn : col::bad);
         auto r = meterArea.reduced (10, 0);
-        const auto drawMeter = [&] (const juce::String& key, const juce::String& value, juce::Colour c, int w, const juce::String& unit = {})
+        const auto drawMeter = [&] (const juce::String& key, const juce::String& value, juce::Colour c, int w, const juce::String& unit = {}, float frac = -1.0f,
+                                    BarStyle style = BarStyle::ok)
         {
             auto cell = r.removeFromLeft (w);
+            if (frac >= 0.0f && ! compact) // mockup v38: a thin glowing bar under the value
+                drawMiniBar (g, juce::Rectangle<float> ((float) cell.getX(), (float) cell.getCentreY() + 11.0f, (float) w - 14.0f, 2.0f), frac, style);
             g.setFont (font (12.0f));
             g.setColour (col::text3);
             const int kw = key.isEmpty() ? 0 : juce::roundToInt (juce::GlyphArrangement::getStringWidth (font (12.0f), key)) + 4;
@@ -350,10 +356,12 @@ void TopBar::paint (juce::Graphics& g)
         }
         else
         {
-            drawMeter ("M", fmtLufs (o.momentary), col::text, 72);
-            drawMeter ("TP", fmtLufs (o.truePeak), tpCol, 64);
+            const auto lufsFrac = [] (double v) { return v > -70.0 ? (float) ((v + 24.0) / 24.0) : 0.0f; };
+            drawMeter ("M", fmtLufs (o.momentary), col::text, 72, {}, lufsFrac (o.momentary), BarStyle::orange);
+            drawMeter ("TP", fmtLufs (o.truePeak), tpCol, 64, {}, lufsFrac (o.truePeak), BarStyle::ok);
             if (showPlr)
-                drawMeter ("PLR", o.hasSignal ? juce::String (o.plr, 1) : juce::String (juce::CharPointer_UTF8 ("\xe2\x80\x93")), o.hasSignal ? plrCol : col::text2, 64);
+                drawMeter ("PLR", o.hasSignal ? juce::String (o.plr, 1) : juce::String (juce::CharPointer_UTF8 ("\xe2\x80\x93")), o.hasSignal ? plrCol : col::text2, 64, {},
+                           o.hasSignal ? (float) (o.plr / 16.0) : 0.0f, BarStyle::ok);
         }
     }
 }
